@@ -13,7 +13,7 @@
 .chessboard {
     display: grid;
     grid-template-rows: repeat(8, 1fr);
-    border: 3px solid #3d3d3d;
+    border: 0px solid #3d3d3d;
     box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
     position: relative;
 }

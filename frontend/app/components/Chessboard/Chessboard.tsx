@@ -12,7 +12,7 @@ import "./Chessboard.css";
 interface ChessboardProps {
 	fen?: string;
 	orientation?: PieceColor;
-	onMove?: (from: Square, to: Square) => void;
+	onMove?: (from: Square, to: Square, board: Board) => void;
   theme?: "tournament" | "brown" | "gray";
 	highlightedSquares?: Square[];
 	disabled?: boolean;
@@ -59,7 +59,7 @@ export function Chessboard({
         
 				if (move) {
 					setLastMove({ from: selectedSquare, to: square });
-					onMove?.(selectedSquare, square);
+					onMove?.(selectedSquare, square, board);
 				}
 				setSelectedSquare(null);
 				setLegalMoves([]);

@@ -41,3 +41,8 @@ pnpm-lock.yaml
 *.swp
 *.swo
 *~
+
+#
+.editorconfig
+.project
+.settings/

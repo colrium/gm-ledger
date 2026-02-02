@@ -2,19 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { socket } from './utils/socket';
-import { Game } from './core/Game';
 import { useStore } from './store/store';
-import { Play } from 'lucide-react';
+import { Chessboard } from "@/app/components/Chessboard/Chessboard";
+import { FenParser, Square } from "@/app/core";
 
 export default function Home() {
   const [game, setGame] = useState<Game | null>(null);
   const [fen, setFen] = useState('start');
   const { openings, selected, setSelected } = useStore();
 
-  useEffect(() => {
-    const g = new Game(socket, () => setFen(g.chess.fen()));
-    setGame(g);
-  }, []);
+  const handleMove = (from: Square, to: Square) => {
+		console.log(`Move from ${from.notation} to ${to.notation}`);
+  };
 
   const startDrill = (openingId: number) => {
     if (game) {
@@ -22,40 +21,13 @@ export default function Home() {
       socket.emit('startDrill', { openingId });
     }
   };
+const dragonFen =
+	"rnbqkb1r/pp2pp1p/3p1np1/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 1";
 
-  return (
-    <div className="min-h-screen bg-gray-900 text-white p-8">
-      <h1 className="text-4xl font-bold mb-8">Chess Coach</h1>
-      
-      <div className="grid grid-cols-2 gap-8">
-        <div>
-          <h2 className="text-2xl mb-4">Openings</h2>
-          {openings.map(op => (
-            <div key={op.id} className="bg-gray-800 p-4 mb-2 rounded cursor-pointer hover:bg-gray-700"
-                 onClick={() => { setSelected(op); startDrill(op.id); }}>
-              <div className="font-bold">{op.name}</div>
-              <div className="text-sm text-gray-400">Difficulty: {op.difficulty}/5</div>
-            </div>
-          ))}
-        </div>
-
-        <div>
-          <h2 className="text-2xl mb-4">Board</h2>
-          <div className="bg-gray-800 p-4 rounded">
-            {selected ? (
-              <div>
-                <p className="mb-4">Playing: {selected.name}</p>
-                <p className="text-sm">FEN: {fen}</p>
-                <p className="text-sm text-gray-400 mt-4">
-                  Implement chessboard UI with drag-and-drop using react-dnd or react-chessboard
-                </p>
-              </div>
-            ) : (
-              <p>Select an opening to start</p>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+return <Chessboard 
+      fen={dragonFen}
+      orientation="white"    
+      theme="tournament"
+      onMove={handleMove}
+      showCoordinates={true} />;
 }

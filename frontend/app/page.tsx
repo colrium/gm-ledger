@@ -38,7 +38,7 @@ return (
 				<Chessboard
 					fen={FenParser.STARTING_FEN}
 					orientation="white"
-					theme="tournament"
+					theme="brown"
 					onMove={handleMove}
 					showCoordinates={true}
 				/>

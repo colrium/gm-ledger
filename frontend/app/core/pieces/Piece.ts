@@ -36,12 +36,18 @@ export default abstract class Piece {
 	private getSymbol(): string {
 		const symbols = {
 			white: {
-				king: "♔",
+				/* king: "♔",
 				queen: "♕",
 				rook: "♖",
 				bishop: "♗",
 				knight: "♘",
-				pawn: "♙",
+				pawn: "♙", */
+				king: "♚",
+				queen: "♛",
+				rook: "♜",
+				bishop: "♝",
+				knight: "♞",
+				pawn: "♟",
 			},
 			black: {
 				king: "♚",

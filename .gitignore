@@ -43,6 +43,14 @@ pnpm-lock.yaml
 *~
 
 #
+
+#Editor directories and files
 .editorconfig
 .project
 .settings/
+.github
+
+# Misc
+PROMPTS.md
+*.bak*
+*.orig*

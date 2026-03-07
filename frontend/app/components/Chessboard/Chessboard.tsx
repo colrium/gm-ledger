@@ -4,35 +4,44 @@
 import React, { useState, useEffect } from "react";
 import { Board, Square, Piece, FenParser } from "@/app/core";
 import { SquareComponent } from "./SquareComponent";
-import { PieceComponent } from "./PieceComponent";
-
-import { PieceColor } from "@/app/core/types";
+import { PositionInfo } from "@/app/components/Chessboard/PositionInfo";
+import { BoardTheme, BoardThemes, Orientation, PieceColor, PieceColors, PlayTurn } from "@/app/core/types";
 import "./Chessboard.css";
 
 interface ChessboardProps {
 	fen?: string;
-	orientation?: PieceColor;
+	orientation?: Orientation;
 	onMove?: (from: Square, to: Square, board: Board) => void;
-  theme?: "tournament" | "brown" | "gray";
+	theme?: BoardTheme;
 	highlightedSquares?: Square[];
 	disabled?: boolean;
 	showCoordinates?: boolean;
 	allowPremoves?: boolean;
+	showPositionInfo?: boolean;
+	turn?: PieceColor;
 }
 
 export function Chessboard({
 	fen = FenParser.STARTING_FEN,
-	orientation = "white",
-  theme="tournament",
+	orientation = PieceColors.WHITE,
+	theme = BoardThemes.TOURNAMENT,
 	onMove,
 	highlightedSquares = [],
 	disabled = false,
 	showCoordinates = true,
 	allowPremoves = false,
+	showPositionInfo = true,
+	turn = PieceColors.WHITE,
 }: ChessboardProps) {
 	const [board, setBoard] = useState<Board>(() =>
 		FenParser.parsePosition(fen),
 	);
+	const [playTurn, setPlayTurn] = useState<PlayTurn>({
+		color: turn,
+		inCheck: false,
+		checkmate: false,
+		stalemate: false,
+	});
 	const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
 	const [legalMoves, setLegalMoves] = useState<Square[]>([]);
 	const [lastMove, setLastMove] = useState<{
@@ -56,7 +65,7 @@ export function Chessboard({
 			if (legalMoves.some((s) => s.equals(square))) {
 				// Execute move
 				const move = board.movePiece(selectedSquare, square);
-        
+
 				if (move) {
 					setLastMove({ from: selectedSquare, to: square });
 					onMove?.(selectedSquare, square, board);
@@ -137,10 +146,19 @@ export function Chessboard({
 	};
 
 	return (
-		<div className={`chessboard-container`}>
-			<div className={`chessboard orientation-${orientation} theme-${theme}`}>
-				{renderSquares()}
+		<div className="flex space-x-2 justify-center items-center gap-12 mt-4 w-full">
+			<div className={`chessboard-container`}>
+				<div
+					className={`chessboard orientation-${orientation} theme-${theme}`}
+				>
+					{renderSquares()}
+				</div>
 			</div>
+			{showPositionInfo && (
+				<div className="w-48">
+					<PositionInfo board={board} activeColor="white" />
+				</div>
+			)}
 		</div>
 	);
 }

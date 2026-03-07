@@ -3,6 +3,8 @@ import Square from "../Square";
 import { File, PieceColor, Rank } from "../types";
 import Piece from "./Piece";
 
+
+
 export default class Queen extends Piece {
 	constructor(color: PieceColor, position: Square | null = null) {
 		super("queen", color, position);

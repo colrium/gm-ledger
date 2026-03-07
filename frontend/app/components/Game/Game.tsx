@@ -1,20 +1,20 @@
 "use client";
 
 import React, { useState } from "react";
-import { Board, FenParser, Square } from "@/app/core";
-import { Chessboard } from "./Chessboard/Chessboard";
-import { PositionInfo } from "./Chessboard/PositionInfo";
-import { MoveHistory } from "./Chessboard/MoveHistory";
-import { FenInput } from "./Chessboard/FenInput";
-import { PieceColor } from "../core/types";
+import { Board, FenParser, Piece, Square } from "@/app/core";
+import { Chessboard } from "../Chessboard/Chessboard";
+import { PositionInfo } from "../Chessboard/PositionInfo";
+import { MoveHistory } from "../Chessboard/MoveHistory";
+import { FenInput } from "../Chessboard/FenInput";
+import { PieceColor, PieceColors } from "../../core/types";
 
 export function ChessGame() {
 	const [fen, setFen] = useState(FenParser.STARTING_FEN);
 	const [board, setBoard] = useState<Board>(() =>
 		FenParser.parsePosition(FenParser.STARTING_FEN),
 	);
-	const [orientation, setOrientation] = useState<PieceColor>("white");
-	const [activeColor, setActiveColor] = useState<PieceColor>("white");
+	const [orientation, setOrientation] = useState<PieceColor>(PieceColors.WHITE);
+	const [activeColor, setActiveColor] = useState<PieceColor>(PieceColors.WHITE);
 
 	const handleMove = (from: Square, to: Square) => {
 		const newBoard = FenParser.parsePosition(fen);
@@ -25,7 +25,7 @@ export function ChessGame() {
 		setBoard(newBoard);
 
 		// Toggle active color
-		setActiveColor(activeColor === "white" ? "black" : "white");
+		setActiveColor(activeColor === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE);
 	};
 
 	const handleFenChange = (newFen: string) => {
@@ -35,7 +35,7 @@ export function ChessGame() {
 	};
 
 	const flipBoard = () => {
-		setOrientation(orientation === "white" ? "black" : "white");
+		setOrientation(orientation === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE);
 	};
 
 	return (

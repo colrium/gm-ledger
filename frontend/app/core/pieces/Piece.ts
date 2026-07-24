@@ -81,7 +81,24 @@ export default abstract class Piece {
 		this.position = square;
 	}
 
+	/**
+	 * Returns pseudo-legal moves for this piece based on piece movement rules.
+	 * These moves may leave the king in check - check filtering is performed
+	 * by Board.getAllLegalMoves() before a move is made.
+	 * 
+	 * @param board The current board state
+	 * @returns Array of squares this piece can move to
+	 */
 	abstract getLegalMoves(board: Board): Square[];
+
+	/**
+	 * Validates if a move to the target square is legal for this piece.
+	 * Delegates to getLegalMoves() for consistency.
+	 * 
+	 * @param target The target square
+	 * @param board The current board state
+	 * @returns True if the move is legal (within piece's legal moves)
+	 */
 	abstract canMoveTo(target: Square, board: Board): boolean;
 
 	protected isPathClear(from: Square, to: Square, board: Board): boolean {

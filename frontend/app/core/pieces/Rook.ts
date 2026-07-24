@@ -56,16 +56,6 @@ export default class Rook extends Piece {
 	}
 
 	canMoveTo(target: Square, board: Board): boolean {
-		if (!this.position) return false;
-
-		const sameFile = target.file === this.position.file;
-		const sameRank = target.rank === this.position.rank;
-
-		if (!sameFile && !sameRank) return false;
-
-		const targetPiece = board.getPieceAt(target);
-		if (targetPiece && targetPiece.color === this.color) return false;
-
-		return this.isPathClear(this.position, target, board);
+		return this.getLegalMoves(board).some((sq) => sq.equals(target));
 	}
 }

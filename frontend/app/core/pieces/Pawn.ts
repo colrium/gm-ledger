@@ -52,6 +52,16 @@ export default class Pawn extends Piece {
 				if (targetPiece && targetPiece.color !== this.color) {
 					moves.push(captureSquare);
 				}
+
+				// En passant capture
+				const enPassantSquare = board.getEnPassantSquare();
+				if (
+					enPassantSquare &&
+					captureSquare.equals(enPassantSquare) &&
+					!board.getPieceAt(captureSquare)
+				) {
+					moves.push(captureSquare);
+				}
 			}
 		}
 

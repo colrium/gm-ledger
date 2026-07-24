@@ -185,6 +185,7 @@ export default class Board {
     if (!piece) return null;
 
     const capturedPiece = this.getPieceAt(to);
+    let actualCapturedPiece = capturedPiece;
     
     // Update halfmove clock
     if (piece.type === 'pawn' || capturedPiece) {
@@ -193,9 +194,85 @@ export default class Board {
       this.halfmoveClock++;
     }
 
+    // Handle en passant capture
+    if (
+      piece.type === 'pawn' &&
+      !capturedPiece &&
+      this.enPassantSquare &&
+      to.equals(this.enPassantSquare)
+    ) {
+      // Remove the captured pawn (on the same file, different rank)
+      const capturedRank = piece.color === PieceColors.WHITE ? to.rank - 1 : to.rank + 1;
+      const capturedSquare = new Square(to.file, capturedRank as Rank);
+      actualCapturedPiece = this.getPieceAt(capturedSquare);
+      this.setPieceAt(capturedSquare, null);
+    }
+
     // Make move
     this.setPieceAt(to, piece);
     this.setPieceAt(from, null);
+
+    // Update en passant square
+    if (piece.type === 'pawn') {
+      // Check if pawn moved two squares forward
+      const pawnDirection = piece.color === PieceColors.WHITE ? 1 : -1;
+      if (Math.abs(to.rank - from.rank) === 2) {
+        // Set en passant square to the square the pawn passed through
+        const enPassantRank = (from.rank + pawnDirection) as Rank;
+        this.enPassantSquare = new Square(from.file, enPassantRank);
+      } else {
+        // Clear en passant square
+        this.enPassantSquare = null;
+      }
+    } else {
+      // Clear en passant square after non-pawn moves
+      this.enPassantSquare = null;
+    }
+
+    // Update castling rights
+    if (piece.type === 'king') {
+      if (piece.color === PieceColors.WHITE) {
+        this.castlingRights.whiteKingside = false;
+        this.castlingRights.whiteQueenside = false;
+      } else {
+        this.castlingRights.blackKingside = false;
+        this.castlingRights.blackQueenside = false;
+      }
+    } else if (piece.type === 'rook') {
+      if (piece.color === PieceColors.WHITE) {
+        if (from.file === 'a' && from.rank === 1) {
+          this.castlingRights.whiteQueenside = false;
+        } else if (from.file === 'h' && from.rank === 1) {
+          this.castlingRights.whiteKingside = false;
+        }
+      } else {
+        if (from.file === 'a' && from.rank === 8) {
+          this.castlingRights.blackQueenside = false;
+        } else if (from.file === 'h' && from.rank === 8) {
+          this.castlingRights.blackKingside = false;
+        }
+      }
+    }
+
+    // Also update castling rights if opponent's rook is captured
+    if (actualCapturedPiece && actualCapturedPiece.type === 'rook') {
+      const rookSquare = actualCapturedPiece.getPosition();
+      if (rookSquare) {
+        if (actualCapturedPiece.color === PieceColors.WHITE) {
+          if (rookSquare.file === 'a' && rookSquare.rank === 1) {
+            this.castlingRights.whiteQueenside = false;
+          } else if (rookSquare.file === 'h' && rookSquare.rank === 1) {
+            this.castlingRights.whiteKingside = false;
+          }
+        } else {
+          if (rookSquare.file === 'a' && rookSquare.rank === 8) {
+            this.castlingRights.blackQueenside = false;
+          } else if (rookSquare.file === 'h' && rookSquare.rank === 8) {
+            this.castlingRights.blackKingside = false;
+          }
+        }
+      }
+    }
 
     // Toggle active color
     this.activeColor = this.activeColor === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE;
@@ -209,7 +286,7 @@ export default class Board {
       from,
       to,
       piece,
-      capturedPiece: capturedPiece || undefined,
+      capturedPiece: actualCapturedPiece || undefined,
       timestamp: Date.now()
     };
 
@@ -233,7 +310,16 @@ export default class Board {
 
   isSquareUnderAttack(square: Square, byColor: PieceColor): boolean {
     const attackers = this.getAllPieces(byColor);
-    return attackers.some(piece => piece.canMoveTo(square, this));
+    return attackers.some(piece => {
+      // Special case for kings: check if adjacent (distance = 1)
+      // This avoids infinite recursion from King.getLegalMoves() → isSquareAttacked() → King.canMoveTo() → King.getLegalMoves()
+      if (piece.type === 'king') {
+        const kingPos = piece.getPosition();
+        return kingPos && kingPos.distanceTo(square) === 1;
+      }
+      // For all other pieces, use normal move validation
+      return piece.canMoveTo(square, this);
+    });
   }
 
   isSquareAttacked(square: Square, byColor: PieceColor): boolean {
@@ -248,6 +334,11 @@ export default class Board {
     return this.isSquareAttacked(king.getPosition()!, opponentColor);
   }
 
+  /**
+   * Returns all truly legal moves for the given color.
+   * Filters pseudo-legal moves from pieces to exclude moves that would leave the king in check.
+   * This is where check and checkmate are validated.
+   */
   getAllLegalMoves(color: PieceColor): Move[] {
     const legalMoves: Move[] = [];
     const pieces = this.getAllPieces(color);
@@ -332,6 +423,10 @@ export default class Board {
 
   setActiveColor(color: PieceColor): void {
     this.activeColor = color;
+  }
+
+  getEnPassantSquare(): Square | null {
+    return this.enPassantSquare;
   }
 
   clear(): void {

@@ -40,10 +40,16 @@ export default class King extends Piece {
 					targetRank as Rank,
 				);
 				const targetPiece = board.getPieceAt(targetSquare);
-                const isTargetSquareAttacked = board.isSquareAttacked(targetSquare, this.color === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE);
-                if ((!targetPiece || targetPiece.color !== this.color) && !isTargetSquareAttacked) {
-                    moves.push(targetSquare);
-                }
+				const isTargetSquareAttacked = board.isSquareAttacked(
+					targetSquare,
+					this.color === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE,
+				);
+				if (
+					(!targetPiece || targetPiece.color !== this.color) &&
+					!isTargetSquareAttacked
+				) {
+					moves.push(targetSquare);
+				}
 			}
 		}
 
@@ -51,13 +57,6 @@ export default class King extends Piece {
 	}
 
 	canMoveTo(target: Square, board: Board): boolean {
-		if (!this.position) return false;
-        if (this.position.equals(target)) return false;
-        
-		const distance = this.position.distanceTo(target);
-		if (distance !== 1) return false;
-
-		const targetPiece = board.getPieceAt(target);
-		return !targetPiece || targetPiece.color !== this.color;
+		return this.getLegalMoves(board).some((sq) => sq.equals(target));
 	}
 }

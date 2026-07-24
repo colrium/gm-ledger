@@ -62,24 +62,6 @@ export default class Queen extends Piece {
 	}
 
 	canMoveTo(target: Square, board: Board): boolean {
-		if (!this.position) return false;
-
-		const fileDistance = Math.abs(
-			"abcdefgh".indexOf(target.file) -
-				"abcdefgh".indexOf(this.position.file),
-		);
-		const rankDistance = Math.abs(target.rank - this.position.rank);
-
-		const isDiagonal = fileDistance === rankDistance && fileDistance > 0;
-		const isStraight =
-			(fileDistance === 0 || rankDistance === 0) &&
-			(fileDistance > 0 || rankDistance > 0);
-
-		if (!isDiagonal && !isStraight) return false;
-
-		const targetPiece = board.getPieceAt(target);
-		if (targetPiece && targetPiece.color === this.color) return false;
-
-		return this.isPathClear(this.position, target, board);
+		return this.getLegalMoves(board).some((sq) => sq.equals(target));
 	}
 }

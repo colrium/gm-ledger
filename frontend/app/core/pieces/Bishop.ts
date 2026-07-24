@@ -56,19 +56,6 @@ export default class Bishop extends Piece {
 	}
 
 	canMoveTo(target: Square, board: Board): boolean {
-		if (!this.position) return false;
-
-		const fileDistance = Math.abs(
-			"abcdefgh".indexOf(target.file) -
-				"abcdefgh".indexOf(this.position.file),
-		);
-		const rankDistance = Math.abs(target.rank - this.position.rank);
-
-		if (fileDistance !== rankDistance) return false;
-
-		const targetPiece = board.getPieceAt(target);
-		if (targetPiece && targetPiece.color === this.color) return false;
-
-		return this.isPathClear(this.position, target, board);
+		return this.getLegalMoves(board).some((sq) => sq.equals(target));
 	}
 }

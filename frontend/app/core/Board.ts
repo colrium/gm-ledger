@@ -231,9 +231,13 @@ export default class Board {
     return this.getAllPieces(color).find(p => p.type === 'king') || null;
   }
 
-  isSquareAttacked(square: Square, byColor: PieceColor): boolean {
+  isSquareUnderAttack(square: Square, byColor: PieceColor): boolean {
     const attackers = this.getAllPieces(byColor);
     return attackers.some(piece => piece.canMoveTo(square, this));
+  }
+
+  isSquareAttacked(square: Square, byColor: PieceColor): boolean {
+    return this.isSquareUnderAttack(square, byColor);
   }
 
   isInCheck(color: PieceColor): boolean {

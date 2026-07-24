@@ -34,31 +34,43 @@ export default abstract class Piece {
 	}
 
 	private getSymbol(): string {
-		const symbols = {
+        const symbols = {
+			king: "\f000",
+			queen: "\f001;",
+			rook: "&#xf002;",
+			bishop: "&#xf003",
+			knight: "&#xf004",
+			pawn: "U+F005",
 			white: {
+				/* king: "♚",
+				queen: "♛",
+				rook: "♜",
+				bishop: "♝",
+				knight: "♞",
+				pawn: "♟", */
+				king: "&#xf000",
+				queen: "&#xf001;",
+				rook: "&#xf002;",
+				bishop: "&#xf003",
+				knight: "&#xf004",
+				pawn: "&#xf005;",
+			},
+			black: {
 				/* king: "♔",
 				queen: "♕",
 				rook: "♖",
 				bishop: "♗",
 				knight: "♘",
 				pawn: "♙", */
-				king: "♚",
-				queen: "♛",
-				rook: "♜",
-				bishop: "♝",
-				knight: "♞",
-				pawn: "♟",
-			},
-			black: {
-				king: "♚",
-				queen: "♛",
-				rook: "♜",
-				bishop: "♝",
-				knight: "♞",
-				pawn: "♟",
+				king: "&#xf000",
+				queen: "&#xf001;",
+				rook: "&#xf002;",
+				bishop: "&#xf003",
+				knight: "&#xf004",
+				pawn: "&#xf005;",
 			},
 		};
-		return symbols[this.color][this.type];
+		return symbols[this.type];
 	}
 
 	getPosition(): Square | null {

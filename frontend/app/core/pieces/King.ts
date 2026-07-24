@@ -1,6 +1,6 @@
 import Board from "../Board";
 import Square from "../Square";
-import { File, PieceColor, Rank } from "../types";
+import { File, PieceColor, PieceColors, Rank } from "../types";
 import Piece from "./Piece";
 
 export default class King extends Piece {
@@ -40,10 +40,10 @@ export default class King extends Piece {
 					targetRank as Rank,
 				);
 				const targetPiece = board.getPieceAt(targetSquare);
-
-				if (!targetPiece || targetPiece.color !== this.color) {
-					moves.push(targetSquare);
-				}
+                const isTargetSquareAttacked = board.isSquareAttacked(targetSquare, this.color === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE);
+                if ((!targetPiece || targetPiece.color !== this.color) && !isTargetSquareAttacked) {
+                    moves.push(targetSquare);
+                }
 			}
 		}
 
@@ -52,7 +52,8 @@ export default class King extends Piece {
 
 	canMoveTo(target: Square, board: Board): boolean {
 		if (!this.position) return false;
-
+        if (this.position.equals(target)) return false;
+        
 		const distance = this.position.distanceTo(target);
 		if (distance !== 1) return false;
 

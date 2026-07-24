@@ -8,7 +8,8 @@ interface PieceComponentProps {
 
 export function PieceComponent({
 	piece,
-	isDragging = false,
+    isDragging = false,
+    theme = "default-theme",
 }: PieceComponentProps) {
 	const classNames = [
 		"chess-piece",
@@ -21,7 +22,10 @@ export function PieceComponent({
 
 	return (
 		<div className={classNames}>
-			<span className="piece-symbol">{piece.symbol}</span>
+			<span
+				className={`piece-symbol piece-icon icon-${piece.type} ${theme}`}
+			>
+			</span>
 		</div>
 	);
 }

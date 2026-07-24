@@ -52,5 +52,6 @@ pnpm-lock.yaml
 
 # Misc
 PROMPTS.md
-*.bak*
+**/*.bak*
 *.orig*
+assets/

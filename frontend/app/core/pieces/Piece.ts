@@ -99,7 +99,7 @@ export default abstract class Piece {
 	 * @param board The current board state
 	 * @returns True if the move is legal (within piece's legal moves)
 	 */
-	abstract canMoveTo(target: Square, board: Board): boolean;
+	abstract canMoveTo(target: Square, board: Board, ignoreFriendlyOccupancy?: boolean): boolean;
 
 	protected isPathClear(from: Square, to: Square, board: Board): boolean {
 		const fromFile = "abcdefgh".indexOf(from.file);

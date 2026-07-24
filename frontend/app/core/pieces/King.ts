@@ -8,7 +8,10 @@ export default class King extends Piece {
 		super("king", color, position);
 	}
 
-	getLegalMoves(board: Board): Square[] {
+	getLegalMoves(
+		board: Board,
+		ignoreFriendlyOccupancy: boolean = false,
+	): Square[] {
 		if (!this.position) return [];
 
 		const moves: Square[] = [];
@@ -42,11 +45,21 @@ export default class King extends Piece {
 				const targetPiece = board.getPieceAt(targetSquare);
 				const isTargetSquareAttacked = board.isSquareAttacked(
 					targetSquare,
-					this.color === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE,
+					this.color === PieceColors.WHITE
+						? PieceColors.BLACK
+						: PieceColors.WHITE,
 				);
+				const isTargetSquareProtected = board.isSquareProtected(
+					targetSquare,
+					this.color === PieceColors.WHITE
+						? PieceColors.BLACK
+						: PieceColors.WHITE,
+                );
+                console.log(`Checking if ${targetSquare.notation} is attacked:`, isTargetSquareAttacked, `and protected:`, isTargetSquareProtected);
 				if (
 					(!targetPiece || targetPiece.color !== this.color) &&
-					!isTargetSquareAttacked
+					!isTargetSquareAttacked &&
+					!isTargetSquareProtected
 				) {
 					moves.push(targetSquare);
 				}
@@ -56,7 +69,11 @@ export default class King extends Piece {
 		return moves;
 	}
 
-	canMoveTo(target: Square, board: Board): boolean {
-		return this.getLegalMoves(board).some((sq) => sq.equals(target));
+	canMoveTo(
+		target: Square,
+		board: Board,
+		ignoreFriendlyOccupancy: boolean = false,
+	): boolean {
+		return this.getLegalMoves(board, ignoreFriendlyOccupancy).some((sq) => sq.equals(target));
 	}
 }

@@ -92,8 +92,15 @@ export function Chessboard({
 	};
 
 	const selectPiece = (square: Square, piece: Piece) => {
-		setSelectedSquare(square);
-		const moves = piece.getLegalMoves(board);
+        setSelectedSquare(curr => {
+            if (curr && curr.equals(square)) {
+                setLegalMoves([]);
+                return null;
+            }
+            return square;
+        });
+        const moves = piece.getLegalMoves(board);
+        console.log(`Legal moves for ${piece.type} at ${square.notation}:`, moves);
 		setLegalMoves(moves);
 	};
 

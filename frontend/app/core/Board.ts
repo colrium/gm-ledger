@@ -116,7 +116,7 @@ export default class Board {
     return piece.color === 'white' ? char.toUpperCase() : char;
   }
 
-  getFen(): string {
+  toFen(): string {
     let fen = '';
 
     // Position
@@ -318,12 +318,31 @@ export default class Board {
         return kingPos && kingPos.distanceTo(square) === 1;
       }
       // For all other pieces, use normal move validation
-      return piece.canMoveTo(square, this);
+      return piece.canMoveTo(square, this, true);
     });
   }
 
   isSquareAttacked(square: Square, byColor: PieceColor): boolean {
     return this.isSquareUnderAttack(square, byColor);
+  }
+
+  /**
+   * Checks whether a square is protected by any piece of the given color
+   * that is currently sitting on a different square.
+   */
+  isSquareProtected(square: Square, byColor: PieceColor): boolean {
+    return this.getAllPieces(byColor).some((piece) => {
+      const piecePosition = piece.getPosition();
+      if (!piecePosition || piecePosition.equals(square)) {
+        return false;
+      }
+
+      if (piece.type === 'king') {
+        return piecePosition.distanceTo(square) === 1;
+      }
+      
+      return piece.canMoveTo(square, this, true);
+    });
   }
 
   isInCheck(color: PieceColor): boolean {

@@ -18,7 +18,7 @@ export default function Home() {
 		setBoard(board);
 		console.log(`Move from ${from.notation} to ${to.notation}`);
 		console.log(
-			`board  board.checkIsCheckmate(PieceColors.WHITE)`,
+			`board FEN: ${board.toFen()}`,
 			board,
 		);
 	};
@@ -41,7 +41,7 @@ export default function Home() {
 			<Chessboard
 				// fen={FenParser.STARTING_FEN}
 				fen={
-					"3b1q1q/1N2PRQ1/rR3KBr/B4PP1/2Pk1r1b/1P2P1N1/2P2P2/8 b - -"
+					"3b1q1q/1N2PRQ1/rR3Kr1/B4PP1/2Pk1r1b/1P2P1N1/2P2P2/8 b KQkq - 0 1"
 				}
 				orientation={PieceColors.WHITE}
 				theme={BoardThemes.TOURNAMENT}

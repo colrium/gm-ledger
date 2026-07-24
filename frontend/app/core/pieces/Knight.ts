@@ -8,7 +8,10 @@ export default class Knight extends Piece {
 		super("knight", color, position);
 	}
 
-	getLegalMoves(board: Board): Square[] {
+	getLegalMoves(
+		board: Board,
+		ignoreFriendlyOccupancy: boolean = false,
+	): Square[] {
 		if (!this.position) return [];
 
 		const moves: Square[] = [];
@@ -42,7 +45,12 @@ export default class Knight extends Piece {
 				);
 				const targetPiece = board.getPieceAt(targetSquare);
 
-				if (!targetPiece || targetPiece.color !== this.color) {
+				if (
+					!targetPiece ||
+					targetPiece.color !== this.color ||
+					(targetPiece && targetPiece.color === this.color &&
+						ignoreFriendlyOccupancy)
+				) {
 					moves.push(targetSquare);
 				}
 			}
@@ -51,7 +59,11 @@ export default class Knight extends Piece {
 		return moves;
 	}
 
-	canMoveTo(target: Square, board: Board): boolean {
-		return this.getLegalMoves(board).some((sq) => sq.equals(target));
+	canMoveTo(
+		target: Square,
+		board: Board,
+		ignoreFriendlyOccupancy: boolean = false,
+	): boolean {
+		return this.getLegalMoves(board, ignoreFriendlyOccupancy).some((sq) => sq.equals(target));
 	}
 }

@@ -61,7 +61,7 @@
 @font-palette-values --black-default-icons {
     font-family: "GLM-Piece-Icons-Default";
     base-palette: 0;
-    override-colors: 0 #fff, 1 #333;
+    override-colors: 0 #000000, 1 #333;
 }
 
 .piece-white .piece-icon.default-theme {

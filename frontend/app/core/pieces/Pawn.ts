@@ -10,7 +10,10 @@ export default class Pawn extends Piece {
 		super("pawn", color, position);
 	}
 
-	getLegalMoves(board: Board): Square[] {
+	getLegalMoves(
+		board: Board,
+		ignoreFriendlyOccupancy: boolean = false,
+	): Square[] {
 		if (!this.position) return [];
 
 		const moves: Square[] = [];
@@ -49,7 +52,10 @@ export default class Pawn extends Piece {
 					forwardRank,
 				);
 				const targetPiece = board.getPieceAt(captureSquare);
-				if (targetPiece && targetPiece.color !== this.color) {
+				if (
+					(targetPiece && targetPiece.color !== this.color) ||
+					ignoreFriendlyOccupancy
+				) {
 					moves.push(captureSquare);
 				}
 
@@ -68,8 +74,12 @@ export default class Pawn extends Piece {
 		return moves;
 	}
 
-	canMoveTo(target: Square, board: Board): boolean {
-		return this.getLegalMoves(board).some((sq) => sq.equals(target));
+	canMoveTo(
+		target: Square,
+		board: Board,
+		ignoreFriendlyOccupancy: boolean = false,
+	): boolean {
+		return this.getLegalMoves(board, ignoreFriendlyOccupancy).some((sq) => sq.equals(target));
 	}
 
 	markAsMoved(): void {

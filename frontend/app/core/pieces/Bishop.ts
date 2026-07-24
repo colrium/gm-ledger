@@ -8,7 +8,10 @@ export default class Bishop extends Piece {
 		super("bishop", color, position);
 	}
 
-	getLegalMoves(board: Board): Square[] {
+	getLegalMoves(
+		board: Board,
+		ignoreFriendlyOccupancy: boolean = false,
+	): Square[] {
 		if (!this.position) return [];
 
 		const moves: Square[] = [];
@@ -41,10 +44,15 @@ export default class Bishop extends Piece {
 				if (!targetPiece) {
 					moves.push(targetSquare);
 				} else {
-					if (targetPiece.color !== this.color) {
+					if (
+						(targetPiece.color !== this.color) ||
+						(targetPiece.color === this.color && ignoreFriendlyOccupancy)
+					) {
 						moves.push(targetSquare);
 					}
+					
 					break;
+					
 				}
 
 				currentFile += fileDir;
@@ -55,7 +63,11 @@ export default class Bishop extends Piece {
 		return moves;
 	}
 
-	canMoveTo(target: Square, board: Board): boolean {
-		return this.getLegalMoves(board).some((sq) => sq.equals(target));
+	canMoveTo(
+		target: Square,
+		board: Board,
+		ignoreFriendlyOccupancy: boolean = false,
+	): boolean {
+		return this.getLegalMoves(board, ignoreFriendlyOccupancy).some((sq) => sq.equals(target));
 	}
 }

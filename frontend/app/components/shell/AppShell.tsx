@@ -9,6 +9,7 @@ const NAV_ITEMS = [
 	{ href: "/", label: "Dashboard", icon: "🏠" },
 	{ href: "/play", label: "Play", icon: "♟️" },
 	{ href: "/analyze", label: "Analyze", icon: "🔍" },
+	{ href: "/library", label: "Library", icon: "📚" },
 	{ href: "/progress", label: "Progress", icon: "📈" },
 	{ href: "/settings", label: "Settings", icon: "⚙️" },
 ];

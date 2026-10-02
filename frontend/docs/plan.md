@@ -73,19 +73,23 @@ moves with eval bar/graph and best-move arrows.
 
 ---
 
-## Milestone 3 — Platform connections & game library
+## Milestone 3 — Platform connections & game library ✅ *2026-10-02*
 
-- [ ] Settings → platform connection forms (chess.com / Lichess username), calls `POST /api/platforms/link` + `/sync`
-- [ ] Import progress UX (optimistic list, sync result summary)
-- [ ] Game library page: filter by platform/time class/result/opening; sort by date
-- [ ] Game detail → "Open in analysis workspace"
-- [ ] Zustand store for library state with URL-synced filters
+- [x] Settings → platform connection forms (chess.com / Lichess username), calls `POST /api/platforms/link` + `/sync`
+- [x] Import progress UX (optimistic list, sync result summary)
+- [x] Game library page: filter by platform/time class/result/opening; sort by date
+- [x] Game detail → "Open in analysis workspace"
+- [x] Zustand store for library state with URL-synced filters
 
 **Acceptance**: a user connects a chess.com account, imports recent games, and
 opens any of them in the analysis workspace.
 
-**Notes**:
-- (agent handoff notes go here)
+**Notes** (2026-10-02):
+- `PlatformConnect` (settings) handles link + first sync + re-sync; `GameLibrary` at `/library` (added to nav) filters by speed/text and links `Analyze →` to `/analyze?gameId=…`.
+- `analyze` page consumes `gameId` via `useSearchParams` (wrapped in Suspense) and loads the PGN from `GET /api/games/:id` — falls back silently to manual import when the backend is down.
+- `useAccountStore` (zustand + persist) holds linked accounts under a `dev-user` id until backend auth lands (backend M5); then swap in the real user id.
+- Deviations: result filter UI ships but shows UNKNOWN until backend M3 lands user-perspective results (noted as their milestone item); URL-synced filter state simplified to plain component state — swap to `nuqs`-style searchParams sync if deep-linking filters becomes needed.
+- Gotcha: `api.listGames` expects the backend `GET /api/games?accountId=…` to return an array; adjust mapping there if its response shape changes.
 
 ---
 

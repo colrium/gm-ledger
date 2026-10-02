@@ -133,16 +133,38 @@ Neither is authenticated — sync works for public games only.
 
 ## Milestone 4 — Progress & coaching intelligence
 
-- [ ] Snapshot job: nightly (or on-sync) aggregation → `ProgressSnapshot` per user
-- [ ] Pattern detection service: recurring blunder squares, phase (opening/middlegame/endgame) loss profile, opening performance table
-- [ ] Suggestion engine v1: rule-based prioritized suggestions (e.g. "blunders cluster in time trouble → fix clock usage"), persisted as `CoachingGoal` seeds
-- [ ] REST endpoints for frontend Milestone 4: patterns, suggestions, goal CRUD
-- [ ] Pagination + filtering on game list (cursor-based)
+- [x] Snapshot job: nightly (or on-sync) aggregation → `ProgressSnapshot` per user
+- [x] Pattern detection service: recurring blunder squares, phase (opening/middlegame/endgame) loss profile, opening performance table
+- [x] Suggestion engine v1: rule-based prioritized suggestions (e.g. "blunders cluster in time trouble → fix clock usage"), persisted as `CoachingGoal` seeds
+- [x] REST endpoints for frontend Milestone 4: patterns, suggestions, goal CRUD
+- [x] Pagination + filtering on game list (cursor-based)
 
 **Acceptance**: `/api/progress/summary` for a synced user returns data the frontend dashboard can render without further transformation.
 
 **Notes**:
-- (agent handoff notes go here)
+- 2026-10-02: all items done. `PatternsService.report(userId)` returns
+  `{gamesAnalyzed, blunderSquares[8], phaseProfile, openings[20]}` — only the
+  user's own moves (color matched case-insensitively against linked
+  usernames; falls back to all moves when unmatched), destination squares via
+  chess.js replay of `(fenBefore, san)`, phases by ply (opening <20,
+  middlegame 20–59, endgame 60+), opening rows with W/D/L + winRate +
+  user-color avgAccuracy. `SuggestionsService` v1: prioritized rules (weak
+  phase ≥60 CPL → phase goal; blunder-square cluster ≥2 → tactics goal; weak
+  opening ≥3 games <40% win → review goal; avg accuracy <75 → oversight
+  goal; info fallbacks); top-3 actionable auto-seeded as ACTIVE
+  `CoachingGoal`s with same-title dedupe. Snapshots:
+  `recordSnapshotForUser` aggregates games+analyses into today's row, runs
+  nightly at 02:00 (`@nestjs/schedule`, `ScheduleModule.forRoot()`) and on
+  demand via `POST /api/progress/snapshot?userId=` (call after sync).
+  Endpoints: `GET /api/progress/patterns|suggestions`, `POST
+  /api/progress/snapshot`, `GET/POST /api/goals`, `PATCH/DELETE
+  /api/goals/:id` (all DTO-validated, user-scoped). Game list is now
+  cursor-keyset (`playedAt desc, id desc`, `{data, nextCursor}`) with
+  `timeClass/result/opening/since/until` filters (legacy `skip` kept as a
+  fallback). Gotcha fixed: `userColor` lowercases both sides (spec caught an
+  uppercase-set miss). Specs: `patterns.service.spec` (3) +
+  `suggestions.service.spec` (6). No schema changes. build/test/lint pass
+  (22 passed, 1 integration skipped).
 
 ---
 

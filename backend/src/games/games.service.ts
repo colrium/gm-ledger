@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
-import type { GameSource, Platform, TimeClass } from '@prisma/client';
+import type { GameSource, GameResult, Platform, TimeClass } from '@prisma/client';
 
 export interface CreateGameInput {
   accountId: string;
@@ -17,6 +17,17 @@ export interface CreateGameInput {
   openingName?: string;
   playedAt?: Date;
   endReason?: string;
+}
+
+export interface GameListFilter {
+  take?: number;
+  cursor?: string;
+  timeClass?: TimeClass;
+  result?: GameResult;
+  opening?: string;
+  since?: Date;
+  until?: Date;
+  skip?: number;
 }
 
 @Injectable()
@@ -56,13 +67,51 @@ export class GamesService {
     return game;
   }
 
-  list(accountId: string, take = 50, skip = 0) {
-    return this.prisma.game.findMany({
-      where: { accountId },
-      orderBy: { playedAt: 'desc' },
-      take,
-      skip,
+  /**
+   * Cursor-paginated, filterable game list. Returns `{ data, nextCursor }`;
+   * `nextCursor` is null when the window is exhausted.
+   */
+  async list(accountId: string, filter: GameListFilter = {}) {
+    const take = Math.min(Math.max(filter.take ?? 50, 1), 200);
+    const where: Record<string, unknown> = { accountId };
+    if (filter.timeClass) where.timeClass = filter.timeClass;
+    if (filter.result) where.result = filter.result;
+    if (filter.opening) where.openingName = { contains: filter.opening, mode: 'insensitive' };
+    if (filter.since || filter.until) {
+      where.playedAt = {
+        ...(filter.since ? { gte: filter.since } : {}),
+        ...(filter.until ? { lte: filter.until } : {}),
+      };
+    }
+
+    const cursor = this.parseCursor(filter.cursor);
+    if (cursor) {
+      // Keyset on (playedAt desc, id desc); ANDed with the filters above.
+      Object.assign(where, {
+        OR: [
+          { playedAt: { lt: cursor.playedAt } },
+          { playedAt: cursor.playedAt, id: { lt: cursor.id } },
+        ],
+      });
+    }
+
+    const rows = await this.prisma.game.findMany({
+      where,
+      orderBy: [{ playedAt: 'desc' }, { id: 'desc' }],
+      take: take + 1,
+      ...(filter.skip && !cursor ? { skip: filter.skip } : {}),
     });
+
+    const hasMore = rows.length > take;
+    const data = hasMore ? rows.slice(0, take) : rows;
+    const last = data[data.length - 1];
+    return {
+      data,
+      nextCursor:
+        hasMore && last
+          ? `${(last.playedAt ?? last.createdAt).toISOString()}_${last.id}`
+          : null,
+    };
   }
 
   async remove(id: string) {
@@ -76,5 +125,15 @@ export class GamesService {
     const chess = new Chess();
     chess.loadPgn(game.pgn);
     return chess.history();
+  }
+
+  private parseCursor(cursor?: string): { playedAt: Date; id: string } | null {
+    if (!cursor) return null;
+    const sep = cursor.lastIndexOf('_');
+    if (sep < 0) return null;
+    const playedAt = new Date(cursor.slice(0, sep));
+    const id = cursor.slice(sep + 1);
+    if (Number.isNaN(playedAt.getTime()) || !id) return null;
+    return { playedAt, id };
   }
 }

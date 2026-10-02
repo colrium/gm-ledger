@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './prisma/prisma.module';
 import { EngineModule } from './engine/engine.module';
 import { OpeningsModule } from './openings/openings.module';
@@ -14,6 +15,7 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env', load: [appConfig] }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     EngineModule,
     OpeningsModule,

@@ -1,9 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ProgressSnapshot } from '@prisma/client';
 
 @Injectable()
 export class ProgressService {
+  private readonly logger = new Logger(ProgressService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   /** Daily snapshot upsert for a user (rating, accuracy, win rate). */
@@ -74,5 +77,88 @@ export class ProgressService {
           withWinRate.length
         : null,
     };
+  }
+
+  /**
+   * Aggregate a user's games + analyses into today's `ProgressSnapshot`.
+   * Run nightly via cron, or on demand (`POST /api/progress/snapshot`) —
+   * e.g. right after a platform sync.
+   */
+  async recordSnapshotForUser(userId: string) {
+    const accounts = await this.prisma.platformAccount.findMany({
+      where: { userId },
+      select: { username: true },
+    });
+    const usernames = new Set(accounts.map((a) => a.username.toLowerCase()));
+
+    const games = await this.prisma.game.findMany({
+      where: { account: { userId } },
+      include: { analysis: true },
+    });
+
+    const gamesPlayed = games.length;
+    const wins = games.filter((g) => g.result === 'WIN').length;
+    const decisive = games.filter(
+      (g) => g.result === 'WIN' || g.result === 'LOSS',
+    ).length;
+
+    const accuracies: number[] = [];
+    let blunders = 0;
+    let analyzedMoves = 0;
+    for (const game of games) {
+      const analysis = game.analysis;
+      if (!analysis) continue;
+      const color = this.userColor(game, usernames);
+      const acc =
+        color === 'b' ? analysis.accuracyBlack : analysis.accuracyWhite;
+      if (acc !== null && acc !== undefined) accuracies.push(acc);
+      blunders += analysis.blunderCount;
+      analyzedMoves +=
+        analysis.blunderCount + analysis.mistakeCount + analysis.inaccuracyCount;
+    }
+
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    return this.upsertSnapshot({
+      userId,
+      date: today,
+      averageAccuracy: accuracies.length
+        ? accuracies.reduce((a, b) => a + b, 0) / accuracies.length
+        : undefined,
+      blunderRate: analyzedMoves ? (blunders / gamesPlayed || 0) * 100 : undefined,
+      winRate: decisive ? (wins / decisive) * 100 : undefined,
+      gamesPlayed,
+    });
+  }
+
+  /** Nightly rollup for every user with linked accounts. */
+  @Cron(CronExpression.EVERY_DAY_AT_2AM)
+  async nightlySnapshots() {
+    const users = await this.prisma.user.findMany({
+      where: { accounts: { some: {} } },
+      select: { id: true },
+    });
+    for (const user of users) {
+      try {
+        await this.recordSnapshotForUser(user.id);
+      } catch (err) {
+        this.logger.warn(
+          `Snapshot failed for user ${user.id}: ${(err as Error).message}`,
+        );
+      }
+    }
+    this.logger.log(`Nightly snapshots recorded for ${users.length} user(s).`);
+  }
+
+  private userColor(
+    game: { whiteUsername?: string | null; blackUsername?: string | null },
+    usernames: Set<string>,
+  ): 'w' | 'b' | null {
+    const lowered = new Set([...usernames].map((u) => u.toLowerCase()));
+    if (game.whiteUsername && lowered.has(game.whiteUsername.toLowerCase()))
+      return 'w';
+    if (game.blackUsername && lowered.has(game.blackUsername.toLowerCase()))
+      return 'b';
+    return null;
   }
 }

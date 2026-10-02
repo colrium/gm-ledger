@@ -10,7 +10,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { GameSource, Platform, TimeClass } from '@prisma/client';
+import { GameResult, GameSource, Platform, TimeClass } from '@prisma/client';
 
 export class CreateGameDto {
   @IsString()
@@ -64,6 +64,11 @@ export class CreateGameDto {
   endReason?: string;
 }
 
+/**
+ * Cursor-based game listing. `cursor` is an opaque
+ * `<playedAt ISO>_<id>` token returned as `nextCursor`; filters narrow the
+ * window. Ordered by `playedAt` desc, `id` desc.
+ */
 export class ListGamesQueryDto {
   @IsString()
   accountId!: string;
@@ -75,6 +80,31 @@ export class ListGamesQueryDto {
   @Max(200)
   take?: number;
 
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
+  @IsOptional()
+  @IsEnum(TimeClass)
+  timeClass?: TimeClass;
+
+  @IsOptional()
+  @IsEnum(GameResult)
+  result?: GameResult;
+
+  @IsOptional()
+  @IsString()
+  opening?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  since?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  until?: string;
+
+  /** Legacy offset fallback (prefer `cursor`). */
   @IsOptional()
   @Type(() => Number)
   @IsInt()

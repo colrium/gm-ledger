@@ -59,12 +59,21 @@ npm run start:dev            # http://localhost:3001/api
 | GET    | `/api/openings`           | List known opening lines                 |
 | GET    | `/api/openings/search`    | Search openings by name/ECO              |
 | GET    | `/api/openings/detect`    | Detect opening from SAN move list        |
+| GET    | `/api/games`              | List games (cursor page + filters)       |
 | POST   | `/api/games`              | Store a game (validated PGN)             |
 | GET    | `/api/games/:id`          | Game detail incl. account + analysis     |
 | DELETE | `/api/games/:id`          | Delete a game                            |
 | POST   | `/api/analysis/:gameId/run` | Run (or re-run) Stockfish analysis     |
 | GET    | `/api/analysis/:gameId`   | Analysis result incl. per-move data      |
 | GET    | `/api/progress/timeline`  | Progress snapshots for charts            |
+| GET    | `/api/progress/summary`   | Aggregate stats over a window            |
+| GET    | `/api/progress/patterns`  | Blunder squares, phase profile, openings |
+| GET    | `/api/progress/suggestions` | Prioritized coaching suggestions       |
+| POST   | `/api/progress/snapshot`  | Record today's snapshot now              |
+| GET    | `/api/goals`              | List coaching goals                      |
+| POST   | `/api/goals`              | Create a coaching goal                   |
+| PATCH  | `/api/goals/:id`          | Update a coaching goal                   |
+| DELETE | `/api/goals/:id`          | Delete a coaching goal                   |
 | POST   | `/api/platforms/link`     | Link a chess.com/Lichess account         |
 | POST   | `/api/platforms/sync`     | Import recent games from a platform      |
 | POST   | `/api/platforms/token`    | Store a Lichess OAuth token (private games) |

@@ -26,7 +26,16 @@ export class GamesController {
 
   @Get()
   list(@Query() query: ListGamesQueryDto) {
-    return this.gamesService.list(query.accountId, query.take ?? 50, query.skip ?? 0);
+    return this.gamesService.list(query.accountId, {
+      take: query.take,
+      cursor: query.cursor,
+      timeClass: query.timeClass,
+      result: query.result,
+      opening: query.opening,
+      since: query.since ? new Date(query.since) : undefined,
+      until: query.until ? new Date(query.until) : undefined,
+      skip: query.skip,
+    });
   }
 
   @Get(':id')

@@ -1,36 +1,47 @@
-import React from "react";
-import { Move } from "@/app/core/types";
+"use client";
+
+import { useChessGame } from "@/app/core/ChessGameContext";
 
 interface MoveHistoryProps {
-	moves: Move[];
+	/** Optional click handler for jumping to a move (future navigation). */
+	onMoveClick?: (ply: number) => void;
 }
 
-export function MoveHistory({ moves }: MoveHistoryProps) {
-	const formatMove = (move: Move, index: number): string => {
+export function MoveHistory({ onMoveClick }: MoveHistoryProps) {
+	const { history } = useChessGame();
+
+	const rows: { number: number; white?: string; black?: string }[] = [];
+	history.forEach((move, index) => {
 		const moveNumber = Math.floor(index / 2) + 1;
-		const isWhiteMove = index % 2 === 0;
-		const prefix = isWhiteMove ? `${moveNumber}.` : "";
-
-		let notation = `${move.piece.symbol} ${move.to.notation}`;
-		if (move.capturedPiece) {
-			notation = `${move.piece.symbol} x ${move.to.notation}`;
+		const isWhite = index % 2 === 0;
+		if (isWhite) {
+			rows.push({ number: moveNumber, white: move.san });
+		} else if (rows.length > 0) {
+			rows[rows.length - 1].black = move.san;
 		}
-
-		return `${prefix} ${notation}`;
-	};
+	});
 
 	return (
 		<div className="move-history">
 			<h3>Move History</h3>
 			<div className="moves-list">
-				{moves.length === 0 ? (
+				{rows.length === 0 ? (
 					<div className="no-moves">No moves yet</div>
 				) : (
-					moves.map((move, index) => (
-						<div key={index} className="move-item">
-							<span className="move-number">{index + 1}.</span>
-							<span className="move-notation">
-								{formatMove(move, index)}
+					rows.map((row) => (
+						<div key={row.number} className="move-item">
+							<span className="move-number">{row.number}.</span>
+							<span
+								className="move-notation"
+								onClick={() => onMoveClick?.((row.number - 1) * 2)}
+							>
+								{row.white ?? ""}
+							</span>
+							<span
+								className="move-notation"
+								onClick={() => onMoveClick?.((row.number - 1) * 2 + 1)}
+							>
+								{row.black ?? ""}
 							</span>
 						</div>
 					))
@@ -39,3 +50,5 @@ export function MoveHistory({ moves }: MoveHistoryProps) {
 		</div>
 	);
 }
+
+export default MoveHistory;

@@ -1,64 +1,36 @@
 "use client";
 
-import React, { useState } from "react";
-import { Board, FenParser, Piece, Square } from "@/app/core";
 import { Chessboard } from "../Chessboard/Chessboard";
 import { PositionInfo } from "../Chessboard/PositionInfo";
 import { MoveHistory } from "../Chessboard/MoveHistory";
 import { FenInput } from "../Chessboard/FenInput";
-import { PieceColor, PieceColors } from "../../core/types";
+import { useChessGame } from "@/app/core/ChessGameContext";
 
 export function ChessGame() {
-	const [fen, setFen] = useState(FenParser.STARTING_FEN);
-	const [board, setBoard] = useState<Board>(() =>
-		FenParser.parsePosition(FenParser.STARTING_FEN),
-	);
-	const [orientation, setOrientation] = useState<PieceColor>(PieceColors.WHITE);
-	const [activeColor, setActiveColor] = useState<PieceColor>(PieceColors.WHITE);
-
-	const handleMove = (from: Square, to: Square) => {
-		const newBoard = FenParser.parsePosition(fen);
-		newBoard.movePiece(from, to);
-
-		const newFen = FenParser.boardToFen(newBoard, activeColor);
-		setFen(newFen);
-		setBoard(newBoard);
-
-		// Toggle active color
-		setActiveColor(activeColor === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE);
-	};
-
-	const handleFenChange = (newFen: string) => {
-		setFen(newFen);
-		const newBoard = FenParser.parsePosition(newFen);
-		setBoard(newBoard);
-	};
-
-	const flipBoard = () => {
-		setOrientation(orientation === PieceColors.WHITE ? PieceColors.BLACK : PieceColors.WHITE);
-	};
+	const { orientation, flipOrientation, undo, reset } = useChessGame();
 
 	return (
 		<div className="chess-game-container">
 			<div className="game-main">
 				<div className="board-section">
-					<Chessboard
-						fen={fen}
-						orientation={orientation}
-						onMove={handleMove}
-						showCoordinates={true}
-					/>
+					<Chessboard orientation={orientation} showCoordinates />
 					<div className="board-controls">
-						<button onClick={flipBoard} className="btn-flip">
+						<button onClick={flipOrientation} className="btn-flip">
 							🔄 Flip Board
+						</button>
+						<button onClick={undo} className="btn-reset">
+							↩ Undo
+						</button>
+						<button onClick={reset} className="btn-reset">
+							⟳ New Game
 						</button>
 					</div>
 				</div>
 
 				<div className="info-section">
-					<PositionInfo board={board} activeColor={activeColor} />
-					<MoveHistory moves={board.getMoveHistory()} />
-					<FenInput currentFen={fen} onFenChange={handleFenChange} />
+					<PositionInfo />
+					<MoveHistory />
+					<FenInput />
 				</div>
 			</div>
 		</div>

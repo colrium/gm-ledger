@@ -1,18 +1,91 @@
-# Chess Coach Backend
+# GML Backend
 
-## Local Setup
+NestJS API for **GML — Grand Master Ledger**. Imports games from chess.com and
+Lichess, runs Stockfish analysis, stores per-move evaluations, and serves
+progress/coaching data to the frontend.
+
+## Stack
+
+- NestJS 11 + TypeScript
+- Prisma ORM + PostgreSQL 16
+- Socket.IO (analysis progress streaming)
+- Stockfish (UCI subprocess pool)
+- chess.js (PGN/FEN parsing & validation)
+- Swagger at `/api/docs`
+
+## Setup
+
 ```bash
-npm run docker:up  # Start PostgreSQL
+# 1. Postgres
+docker compose up -d
+
+# 2. Env
+cp .env.example .env
+
+# 3. Deps + schema
 npm install
-npm run start:dev  # Port 3001
+npx prisma migrate dev
+
+# 4. Stockfish
+sudo apt install stockfish   # Debian/Ubuntu
+brew install stockfish       # macOS
+# verify: stockfish -> "uci" -> responds "uciok"
+
+# 5. Run
+npm run start:dev            # http://localhost:3001/api
 ```
 
-## Production Deploy (Railway/Render)
-1. Add PostgreSQL database
-2. Set environment variables
-3. Deploy repository
+## Environment
 
-## WebSocket Events
-- `startDrill`: Begin opening drill
-- `makeMove`: Validate move
-- `requestHint`: Get next move hint
+| Variable         | Purpose                              | Default                    |
+| ---------------- | ------------------------------------ | -------------------------- |
+| `DATABASE_URL`   | Prisma connection string             | `postgresql://gml:gml@localhost:5432/gml` |
+| `PORT`           | HTTP port                            | `3001`                     |
+| `CORS_ORIGIN`    | Comma-separated allowed origins      | `http://localhost:3000`    |
+| `STOCKFISH_PATH` | Path to the stockfish binary         | `stockfish` (on PATH)      |
+| `ENGINE_DEPTH`   | Default analysis depth               | `18`                       |
+| `ENGINE_HASH_MB` | Engine hash table size               | `256`                      |
+| `ENGINE_THREADS` | Engine threads per worker            | `2`                        |
+| `ENGINE_POOL_SIZE` | Number of Stockfish workers        | `2`                        |
+
+## API surface (v0.1)
+
+| Method | Route                     | Purpose                                  |
+| ------ | ------------------------- | ---------------------------------------- |
+| GET    | `/api/engine/health`      | Engine module health check               |
+| POST   | `/api/engine/evaluate`    | Evaluate a FEN `{ fen, depth? }`         |
+| GET    | `/api/openings`           | List known opening lines                 |
+| GET    | `/api/openings/search`    | Search openings by name/ECO              |
+| GET    | `/api/openings/detect`    | Detect opening from SAN move list        |
+| POST   | `/api/games`              | Store a game (validated PGN)             |
+| GET    | `/api/games/:id`          | Game detail incl. account + analysis     |
+| DELETE | `/api/games/:id`          | Delete a game                            |
+| POST   | `/api/analysis/:gameId/run` | Run (or re-run) Stockfish analysis     |
+| GET    | `/api/analysis/:gameId`   | Analysis result incl. per-move data      |
+| GET    | `/api/progress/timeline`  | Progress snapshots for charts            |
+| POST   | `/api/platforms/link`     | Link a chess.com/Lichess account         |
+| POST   | `/api/platforms/sync`     | Import recent games from a platform      |
+
+WebSocket namespace `/engine`:
+
+- client emits `analyze:request` `{ pgn, depth? }`
+- server emits `analyze:progress` `{ done, total }`, `analyze:complete`, `analyze:error`
+
+## Data model (Prisma)
+
+`User` → `PlatformAccount` (chess.com/Lichess username) → `Game` (PGN) →
+`GameAnalysis` → `MoveAnalysis` (per-ply eval, centipawn loss, classification).
+`ProgressSnapshot` stores daily aggregates; `CoachingGoal` tracks improvement
+goals; `Opening` caches opening lines.
+
+## Modules
+
+| Module      | Responsibility                                        |
+| ----------- | ----------------------------------------------------- |
+| `prisma`    | Global Prisma client service                          |
+| `engine`    | Stockfish pool, evaluation service, WS gateway        |
+| `openings`  | Opening detection from SAN history                    |
+| `games`     | Game storage & retrieval                              |
+| `analysis`  | Orchestrates engine over a game and persists results  |
+| `progress`  | Snapshots & aggregates for improvement tracking       |
+| `platforms` | chess.com/Lichess adapters and game import            |

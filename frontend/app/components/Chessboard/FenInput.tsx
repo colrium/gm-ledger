@@ -1,32 +1,30 @@
+"use client";
+
 import React, { useState } from "react";
-import { FenParser } from "@/app/core";
+import { Chess } from "chess.js";
+import { STARTING_FEN } from "@/app/core/types";
+import { useChessGame } from "@/app/core/ChessGameContext";
 
-interface FenInputProps {
-	currentFen: string;
-	onFenChange: (fen: string) => void;
-}
-
-export function FenInput({ currentFen, onFenChange }: FenInputProps) {
-	const [inputValue, setInputValue] = useState(currentFen);
+export function FenInput() {
+	const { fen, loadFen } = useChessGame();
+	const [inputValue, setInputValue] = useState(fen);
 	const [error, setError] = useState<string | null>(null);
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
-
 		try {
-			// Validate FEN by attempting to parse it
-			FenParser.parsePosition(inputValue);
-			onFenChange(inputValue);
+			// chess.js validates the FEN on load.
+			new Chess(inputValue.trim());
+			loadFen(inputValue.trim());
 			setError(null);
-		} catch (err) {
+		} catch {
 			setError("Invalid FEN notation");
 		}
 	};
 
 	const loadStartingPosition = () => {
-		const startingFen = FenParser.STARTING_FEN;
-		setInputValue(startingFen);
-		onFenChange(startingFen);
+		setInputValue(STARTING_FEN);
+		loadFen(STARTING_FEN);
 		setError(null);
 	};
 
@@ -58,3 +56,5 @@ export function FenInput({ currentFen, onFenChange }: FenInputProps) {
 		</div>
 	);
 }
+
+export default FenInput;

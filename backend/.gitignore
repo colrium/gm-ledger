@@ -1,27 +1,6 @@
-# NestJS specific
-/dist
-/node_modules
-/build
-/tmp
-
-# Logs
-logs
-*.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-lerna-debug.log*
-
-# dotenv environment variable files
+node_modules/
+dist/
+coverage/
 .env
-.env.development
-.env.test
-.env.production
-
-# Coverage
-/coverage
-
-# NestJS CLI
-/.idea
-.vscode
-.nyc_output
+*.log
+tsconfig.tsbuildinfo

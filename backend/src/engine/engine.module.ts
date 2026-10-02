@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { EngineService } from './engine.service';
-import { EngineGateway } from './engine/engine.gateway';
+import { StockfishService } from './stockfish.service';
+import { EngineGateway } from './engine.gateway';
 
 @Module({
-  providers: [EngineService, EngineGateway]
+  providers: [StockfishService, EngineService, EngineGateway],
+  exports: [EngineService, StockfishService],
 })
 export class EngineModule {}

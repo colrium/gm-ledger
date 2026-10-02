@@ -1,171 +1,199 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { Board, Square, Piece, FenParser } from "@/app/core";
-import { SquareComponent } from "./SquareComponent";
-import { PositionInfo } from "@/app/components/Chessboard/PositionInfo";
-import { BoardTheme, BoardThemes, Orientation, PieceColor, PieceColors, PlayTurn } from "@/app/core/types";
+import React, { useCallback, useMemo, useState } from "react";
+import { Chess, type Square } from "chess.js";
+import type { BoardTheme, Orientation, PieceColor } from "@/app/core/types";
+import { useChessGame } from "@/app/core/ChessGameContext";
+import { PieceComponent } from "./PieceComponent";
+import { PromotionDialog } from "./PromotionDialog";
 import "./Chessboard.css";
 
 interface ChessboardProps {
-	fen?: string;
+	/** Board orientation: "w" = white at the bottom (default), "b" = black. */
 	orientation?: Orientation;
-	onMove?: (from: Square, to: Square, board: Board) => void;
 	theme?: BoardTheme;
-	highlightedSquares?: Square[];
+	/** Disable interaction (e.g. while the engine is thinking). */
 	disabled?: boolean;
+	/** Only allow moves for this color; omit to allow both sides. */
+	playableColor?: PieceColor;
 	showCoordinates?: boolean;
-	allowPremoves?: boolean;
-	showPositionInfo?: boolean;
-	turn?: PieceColor;
+	highlightedSquares?: string[];
+	/** Extra classes for squares keyed by notation (e.g. engine suggestions). */
+	squareClasses?: Record<string, string>;
+	onMovePlayed?: (san: string) => void;
 }
 
-export function Chessboard({
-	fen = FenParser.STARTING_FEN,
-	orientation = PieceColors.WHITE,
-	theme = BoardThemes.TOURNAMENT,
-	onMove,
-	highlightedSquares = [],
-	disabled = false,
-	showCoordinates = true,
-	allowPremoves = false,
-	showPositionInfo = true,
-	turn = PieceColors.WHITE,
-}: ChessboardProps) {
-	const [board, setBoard] = useState<Board>(() =>
-		FenParser.parsePosition(fen),
-	);
-	const [playTurn, setPlayTurn] = useState<PlayTurn>({
-		color: turn,
-		inCheck: false,
-		checkmate: false,
-		stalemate: false,
-	});
-	const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
-	const [legalMoves, setLegalMoves] = useState<Square[]>([]);
-	const [lastMove, setLastMove] = useState<{
-		from: Square;
-		to: Square;
-	} | null>(null);
+const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+const RANKS = [8, 7, 6, 5, 4, 3, 2, 1] as const;
 
-	// Update board when FEN changes
-	useEffect(() => {
-		setBoard(FenParser.parsePosition(fen));
-		setSelectedSquare(null);
-		setLegalMoves([]);
+export function Chessboard({
+	orientation = "w",
+	theme = "tournament",
+	disabled = false,
+	playableColor,
+	showCoordinates = true,
+	highlightedSquares = [],
+	squareClasses = {},
+	onMovePlayed,
+}: ChessboardProps) {
+	const {
+		fen,
+		makeMove,
+		pendingPromotion,
+		completePromotion,
+		cancelPromotion,
+	} = useChessGame();
+	const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+	const [legalTargets, setLegalTargets] = useState<
+		{ to: Square; capture: boolean }[]
+	>([]);
+
+	// Lightweight position reader for rendering (rules stay in chess.js).
+	const position = useMemo(() => {
+		const chess = new Chess(fen);
+		return chess.board();
 	}, [fen]);
 
-	const handleSquareClick = (square: Square) => {
-		if (disabled) return;
+	const rankOrder = orientation === "w" ? RANKS : [...RANKS].reverse();
+	const fileOrder = orientation === "w" ? FILES : [...FILES].reverse();
 
-		// If square already selected
-		if (selectedSquare) {
-			// Check if clicked square is a legal move
-			if (legalMoves.some((s) => s.equals(square))) {
-				// Execute move
-				const move = board.movePiece(selectedSquare, square);
+	const squareNotation = (file: string, rank: number): Square =>
+		`${file}${rank}` as Square;
 
-				if (move) {
-					setLastMove({ from: selectedSquare, to: square });
-					onMove?.(selectedSquare, square, board);
+	const handleSquareClick = useCallback(
+		(square: Square) => {
+			if (disabled || pendingPromotion) return;
+
+			// Complete a move if a piece is selected and the target is legal.
+			if (selectedSquare) {
+				const target = legalTargets.find((m) => m.to === square);
+				if (target) {
+					const move = makeMove(selectedSquare, square);
+					if (move) {
+						setSelectedSquare(null);
+						setLegalTargets([]);
+						onMovePlayed?.(move.san);
+					}
+					return;
 				}
-				setSelectedSquare(null);
-				setLegalMoves([]);
+			}
+
+			// (Re)select a piece of the side allowed to move.
+			const chess = new Chess(fen);
+			const turn = chess.turn();
+			if (playableColor && turn !== playableColor) return;
+			if (chess.isGameOver()) return;
+
+			const piece = chess.get(square);
+			if (piece && piece.color === turn) {
+				setSelectedSquare((curr) => {
+					if (curr === square) {
+						setLegalTargets([]);
+						return null;
+					}
+					return square;
+				});
+				if (selectedSquare === square) return;
+
+				const moves = chess.moves({ square, verbose: true }) as Array<{
+					to: Square;
+					captured?: string;
+				}>;
+				setLegalTargets(
+					moves.map((m) => ({ to: m.to, capture: Boolean(m.captured) })),
+				);
 			} else {
-				// Try selecting new piece
-				const piece = board.getPieceAt(square);
-				if (piece) {
-					selectPiece(square, piece);
-				} else {
-					setSelectedSquare(null);
-					setLegalMoves([]);
-				}
+				setSelectedSquare(null);
+				setLegalTargets([]);
 			}
-		} else {
-			// Select piece
-			const piece = board.getPieceAt(square);
-			if (piece) {
-				selectPiece(square, piece);
-			}
-		}
-	};
+		},
+		[
+			disabled,
+			fen,
+			legalTargets,
+			makeMove,
+			onMovePlayed,
+			playableColor,
+			pendingPromotion,
+			selectedSquare,
+		],
+	);
 
-	const selectPiece = (square: Square, piece: Piece) => {
-        setSelectedSquare(curr => {
-            if (curr && curr.equals(square)) {
-                setLegalMoves([]);
-                return null;
-            }
-            return square;
-        });
-        const moves = piece.getLegalMoves(board);
-        console.log(`Legal moves for ${piece.type} at ${square.notation}:`, moves);
-		setLegalMoves(moves);
-	};
-
-	const isSquareSelected = (square: Square): boolean => {
-		return selectedSquare?.equals(square) || false;
-	};
-
-	const isSquareLegalMove = (square: Square): boolean => {
-		return legalMoves.some((s) => s.equals(square));
-	};
-
-	const isSquareHighlighted = (square: Square): boolean => {
-		return highlightedSquares.some((s) => s.equals(square));
-	};
-
-	const isSquareLastMove = (square: Square): boolean => {
-		if (!lastMove) return false;
-		return lastMove.from.equals(square) || lastMove.to.equals(square);
-	};
+	const isLegalTarget = (square: string) =>
+		legalTargets.some((m) => m.to === square);
 
 	const renderSquares = () => {
-		const files = "abcdefgh".split("");
-		const ranks =
-			orientation === "white"
-				? [8, 7, 6, 5, 4, 3, 2, 1]
-				: [1, 2, 3, 4, 5, 6, 7, 8];
-
-		return ranks.map((rank) => (
+		const rows = rankOrder.map((rank) => (
 			<div key={rank} className="chessboard-rank">
-				{files.map((file) => {
-					const square = new Square(file as any, rank as any);
-					const piece = board.getPieceAt(square);
+				{fileOrder.map((file) => {
+					const notation = squareNotation(file, rank);
+					const piece = position[8 - rank][FILES.indexOf(file)];
+					const isDark = (FILES.indexOf(file) + rank) % 2 === 0;
+
+					const classes = [
+						"chessboard-square",
+						isDark ? "square-dark" : "square-light",
+						selectedSquare === notation && "square-selected",
+						isLegalTarget(notation) && "square-legal-move",
+						highlightedSquares.includes(notation) && "square-highlighted",
+						squareClasses[notation],
+					]
+						.filter(Boolean)
+						.join(" ");
 
 					return (
-						<SquareComponent
-							key={square.notation}
-							square={square}
-							piece={piece}
-							isSelected={isSquareSelected(square)}
-							isLegalMove={isSquareLegalMove(square)}
-							isHighlighted={isSquareHighlighted(square)}
-							isLastMove={isSquareLastMove(square)}
-							onClick={() => handleSquareClick(square)}
-							showCoordinates={showCoordinates}
-						/>
+						<div
+							key={notation}
+							className={classes}
+							onClick={() => handleSquareClick(notation)}
+							data-square={notation}
+							role="button"
+							tabIndex={0}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" || e.key === " ") {
+									handleSquareClick(notation);
+								}
+							}}
+						>
+							{isLegalTarget(notation) && !piece && <div className="legal-move-dot" />}
+							{isLegalTarget(notation) && piece && (
+								<div className="legal-move-capture" />
+							)}
+							{piece && <PieceComponent type={piece.type} color={piece.color} />}
+							{showCoordinates && (
+								<>
+									{file === fileOrder[0] && (
+										<div className="square-rank-label">{rank}</div>
+									)}
+									{rank === (orientation === "w" ? 1 : 8) && (
+										<div className="square-file-label">{file}</div>
+									)}
+								</>
+							)}
+						</div>
 					);
 				})}
 			</div>
 		));
+		return rows;
 	};
 
 	return (
 		<div className="flex space-x-2 justify-center items-center gap-12 mt-4 w-full">
-			<div className={`chessboard-container`}>
-				<div
-					className={`chessboard orientation-${orientation} theme-${theme}`}
-				>
+			<div className="chessboard-container">
+				<div className={`chessboard orientation-${orientation} theme-${theme}`}>
 					{renderSquares()}
 				</div>
+				{pendingPromotion && (
+					<PromotionDialog
+						color={orientation === "w" ? "w" : "b"}
+						onSelect={completePromotion}
+						onCancel={cancelPromotion}
+					/>
+				)}
 			</div>
-			{showPositionInfo && (
-				<div className="w-48">
-					<PositionInfo board={board} activeColor="white" />
-				</div>
-			)}
 		</div>
 	);
 }
+
+export default Chessboard;

@@ -1,0 +1,109 @@
+# GML Backend — Milestone Plan
+
+Ordered milestones for the NestJS API. Agents implement **one milestone per
+handoff**, check items off, and leave notes in each milestone's Notes section.
+See [`../AGENTS.md`](../AGENTS.md) for the workflow and
+[`instructions.md`](./instructions.md) for standing rules.
+
+Legend: `[ ]` todo · `[x]` done (verified) · `[-]` struck through (explain why in Notes)
+
+---
+
+## Milestone 0 — Scaffold & core services ✅ *done in initial setup*
+
+- [x] NestJS 11 project: `main.ts` (validation, CORS, Swagger), root module
+- [x] Prisma + PostgreSQL schema (User, PlatformAccount, Game, GameAnalysis, MoveAnalysis, ProgressSnapshot, CoachingGoal, Opening)
+- [x] `docker-compose.yml` for local Postgres; `.env.example`
+- [x] `StockfishService`: UCI subprocess pool with FIFO queue
+- [x] `EngineService`: FEN evaluation, SAN-game analysis, centipawn loss, classification, accuracy
+- [x] `EngineGateway`: Socket.IO progress streaming (`analyze:request/progress/complete/error`)
+- [x] `OpeningsService`: seed opening lines + SAN prefix detection (chess.js-validated)
+- [x] `GamesService`: PGN-validated game CRUD
+- [x] `AnalysisService`: persists per-move + aggregate analysis
+- [x] `PlatformsService`: chess.com + Lichess adapters, account link, game sync
+- [x] Unit specs for engine helpers and opening detection
+
+**Notes**: Classification thresholds are heuristic (0/10/25/50/100/250 cp).
+Lichess adapter parses PGN streams; chess.com adapter walks monthly archives.
+Neither is authenticated — sync works for public games only.
+
+---
+
+## Milestone 1 — Ground truth: migrations, config & CI
+
+- [ ] Run `npx prisma migrate dev` and commit the initial migration SQL
+- [ ] Add seed script (`prisma/seed.ts`): dev user, sample games, opening lines → DB
+- [ ] Config module: replace `process.env` reads with `@nestjs/config` `ConfigService` typed config
+- [ ] Global `ValidationPipe` + `class-validator` DTOs for **every** endpoint (audit & complete)
+- [ ] Request logging middleware + structured error filter (consistent error envelope)
+- [ ] GitHub Actions CI: lint, build, unit tests on PR (Postgres service container for integration specs)
+- [ ] Health check endpoint (`/api/health`) with DB + engine ping
+
+**Acceptance**: fresh clone → `docker compose up` → migrate → seed → `npm run start:dev` works with zero manual fixes; CI is green.
+
+**Notes**:
+- (agent handoff notes go here)
+
+---
+
+## Milestone 2 — Analysis pipeline hardening
+
+- [ ] Replace sequential per-ply evaluation with a queued job runner (BullMQ + Redis, or in-process queue if Redis is too heavy for now — document choice)
+- [ ] Incremental analysis: reuse cached evals for positions already analyzed (cache table keyed by FEN+depth)
+- [ ] Robust UCI handling: `readyok` handshake, `bestmove` parsing, worker crash recovery + respawn
+- [ ] Progress streaming: emit per-ply `analyze:progress` events during REST-triggered runs too (broadcast room per gameId)
+- [ ] Accuracy formula review: compare with Lichess/chess.com-style accuracy, document chosen model in `docs/accuracy.md`
+- [ ] Opening detection integration: store `openingName` on Game at import time (from adapters) and backfill via OpeningsService
+- [ ] Integration test: analyze a short PGN end-to-end against a real Stockfish binary (skipped when binary absent)
+
+**Acceptance**: analysis of a 40-move game completes reliably, streams progress, survives a worker crash, and re-running is fast due to caching.
+
+**Notes**:
+- (agent handoff notes go here)
+
+---
+
+## Milestone 3 — Platform import completeness
+
+- [ ] Auth-aware imports: chess.com API is public but rate-limited — add backoff; Lichess OAuth token flow (settings-stored token) for private games
+- [ ] Incremental sync: track last-sync cursor per account; import only new games
+- [ ] Webhook/trigger-friendly `POST /api/platforms/sync` idempotency (skip games already present — verify unique constraints)
+- [ ] Result normalization fix: `WIN` from the *user's* perspective (per-account), not White's
+- [ ] Store time-class-consistent stats; reject variants (`Chess960` etc.) behind a feature flag
+- [ ] Backfill script: import a user's full archive (paginated, throttled)
+
+**Acceptance**: linking a real chess.com account and syncing twice imports each game exactly once with correct user-perspective results.
+
+**Notes**:
+- (agent handoff notes go here)
+
+---
+
+## Milestone 4 — Progress & coaching intelligence
+
+- [ ] Snapshot job: nightly (or on-sync) aggregation → `ProgressSnapshot` per user
+- [ ] Pattern detection service: recurring blunder squares, phase (opening/middlegame/endgame) loss profile, opening performance table
+- [ ] Suggestion engine v1: rule-based prioritized suggestions (e.g. "blunders cluster in time trouble → fix clock usage"), persisted as `CoachingGoal` seeds
+- [ ] REST endpoints for frontend Milestone 4: patterns, suggestions, goal CRUD
+- [ ] Pagination + filtering on game list (cursor-based)
+
+**Acceptance**: `/api/progress/summary` for a synced user returns data the frontend dashboard can render without further transformation.
+
+**Notes**:
+- (agent handoff notes go here)
+
+---
+
+## Milestone 5 — Production readiness
+
+- [ ] Dockerfile (multi-stage) + compose prod profile (api + postgres + migrator)
+- [ ] Rate limiting (`@nestjs/throttler`) on import/analysis endpoints
+- [ ] Auth (session or JWT) — minimal user model with email login; scope resources to user
+- [ ] Logging: request IDs, engine job logs; log rotation
+- [ ] Load sanity: concurrent analysis of 5 games (pool of 2) — document queue latency
+- [ ] Backup/restore runbook for Postgres volume
+
+**Acceptance**: `docker compose up` prod profile serves the API with rate limits and auth; runbook reviewed.
+
+**Notes**:
+- (agent handoff notes go here)

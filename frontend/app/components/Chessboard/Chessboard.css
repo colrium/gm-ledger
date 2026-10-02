@@ -553,31 +553,44 @@
 }
 
 /* Promotion dialog styling */
+.promotion-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 90;
+}
+
 .promotion-dialog {
-    position: absolute;
+    position: relative;
     background: #ffffff;
     border: 2px solid #769656;
     border-radius: 4px;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    padding: 8px;
+    padding: 12px;
     display: flex;
-    gap: 4px;
+    gap: 8px;
     z-index: 100;
 }
 
 .promotion-piece {
-    width: 60px;
-    height: 60px;
+    width: 64px;
+    height: 64px;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     border-radius: 4px;
-    transition: background 0.15s ease;
+    border: 2px solid transparent;
+    background: #f7f7f7;
+    transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .promotion-piece:hover {
-    background: #f0f0f0;
+    background: #e8f5dc;
+    border-color: #81b64c;
 }
 
 /* Captured pieces display - Chess.com style */
@@ -719,7 +732,6 @@
 .chessboard.theme-blue .square-dark {
     background-color: #8ca2ad;
 }
-
 /* Gray board theme */
 .chessboard.theme-gray .square-light {
     background-color: #e8e8e8;

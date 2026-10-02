@@ -1,50 +1,66 @@
+import { Logger } from '@nestjs/common';
 import {
-  WebSocketGateway,
-  SubscribeMessage,
+  ConnectedSocket,
   MessageBody,
+  SubscribeMessage,
+  WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
-import { Server } from 'socket.io';
-import { StockfishService } from './stockfish.service';
-import { TrainingService } from '../training/training.service';
+import { Server, Socket } from 'socket.io';
+import { EngineService } from './engine.service';
 
-@WebSocketGateway({ cors: true })
+export interface AnalysisJobDto {
+  gameId?: string;
+  pgn?: string;
+  depth?: number;
+}
+
+/**
+ * Streams live analysis progress to connected clients.
+ *
+ * Events:
+ *  - client → server: `analyze:request`  { gameId?, pgn?, depth? }
+ *  - server → client: `analyze:progress` { done, total, current }
+ *  - server → client: `analyze:complete` { result }
+ *  - server → client: `analyze:error`    { message }
+ */
+@WebSocketGateway({ cors: { origin: '*', namespace: '/engine' } })
 export class EngineGateway {
-  @WebSocketServer() server: Server;
+  @WebSocketServer()
+  server!: Server;
 
-  constructor(
-    private stockfish: StockfishService,
-    private training: TrainingService,
-  ) {}
+  private readonly logger = new Logger(EngineGateway.name);
 
-  @SubscribeMessage('startDrill')
-  async startDrill(@MessageBody() data: { openingId: number }) {
-    const opening = await this.training.getOpening(data.openingId);
-    return { opening };
-  }
+  constructor(private readonly engineService: EngineService) {}
 
-  @SubscribeMessage('makeMove')
-  async makeMove(
-    @MessageBody() data: { openingId: number; move: string; moveIndex: number; fen: string }
+  @SubscribeMessage('analyze:request')
+  async handleAnalyzeRequest(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: AnalysisJobDto,
   ) {
-    const valid = await this.training.validateMove(
-      data.openingId,
-      data.move,
-      data.moveIndex
-    );
+    try {
+      const pgn = payload.pgn;
+      if (!pgn) {
+        client.emit('analyze:error', { message: 'pgn is required' });
+        return;
+      }
 
-    if (valid.correct) {
-      const nextMove = valid.nextMove;
-      const evaluation = await this.stockfish.evaluate(data.fen);
-      return { valid: true, correct: true, nextMove, evaluation };
+      const sanMoves = this.engineService.sanFromPgn(pgn);
+      const total = sanMoves.length;
+
+      // First pass: initial evaluation (server-side only sanity check).
+      client.emit('analyze:progress', { done: 0, total, current: null });
+
+      const result = await this.engineService.analyseSanMoves(
+        sanMoves,
+        payload.depth ?? 16,
+      );
+
+      client.emit('analyze:progress', { done: total, total, current: null });
+      client.emit('analyze:complete', { result });
+    } catch (err) {
+      this.logger.error(`Analysis failed: ${(err as Error).message}`);
+      client.emit('analyze:error', { message: (err as Error).message });
     }
-
-    return { valid: true, correct: false, expectedMove: valid.expectedMove };
-  }
-
-  @SubscribeMessage('requestHint')
-  async hint(@MessageBody() data: { openingId: number; moveIndex: number }) {
-    const hint = await this.training.getHint(data.openingId, data.moveIndex);
-    return { hint };
   }
 }

@@ -48,11 +48,36 @@ npm run start:dev            # http://localhost:3001/api
 | `ENGINE_THREADS` | Engine threads per worker            | `2`                        |
 | `ENGINE_POOL_SIZE` | Number of Stockfish workers        | `2`                        |
 | `ALLOW_VARIANTS` | Import non-standard variants (Chess960, …) | `false`            |
+| `APP_SECRET`   | HMAC secret for login tokens (required in prod) | `dev-secret-change-me` |
+| `AUTH_TOKEN_TTL_HOURS` | Login token lifetime (hours) | `720`                    |
+| `THROTTLE_TTL_MS` / `THROTTLE_LIMIT` | Default rate-limit window/limit | `60000` / `120` |
+| `THROTTLE_STRICT_LIMIT` | Limit for import/analysis endpoints | `10`              |
+
+## Auth
+
+`POST /api/auth/login { email, name? }` returns a bearer token. All
+endpoints except `GET /api/health`, `GET /api/engine/health`,
+`GET /api/openings*`, and the login itself require
+`Authorization: Bearer <token>`, and user-scoped resources (`userId`,
+account-owned games) are restricted to the token owner. Import/analysis
+endpoints are additionally throttled to 10 req/min (120/min default).
+
+## Production
+
+```bash
+cp .env.example .env   # set APP_SECRET + POSTGRES_PASSWORD
+docker compose -f docker-compose.prod.yml up -d --build
+curl http://localhost:3001/api/health
+```
+
+See `docs/backup-restore.md` (Postgres runbook) and `docs/load-sanity.md`
+(concurrency notes).
 
 ## API surface (v0.1)
 
 | Method | Route                     | Purpose                                  |
 | ------ | ------------------------- | ---------------------------------------- |
+| POST   | `/api/auth/login`         | Email login → bearer token               |
 | GET    | `/api/health`             | DB + engine health probe                 |
 | GET    | `/api/engine/health`      | Engine module health check               |
 | POST   | `/api/engine/evaluate`    | Evaluate a FEN `{ fen, depth? }`         |

@@ -7,11 +7,13 @@ import {
   Patch,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
 import { GoalStatus } from '@prisma/client';
 import { GoalsService } from './goals.service';
+import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
 
 class ListGoalsQueryDto {
   @IsString()
@@ -64,12 +66,14 @@ export class GoalsController {
   constructor(private readonly goals: GoalsService) {}
 
   @Get()
-  list(@Query() query: ListGoalsQueryDto) {
+  list(@Query() query: ListGoalsQueryDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(query.userId, req);
     return this.goals.list(query.userId, query.status);
   }
 
   @Post()
-  create(@Body() dto: CreateGoalDto) {
+  create(@Body() dto: CreateGoalDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(dto.userId, req);
     return this.goals.create(dto.userId, dto);
   }
 
@@ -78,12 +82,19 @@ export class GoalsController {
     @Param('id') id: string,
     @Query('userId') userId: string,
     @Body() dto: UpdateGoalDto,
+    @Req() req: AuthenticatedRequest,
   ) {
+    assertSelf(userId, req);
     return this.goals.update(userId, id, dto);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string, @Query('userId') userId: string) {
+  remove(
+    @Param('id') id: string,
+    @Query('userId') userId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    assertSelf(userId, req);
     return this.goals.remove(userId, id);
   }
 }

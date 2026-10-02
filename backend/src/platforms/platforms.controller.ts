@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import {
   IsIn,
@@ -11,6 +12,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { PlatformsService } from './platforms.service';
+import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
 
 class LinkAccountDto {
   @IsString()
@@ -55,7 +57,8 @@ export class PlatformsController {
   constructor(private readonly platformsService: PlatformsService) {}
 
   @Post('link')
-  link(@Body() dto: LinkAccountDto) {
+  link(@Body() dto: LinkAccountDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(dto.userId, req);
     return this.platformsService.linkAccount(
       dto.userId,
       dto.platform,
@@ -63,8 +66,10 @@ export class PlatformsController {
     );
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('sync')
-  async sync(@Body() dto: SyncGamesDto) {
+  async sync(@Body() dto: SyncGamesDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(dto.userId, req);
     return this.platformsService.syncGames(
       dto.platform,
       dto.username,
@@ -75,7 +80,8 @@ export class PlatformsController {
 
   /** Store a Lichess OAuth token for private-game imports. */
   @Post('token')
-  setToken(@Body() dto: PlatformTokenDto) {
+  setToken(@Body() dto: PlatformTokenDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(dto.userId, req);
     return this.platformsService.setToken(
       dto.userId,
       dto.platform,
@@ -85,7 +91,8 @@ export class PlatformsController {
   }
 
   @Delete('token')
-  clearToken(@Body() dto: LinkAccountDto) {
+  clearToken(@Body() dto: LinkAccountDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(dto.userId, req);
     return this.platformsService.clearToken(
       dto.userId,
       dto.platform,

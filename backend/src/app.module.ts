@@ -1,6 +1,8 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module';
 import { EngineModule } from './engine/engine.module';
 import { OpeningsModule } from './openings/openings.module';
@@ -9,14 +11,32 @@ import { AnalysisModule } from './analysis/analysis.module';
 import { ProgressModule } from './progress/progress.module';
 import { PlatformsModule } from './platforms/platforms.module';
 import { HealthModule } from './health/health.module';
-import { appConfig } from './config/app.config';
+import { AuthModule } from './auth/auth.module';
+import { AuthGuard } from './auth/auth.guard';
+import { appConfig, type AppConfig } from './config/app.config';
 import { RequestLoggingMiddleware } from './common/request-logging.middleware';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env', load: [appConfig] }),
     ScheduleModule.forRoot(),
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const app = config.get<AppConfig>('app', { infer: true });
+        return {
+          throttlers: [
+            {
+              name: 'default',
+              ttl: app?.throttleTtlMs ?? 60_000,
+              limit: app?.throttleLimit ?? 120,
+            },
+          ],
+        };
+      },
+    }),
     PrismaModule,
+    AuthModule,
     EngineModule,
     OpeningsModule,
     GamesModule,
@@ -24,6 +44,10 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
     ProgressModule,
     PlatformsModule,
     HealthModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: AuthGuard },
   ],
 })
 export class AppModule implements NestModule {

@@ -11,6 +11,15 @@ export interface AppConfig {
   enginePoolSize: number;
   /** Import non-standard variants (Chess960, etc.) when true. */
   allowVariants: boolean;
+  /** HMAC secret for login tokens (set APP_SECRET in production). */
+  authSecret: string;
+  /** Login token lifetime in hours. */
+  authTokenTtlHours: number;
+  /** Default rate-limit window/limit (throttler). */
+  throttleTtlMs: number;
+  throttleLimit: number;
+  /** Stricter limit for import/analysis endpoints. */
+  throttleStrictLimit: number;
 }
 
 function parseNumber(value: string | undefined, fallback: number): number {
@@ -38,6 +47,11 @@ export const appConfig = registerAs(
     engineThreads: parseNumber(process.env.ENGINE_THREADS, 2),
     enginePoolSize: parseNumber(process.env.ENGINE_POOL_SIZE, 2),
     allowVariants: (process.env.ALLOW_VARIANTS ?? 'false') === 'true',
+    authSecret: process.env.APP_SECRET ?? 'dev-secret-change-me',
+    authTokenTtlHours: parseNumber(process.env.AUTH_TOKEN_TTL_HOURS, 24 * 30),
+    throttleTtlMs: parseNumber(process.env.THROTTLE_TTL_MS, 60_000),
+    throttleLimit: parseNumber(process.env.THROTTLE_LIMIT, 120),
+    throttleStrictLimit: parseNumber(process.env.THROTTLE_STRICT_LIMIT, 10),
   }),
 );
 

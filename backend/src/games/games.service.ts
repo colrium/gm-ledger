@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
 import type { GameSource, GameResult, Platform, TimeClass } from '@prisma/client';
@@ -58,12 +58,15 @@ export class GamesService {
     });
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, userId?: string) {
     const game = await this.prisma.game.findUnique({
       where: { id },
       include: { account: true, analysis: true },
     });
     if (!game) throw new NotFoundException(`Game ${id} not found`);
+    if (userId && game.account.userId !== userId) {
+      throw new ForbiddenException('Cross-user access is not allowed');
+    }
     return game;
   }
 
@@ -114,10 +117,22 @@ export class GamesService {
     };
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, userId?: string) {
+    await this.findOne(id, userId);
     await this.prisma.game.delete({ where: { id } });
     return { deleted: true };
+  }
+
+  /** Throw unless the account belongs to the given user. */
+  async assertAccountOwner(accountId: string, userId: string) {
+    const account = await this.prisma.platformAccount.findUnique({
+      where: { id: accountId },
+      select: { userId: true },
+    });
+    if (!account) throw new NotFoundException(`Account ${accountId} not found`);
+    if (account.userId !== userId) {
+      throw new ForbiddenException('Cross-user access is not allowed');
+    }
   }
 
   /** SAN move list from a stored game's PGN. */

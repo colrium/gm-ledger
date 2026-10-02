@@ -40,11 +40,23 @@ export class AnalysisQueueService {
 
   private async run<T>(key: string, job: () => Promise<T>): Promise<T> {
     if (this.running >= this.concurrency) {
+      this.logger.log(`Queueing analysis job for game ${key} (${this.waiting.length + 1} waiting)`);
       await new Promise<void>((resolve) => this.waiting.push(resolve));
     }
     this.running++;
+    const started = Date.now();
+    this.logger.log(`Starting analysis job for game ${key}`);
     try {
-      return await job();
+      const result = await job();
+      this.logger.log(
+        `Finished analysis job for game ${key} in ${Date.now() - started}ms`,
+      );
+      return result;
+    } catch (err) {
+      this.logger.warn(
+        `Analysis job for game ${key} failed after ${Date.now() - started}ms: ${(err as Error).message}`,
+      );
+      throw err;
     } finally {
       this.running--;
       this.waiting.shift()?.();

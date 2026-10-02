@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Public } from '../auth/public.decorator';
 import { OpeningsService } from './openings.service';
 import {
   DetectOpeningQueryDto,
@@ -9,6 +10,7 @@ import {
 
 @ApiTags('openings')
 @Controller('openings')
+@Public()
 export class OpeningsController {
   constructor(private readonly openingsService: OpeningsService) {}
 

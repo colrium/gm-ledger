@@ -1,0 +1,59 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuthService, type TokenUser } from './auth.service';
+import { IS_PUBLIC_KEY } from './public.decorator';
+
+export interface AuthenticatedRequest {
+  user?: TokenUser;
+}
+
+/** Global bearer guard (skipped on `@Public()` routes). Attaches `req.user`. */
+@Injectable()
+export class AuthGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly auth: AuthService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
+    const req = context.switchToHttp().getRequest<
+      AuthenticatedRequest & { headers: Record<string, string | undefined> }
+    >();
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Missing bearer token');
+    }
+    const verified = this.auth.verify(header.slice('Bearer '.length).trim());
+    if (!verified) throw new UnauthorizedException('Invalid or expired token');
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: verified.userId },
+      select: { id: true, email: true },
+    });
+    if (!user) throw new UnauthorizedException('Unknown user');
+    req.user = user;
+    return true;
+  }
+}
+
+/** Scope a requested userId to the token owner (multi-tenant guard rail). */
+export function assertSelf(requestedUserId: string | undefined, req: AuthenticatedRequest) {
+  if (!req.user) throw new UnauthorizedException('Not authenticated');
+  if (!requestedUserId || requestedUserId !== req.user.id) {
+    throw new ForbiddenException('Cross-user access is not allowed');
+  }
+}

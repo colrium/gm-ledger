@@ -6,10 +6,12 @@ import {
   Param,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { GamesService } from './games.service';
 import { CreateGameDto, ListGamesQueryDto } from './dto/games.dto';
+import { type AuthenticatedRequest } from '../auth/auth.guard';
 
 @ApiTags('games')
 @Controller('games')
@@ -17,7 +19,8 @@ export class GamesController {
   constructor(private readonly gamesService: GamesService) {}
 
   @Post()
-  create(@Body() dto: CreateGameDto) {
+  async create(@Body() dto: CreateGameDto, @Req() req: AuthenticatedRequest) {
+    await this.gamesService.assertAccountOwner(dto.accountId, req.user!.id);
     return this.gamesService.create({
       ...dto,
       playedAt: dto.playedAt ? new Date(dto.playedAt) : undefined,
@@ -25,7 +28,8 @@ export class GamesController {
   }
 
   @Get()
-  list(@Query() query: ListGamesQueryDto) {
+  async list(@Query() query: ListGamesQueryDto, @Req() req: AuthenticatedRequest) {
+    await this.gamesService.assertAccountOwner(query.accountId, req.user!.id);
     return this.gamesService.list(query.accountId, {
       take: query.take,
       cursor: query.cursor,
@@ -39,12 +43,12 @@ export class GamesController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.gamesService.findOne(id);
+  findOne(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.gamesService.findOne(id, req.user!.id);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.gamesService.remove(id);
+  remove(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.gamesService.remove(id, req.user!.id);
   }
 }

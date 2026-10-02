@@ -14,6 +14,7 @@ interface ErrorEnvelope {
   error: string;
   path: string;
   timestamp: string;
+  requestId?: string;
 }
 
 /** Consistent JSON error envelope for all HTTP errors. */
@@ -53,6 +54,7 @@ export class HttpErrorFilter implements ExceptionFilter {
       error,
       path: request.url,
       timestamp: new Date().toISOString(),
+      requestId: (request as Request & { id?: string }).id,
     };
     response.status(status).json(envelope);
   }

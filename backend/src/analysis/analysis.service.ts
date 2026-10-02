@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EngineService } from '../engine/engine.service';
 import { EngineGateway } from '../engine/engine.gateway';
@@ -33,12 +33,13 @@ export class AnalysisService {
    * Jobs are serialized through the in-process queue and coalesced per
    * gameId; progress streams to the `game:{gameId}` socket room.
    */
-  async run(gameId: string, depth = 16) {
-    return this.queue.enqueue(gameId, () => this.runInner(gameId, depth));
+  async run(gameId: string, depth = 16, userId?: string) {
+    return this.queue.enqueue(gameId, () => this.runInner(gameId, depth, userId));
   }
 
-  private async runInner(gameId: string, depth: number) {
+  private async runInner(gameId: string, depth: number, userId?: string) {
     const game = await this.games.findOne(gameId);
+    this.assertOwner(game, userId);
     const sanMoves = this.games.sanMoves(game);
 
     const existing = await this.prisma.gameAnalysis.findUnique({
@@ -107,18 +108,19 @@ export class AnalysisService {
     }
   }
 
-  async findOne(gameId: string) {
+  async findOne(gameId: string, userId?: string) {
     const analysis = await this.prisma.gameAnalysis.findUnique({
       where: { gameId },
-      include: { moves: { orderBy: { ply: 'asc' } } },
+      include: { moves: { orderBy: { ply: 'asc' } }, game: { include: { account: true } } },
     });
     if (!analysis) throw new NotFoundException(`No analysis for game ${gameId}`);
+    this.assertOwner(analysis.game, userId);
     return analysis;
   }
 
   /** Move-level breakdown for charts (eval graph + classification per ply). */
-  async moveBreakdown(gameId: string) {
-    const analysis = await this.findOne(gameId);
+  async moveBreakdown(gameId: string, userId?: string) {
+    const analysis = await this.findOne(gameId, userId);
     return analysis.moves.map((m) => ({
       ply: m.ply,
       san: m.san,
@@ -126,5 +128,14 @@ export class AnalysisService {
       centipawnLoss: m.centipawnLoss,
       classification: m.classification,
     }));
+  }
+
+  private assertOwner(
+    game: { account: { userId: string } },
+    userId: string | undefined,
+  ) {
+    if (userId && game.account.userId !== userId) {
+      throw new ForbiddenException('Cross-user access is not allowed');
+    }
   }
 }

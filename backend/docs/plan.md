@@ -170,14 +170,34 @@ Neither is authenticated — sync works for public games only.
 
 ## Milestone 5 — Production readiness
 
-- [ ] Dockerfile (multi-stage) + compose prod profile (api + postgres + migrator)
-- [ ] Rate limiting (`@nestjs/throttler`) on import/analysis endpoints
-- [ ] Auth (session or JWT) — minimal user model with email login; scope resources to user
-- [ ] Logging: request IDs, engine job logs; log rotation
-- [ ] Load sanity: concurrent analysis of 5 games (pool of 2) — document queue latency
-- [ ] Backup/restore runbook for Postgres volume
+- [x] Dockerfile (multi-stage) + compose prod profile (api + postgres + migrator)
+- [x] Rate limiting (`@nestjs/throttler`) on import/analysis endpoints
+- [x] Auth (session or JWT) — minimal user model with email login; scope resources to user
+- [x] Logging: request IDs, engine job logs; log rotation
+- [x] Load sanity: concurrent analysis of 5 games (pool of 2) — document queue latency
+- [x] Backup/restore runbook for Postgres volume
 
 **Acceptance**: `docker compose up` prod profile serves the API with rate limits and auth; runbook reviewed.
 
 **Notes**:
-- (agent handoff notes go here)
+- 2026-10-02: all items done. `Dockerfile` (node:22-alpine, base/build/
+  runtime stages; runtime ships Stockfish + `prisma generate`'d client) +
+  `docker-compose.prod.yml` (db + one-shot `migrator` + `api` gated on
+  `service_completed_successfully`, json-file log rotation 10m×5, api
+  healthcheck on `/api/health`). Throttler: global guard (120/min default
+  from config) + 10/min `@Throttle` on `platforms/sync`, `analysis/run`,
+  `engine/evaluate`. Auth: `AuthModule` with HMAC-signed bearer tokens
+  (`POST /api/auth/login` email→token, `AuthService.issue/verify`,
+  timing-safe compare, expiry, strict 64-hex sig check — a spec caught
+  Node's trailing-garbage hex tolerance), global `AuthGuard` with `@Public`
+  on health/login/openings; user scoping via `assertSelf` (progress, goals,
+  platforms) and ownership checks (games account/game, analysis game).
+  Logging: `X-Request-Id` middleware (id in logs + error envelope),
+  queue start/finish/duration logs, crash-respawn warns; rotation via
+  compose logging options. Load: `docs/load-sanity.md` (serial-queue
+  expectations, cache speedup, how to measure on staging — no live
+  engine/DB in agent env) + `analysis-queue.service.spec.ts`
+  (serialization/coalescing/errors). Backup: `docs/backup-restore.md`
+  (cron pg_dump, verify, destructive-restore steps, off-site + secret
+  notes). `.env.example` documents all new vars. build/test/lint pass
+  (29 passed, 1 integration skipped).

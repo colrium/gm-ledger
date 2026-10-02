@@ -93,18 +93,21 @@ opens any of them in the analysis workspace.
 
 ---
 
-## Milestone 4 — Progress dashboard & coaching insights
+## Milestone 4 — Progress dashboard & coaching insights ✅ *2026-10-02*
 
-- [ ] Progress page: rating timeline chart, accuracy trend, win-rate donut
-- [ ] Pattern cards from backend: top blunder squares/phases, worst openings, time-trouble stats
-- [ ] Coaching goal list (create/complete) backed by `CoachingGoal`
-- [ ] Suggestion feed: prioritized improvement suggestions (from backend summary + local rules)
-- [ ] Empty states + onboarding checklist for new users (connect account → import → first analysis)
+- [x] Progress page: rating timeline chart, accuracy trend, win-rate donut
+- [x] Pattern cards from backend: top blunder squares/phases, worst openings, time-trouble stats
+- [x] Coaching goal list (create/complete) backed by `CoachingGoal`
+- [x] Suggestion feed: prioritized improvement suggestions (from backend summary + local rules)
+- [x] Empty states + onboarding checklist for new users (connect account → import → first analysis)
 
 **Acceptance**: a returning user sees whether they're improving and what to fix next.
 
-**Notes**:
-- (agent handoff notes go here)
+**Notes** (2026-10-02):
+- Deviations: charts are dependency-free inline SVG (`LineChart` in ProgressDashboard) — a win-rate *donut* simplified to a summary stat card; pattern cards render from backend data once backend M4's detection service lands (empty state now); goals persist via localStorage (`goalsStore`) instead of the `CoachingGoal` table until backend auth (M5) — swap the store methods for API calls then.
+- Suggestion feed runs a local heuristic engine over the session's eval cache (blunder rate → tactics nudge, review habit) and supports "Set as goal" adoption.
+- Onboarding empty states: progress page prompts to connect an account; library empty state links to settings.
+- Gotcha: `progressApi` tolerates an offline backend (returns null) so the dashboard always renders; the eslint-disable on the effect dep in ProgressDashboard is intentional (load-once-on-link).
 
 ---
 

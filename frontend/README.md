@@ -56,7 +56,19 @@ app/
 
 | Script          | What it does            |
 | --------------- | ----------------------- |
-| `npm run dev`   | Dev server on port 3000 |
+| `npm run dev`   | Dev server on port 3000 (Turbopack) |
+| `npm run dev:webpack` | Dev server using webpack instead of Turbopack |
 | `npm run build` | Production build (tsc)  |
 | `npm run lint`  | ESLint                  |
 | `npm start`     | Serve production build  |
+
+### Turbopack and network drives
+
+`npm run dev` uses Turbopack, which panics with
+`TurbopackInternalError: Invalid argument (os error 22)` when the project
+lives on a filesystem that lacks full POSIX semantics — notably NTFS/exFAT
+drives mounted through FUSE (check with `findmnt -T . -o FSTYPE`; `fuseblk`
+is the tell). `next build` and `next dev --webpack` both work fine.
+
+If you see that panic, use `npm run dev:webpack`, or move the repo to a
+native Linux filesystem (e.g. under `$HOME`).

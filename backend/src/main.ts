@@ -28,8 +28,19 @@ async function bootstrap() {
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('GML API')
-    .setDescription('Grand Master Ledger — chess analysis & coaching API')
-    .setVersion('0.1')
+    .setDescription(
+      'Grand Master Ledger — chess analysis & coaching API.\n\n' +
+        'Authentication: `POST /api/auth/login` with an email returns a bearer ' +
+        'token. Click Authorize below and enter it as `Bearer <token>`. ' +
+        'All endpoints except `/api/health`, `/api/engine/health`, ' +
+        '`/api/openings*`, and `/api/auth/login` require it, and user-scoped ' +
+        'resources are restricted to the token owner.',
+    )
+    .setVersion('0.2')
+    .addBearerAuth(
+      { type: 'http', scheme: 'bearer', bearerFormat: 'gml token' },
+      'bearer',
+    )
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);

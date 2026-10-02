@@ -1,17 +1,32 @@
 import { Body, Controller, Post } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsOptional, IsString } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { Public } from './public.decorator';
+import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 
 class LoginDto {
+  @ApiProperty({ example: 'player@example.com' })
   @IsEmail()
   email!: string;
 
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
   name?: string;
+}
+
+class LoginResponseDto {
+  @ApiProperty()
+  user!: { id: string; email: string | null };
+
+  @ApiProperty({ description: 'Use as `Authorization: Bearer <token>`' })
+  token!: string;
+
+  @ApiProperty()
+  expiresAt!: string;
 }
 
 @ApiTags('auth')
@@ -28,6 +43,9 @@ export class AuthController {
    */
   @Public()
   @Post('login')
+  @ApiOperation({ summary: 'Log in with email, receive a bearer token' })
+  @ApiResponse({ status: 201, description: 'Token issued', type: LoginResponseDto })
+  @ApiResponse({ status: 400, description: 'Invalid email', type: ErrorEnvelopeDto })
   async login(@Body() dto: LoginDto) {
     const email = dto.email.toLowerCase();
     const user = await this.prisma.user.upsert({

@@ -53,18 +53,23 @@ export class PlatformsService {
    */
   async setToken(userId: string, platform: PlatformName, username: string, token: string) {
     const account = await this.linkAccount(userId, platform, username);
-    return this.prisma.platformAccount.update({
+    const updated = await this.prisma.platformAccount.update({
       where: { id: account.id },
       data: { lichessToken: token },
     });
+    // Never echo the secret back to the caller.
+    const { lichessToken: _omit, ...safe } = updated;
+    return safe;
   }
 
   async clearToken(userId: string, platform: PlatformName, username: string) {
     const account = await this.linkAccount(userId, platform, username);
-    return this.prisma.platformAccount.update({
+    const updated = await this.prisma.platformAccount.update({
       where: { id: account.id },
       data: { lichessToken: null },
     });
+    const { lichessToken: _omit, ...safe } = updated;
+    return safe;
   }
 
   /**

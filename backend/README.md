@@ -73,7 +73,10 @@ curl http://localhost:3001/api/health
 See `docs/backup-restore.md` (Postgres runbook) and `docs/load-sanity.md`
 (concurrency notes).
 
-## API surface (v0.1)
+## API surface (v0.2)
+
+Interactive reference with request/response schemas and auth: `/api/docs`
+(Swagger UI, served by the API itself).
 
 | Method | Route                     | Purpose                                  |
 | ------ | ------------------------- | ---------------------------------------- |

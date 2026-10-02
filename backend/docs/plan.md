@@ -201,3 +201,32 @@ Neither is authenticated — sync works for public games only.
   (cron pg_dump, verify, destructive-restore steps, off-site + secret
   notes). `.env.example` documents all new vars. build/test/lint pass
   (29 passed, 1 integration skipped).
+
+---
+
+## Milestone 6 — Swagger route documentation
+
+- [x] Bearer auth scheme in the Swagger `DocumentBuilder` (+ auth usage notes in the description)
+- [x] `ApiOperation` + `ApiResponse` on every route across all controllers
+- [x] `ApiProperty` on all request DTOs (enums, examples, required markers)
+- [x] Documented error envelope + 400/401/403/404/429 responses where applicable
+- [x] Automated spec asserting every registered route has a summary, responses, and (guarded routes) bearer security
+- [x] README pointer to `/api/docs`
+
+**Acceptance**: `/api/docs` renders every route with a summary, parameter/body schemas, auth affordance, and error shapes; coverage spec is green.
+
+**Notes**:
+- 2026-10-02: all items done. `DocumentBuilder` gained `addBearerAuth`
+  (scheme `bearer`) + a description explaining the login→Authorize flow;
+  version bumped to 0.2. All 9 controllers carry `ApiOperation` summaries
+  and `ApiResponse`s; guarded controllers/methods carry
+  `@ApiBearerAuth('bearer')` (public: health, engine health, openings,
+  login); 401/403/429 documented via the shared `ErrorEnvelopeDto` schema
+  (mirrors the `HttpErrorFilter` envelope). All request DTOs annotated
+  (`enum`, `example`, `required`, ranges). Security fix along the way:
+  `platforms/token` responses no longer echo the stored Lichess secret.
+  `src/swagger.spec.ts` builds the real document (no DB/engine needed) and
+  asserts the bearer scheme, route count ≥25, summary+responses on every
+  operation, and bearer security on every guarded route — 4/4 green.
+  README points at `/api/docs` and the API table is v0.2. build/test/lint
+  pass (33 passed, 1 integration skipped).

@@ -1,5 +1,11 @@
 import { Body, Controller, Delete, Post, Req } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import {
@@ -13,30 +19,38 @@ import {
 } from 'class-validator';
 import { PlatformsService } from './platforms.service';
 import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
+import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 
 class LinkAccountDto {
+  @ApiProperty({ description: 'Must equal the token owner id' })
   @IsString()
   userId!: string;
 
+  @ApiProperty({ enum: ['CHESS_COM', 'LICHESS'] })
   @IsIn(['CHESS_COM', 'LICHESS'])
   platform!: 'CHESS_COM' | 'LICHESS';
 
+  @ApiProperty({ minLength: 2, example: 'hikaru' })
   @IsString()
   @MinLength(2)
   username!: string;
 }
 
 class SyncGamesDto {
+  @ApiProperty({ enum: ['CHESS_COM', 'LICHESS'] })
   @IsIn(['CHESS_COM', 'LICHESS'])
   platform!: 'CHESS_COM' | 'LICHESS';
 
+  @ApiProperty({ minLength: 2 })
   @IsString()
   @MinLength(2)
   username!: string;
 
+  @ApiProperty({ description: 'Must equal the token owner id' })
   @IsString()
   userId!: string;
 
+  @ApiProperty({ required: false, minimum: 1, maximum: 500, default: 50 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -46,17 +60,23 @@ class SyncGamesDto {
 }
 
 class PlatformTokenDto extends LinkAccountDto {
+  @ApiProperty({ minLength: 8, description: 'Lichess OAuth personal token' })
   @IsString()
   @MinLength(8)
   token!: string;
 }
 
 @ApiTags('platforms')
+@ApiBearerAuth('bearer')
 @Controller('platforms')
 export class PlatformsController {
   constructor(private readonly platformsService: PlatformsService) {}
 
   @Post('link')
+  @ApiOperation({ summary: 'Link a chess.com/Lichess account (idempotent)' })
+  @ApiResponse({ status: 201, description: 'PlatformAccount row' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
   link(@Body() dto: LinkAccountDto, @Req() req: AuthenticatedRequest) {
     assertSelf(dto.userId, req);
     return this.platformsService.linkAccount(
@@ -68,6 +88,16 @@ export class PlatformsController {
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('sync')
+  @ApiOperation({
+    summary: 'Import recent games from a platform (10 req/min)',
+    description:
+      'Idempotent (already-imported games are skipped) and incremental ' +
+      'via the per-account sync cursor.',
+  })
+  @ApiResponse({ status: 201, description: '{ imported, skipped } counts' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 429, description: 'Rate limit exceeded', type: ErrorEnvelopeDto })
   async sync(@Body() dto: SyncGamesDto, @Req() req: AuthenticatedRequest) {
     assertSelf(dto.userId, req);
     return this.platformsService.syncGames(
@@ -78,8 +108,11 @@ export class PlatformsController {
     );
   }
 
-  /** Store a Lichess OAuth token for private-game imports. */
   @Post('token')
+  @ApiOperation({ summary: 'Store a Lichess OAuth token for private-game imports' })
+  @ApiResponse({ status: 201, description: 'Updated PlatformAccount (token not echoed)' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
   setToken(@Body() dto: PlatformTokenDto, @Req() req: AuthenticatedRequest) {
     assertSelf(dto.userId, req);
     return this.platformsService.setToken(
@@ -91,6 +124,10 @@ export class PlatformsController {
   }
 
   @Delete('token')
+  @ApiOperation({ summary: 'Remove the stored platform token' })
+  @ApiResponse({ status: 200, description: 'Updated PlatformAccount' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
   clearToken(@Body() dto: LinkAccountDto, @Req() req: AuthenticatedRequest) {
     assertSelf(dto.userId, req);
     return this.platformsService.clearToken(

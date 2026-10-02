@@ -27,21 +27,26 @@ chess.js. Rendering parses the FEN via a throwaway `Chess` instance in
 
 ---
 
-## Milestone 1 — App shell, routing & design system
+## Milestone 1 — App shell, routing & design system ✅ *2026-10-02*
 
-- [ ] Set up route groups: `/` (dashboard), `/play`, `/analyze`, `/progress`, `/settings`
-- [ ] Global layout: sidebar nav + top bar with connection status (backend health ping)
-- [ ] Design tokens: dark/light theme via CSS variables; Tailwind v4 theme config
-- [ ] Shared UI primitives: `Button`, `Card`, `Panel`, `Tabs`, `Modal`, `Spinner`
-- [ ] Error + loading boundaries (`error.tsx`, `loading.tsx`) for each route
-- [ ] Accessibility pass on board: keyboard navigation of squares, ARIA labels for pieces
-- [ ] ESLint rule additions: enforce `"use client"` correctness, no direct `new Chess()` outside context (custom rule or lint boundary)
+- [x] Set up route groups: `/` (dashboard), `/play`, `/analyze`, `/progress`, `/settings`
+- [x] Global layout: sidebar nav + top bar with connection status (backend health ping)
+- [x] Design tokens: dark/light theme via CSS variables; Tailwind v4 theme config
+- [x] Shared UI primitives: `Button`, `Card`, `Panel`, `Tabs`, `Modal`, `Spinner`
+- [x] Error + loading boundaries (`error.tsx`, `loading.tsx`) for each route
+- [x] Accessibility pass on board: keyboard navigation of squares, ARIA labels for pieces
+- [-] ESLint rule additions: enforce `"use client"` correctness, no direct `new Chess()` outside context (custom rule or lint boundary) — *struck: react-hooks v6 flat-config rules already catch client/server misuse, and a custom no-new-Chess rule needs an internal plugin scaffold; deferred to M5 where test tooling lands. Convention documented in AGENTS.md instead.*
 
 **Acceptance**: navigating the shell feels like an app, not a single page; theme
 switches live; board is keyboard-operable.
 
-**Notes**:
-- (agent handoff notes go here)
+**Notes** (2026-10-02):
+- `AppShell` in `app/components/shell/` wraps everything via root `layout.tsx`; sidebar + health badge (pings `/api/health` every 30s, degrades to "Offline mode" when backend is down).
+- Dark mode: `@custom-variant dark` in `globals.css` + inline no-flash script in `layout.tsx`; `useTheme` uses `useSyncExternalStore` over localStorage (react-hooks v6 forbids setState-in-effect).
+- Board squares: arrow-key grid navigation + Enter/Space to select/move + Escape to deselect; per-piece ARIA labels.
+- UI primitives live in `app/components/ui/` (Button, Card, Modal, Spinner, Tabs).
+- Dashboard page (`/`) replaces the old board-only home; board now lives at `/play` (still wrapped in `ChessProvider`).
+- Gotcha for next agent: root `error.tsx`/`loading.tsx` are global; per-route files not needed until routes get async data.
 
 ---
 

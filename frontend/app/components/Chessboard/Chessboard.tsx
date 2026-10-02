@@ -149,10 +149,45 @@ export function Chessboard({
 							data-square={notation}
 							role="button"
 							tabIndex={0}
+							aria-label={
+								piece
+									? `${piece.color === "w" ? "White" : "Black"} ${
+											{ p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[
+												piece.type
+											]
+										} on ${notation}${
+										selectedSquare === notation ? ", selected" : ""
+									}`
+									: notation
+							}
 							onKeyDown={(e) => {
 								if (e.key === "Enter" || e.key === " ") {
+									e.preventDefault();
 									handleSquareClick(notation);
+									return;
 								}
+								if (e.key === "Escape") {
+									setSelectedSquare(null);
+									setLegalTargets([]);
+									return;
+								}
+								// Arrow-key square navigation (grid-aware via data attrs).
+								const deltas: Record<string, [number, number]> = {
+									ArrowUp: [0, 1],
+									ArrowDown: [0, -1],
+									ArrowLeft: [-1, 0],
+									ArrowRight: [1, 0],
+								};
+								const delta = deltas[e.key];
+								if (!delta) return;
+								e.preventDefault();
+								const fileIdx = FILES.indexOf(notation[0] as "a") + delta[0];
+								const rank = Number(notation[1]) + delta[1];
+								if (fileIdx < 0 || fileIdx > 7 || rank < 1 || rank > 8) return;
+								const target = document.querySelector<HTMLDivElement>(
+									`[data-square="${FILES[fileIdx]}${rank}"]`,
+								);
+								target?.focus();
 							}}
 						>
 							{isLegalTarget(notation) && !piece && <div className="legal-move-dot" />}

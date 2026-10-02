@@ -8,7 +8,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { GamesService, type CreateGameInput } from './games.service';
+import { GamesService } from './games.service';
+import { CreateGameDto, ListGamesQueryDto } from './dto/games.dto';
 
 @ApiTags('games')
 @Controller('games')
@@ -16,13 +17,16 @@ export class GamesController {
   constructor(private readonly gamesService: GamesService) {}
 
   @Post()
-  create(@Body() input: CreateGameInput) {
-    return this.gamesService.create(input);
+  create(@Body() dto: CreateGameDto) {
+    return this.gamesService.create({
+      ...dto,
+      playedAt: dto.playedAt ? new Date(dto.playedAt) : undefined,
+    });
   }
 
   @Get()
-  list(@Query('accountId') accountId: string, @Query('take') take?: string) {
-    return this.gamesService.list(accountId, Number(take) || 50);
+  list(@Query() query: ListGamesQueryDto) {
+    return this.gamesService.list(query.accountId, query.take ?? 50, query.skip ?? 0);
   }
 
   @Get(':id')

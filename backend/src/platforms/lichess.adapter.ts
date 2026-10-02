@@ -1,25 +1,7 @@
+import { Chess } from 'chess.js';
 import type { NormalizedGame, PlatformName } from './platforms.types';
 
 const API_BASE = 'https://lichess.org/api';
-
-interface LichessGame {
-  id: string;
-  rated?: boolean;
-  variant: string;
-  speed: string;
-  perf: string;
-  createdAt: number;
-  lastMoveAt?: number;
-  status: string;
-  players?: {
-    white?: { user?: { name: string }; rating?: number };
-    black?: { user?: { name: string }; rating?: number };
-  };
-  winner?: 'white' | 'black';
-  opening?: { name: string; eco: string };
-  moves?: string;
-  clock?: { initial: number; increment: number; totalTime?: number };
-}
 
 /** Minimal Lichess API adapter for public game export. */
 export class LichessAdapter {
@@ -74,7 +56,7 @@ export class LichessAdapter {
           .split(/\s+/)
           .filter(Boolean) ?? [];
 
-      const chess = new (require('chess.js').Chess)();
+      const chess = new Chess();
       try {
         sanMoves.forEach((san) => chess.move(san));
         const pgn = this.buildPgn(headers, sanMoves);

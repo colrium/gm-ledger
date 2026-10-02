@@ -1,6 +1,5 @@
 import {
   registerDecorator,
-  type ValidationArguments,
   type ValidationOptions,
 } from 'class-validator';
 import { Chess } from 'chess.js';

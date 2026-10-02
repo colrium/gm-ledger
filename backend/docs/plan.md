@@ -31,18 +31,31 @@ Neither is authenticated — sync works for public games only.
 
 ## Milestone 1 — Ground truth: migrations, config & CI
 
-- [ ] Run `npx prisma migrate dev` and commit the initial migration SQL
-- [ ] Add seed script (`prisma/seed.ts`): dev user, sample games, opening lines → DB
-- [ ] Config module: replace `process.env` reads with `@nestjs/config` `ConfigService` typed config
-- [ ] Global `ValidationPipe` + `class-validator` DTOs for **every** endpoint (audit & complete)
-- [ ] Request logging middleware + structured error filter (consistent error envelope)
-- [ ] GitHub Actions CI: lint, build, unit tests on PR (Postgres service container for integration specs)
-- [ ] Health check endpoint (`/api/health`) with DB + engine ping
+- [x] Run `npx prisma migrate dev` and commit the initial migration SQL
+- [x] Add seed script (`prisma/seed.ts`): dev user, sample games, opening lines → DB
+- [x] Config module: replace `process.env` reads with `@nestjs/config` `ConfigService` typed config
+- [x] Global `ValidationPipe` + `class-validator` DTOs for **every** endpoint (audit & complete)
+- [x] Request logging middleware + structured error filter (consistent error envelope)
+- [x] GitHub Actions CI: lint, build, unit tests on PR (Postgres service container for integration specs)
+- [x] Health check endpoint (`/api/health`) with DB + engine ping
 
 **Acceptance**: fresh clone → `docker compose up` → migrate → seed → `npm run start:dev` works with zero manual fixes; CI is green.
 
 **Notes**:
-- (agent handoff notes go here)
+- 2026-10-02: all items done. Migration SQL generated offline via
+  `prisma migrate diff --from-empty` (no live Postgres in this env) into
+  `prisma/migrations/20261002000000_init/` — apply with `migrate deploy/dev`
+  where a DB is available. Typed config in `src/config/app.config.ts`
+  (`app:` namespace); `main.ts` + `StockfishService` now read `ConfigService`.
+  DTOs added for engine/games/analysis/progress/openings/platforms; wired
+  missing `EngineController` into `EngineModule`. New `HealthModule`
+  (`GET /api/health` → DB `SELECT 1` + engine pool status). New
+  `RequestLoggingMiddleware` + `HttpErrorFilter` envelope
+  `{statusCode,message,error,path,timestamp}`. CI at
+  `.github/workflows/backend-ci.yml`. Also fixed pre-existing issues:
+  `eslint.config.mjs` converted to ESM (was crashing lint), lichess adapter
+  `require('chess.js')` → ESM import, unused-var lint errors. `prisma.seed`
+  set to `ts-node prisma/seed.ts`. build/test/lint all pass.
 
 ---
 

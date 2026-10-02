@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { EngineModule } from './engine/engine.module';
@@ -7,10 +7,13 @@ import { GamesModule } from './games/games.module';
 import { AnalysisModule } from './analysis/analysis.module';
 import { ProgressModule } from './progress/progress.module';
 import { PlatformsModule } from './platforms/platforms.module';
+import { HealthModule } from './health/health.module';
+import { appConfig } from './config/app.config';
+import { RequestLoggingMiddleware } from './common/request-logging.middleware';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }),
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env', load: [appConfig] }),
     PrismaModule,
     EngineModule,
     OpeningsModule,
@@ -18,6 +21,11 @@ import { PlatformsModule } from './platforms/platforms.module';
     AnalysisModule,
     ProgressModule,
     PlatformsModule,
+    HealthModule,
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(RequestLoggingMiddleware).forRoutes('*');
+  }
+}

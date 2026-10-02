@@ -1,0 +1,23 @@
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+
+export class ListOpeningsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  limit?: number;
+}
+
+export class SearchOpeningsQueryDto {
+  @IsOptional()
+  @IsString()
+  q?: string;
+}
+
+export class DetectOpeningQueryDto {
+  @IsOptional()
+  @IsString()
+  moves?: string;
+}

@@ -52,6 +52,7 @@ npm run start:dev            # http://localhost:3001/api
 
 | Method | Route                     | Purpose                                  |
 | ------ | ------------------------- | ---------------------------------------- |
+| GET    | `/api/health`             | DB + engine health probe                 |
 | GET    | `/api/engine/health`      | Engine module health check               |
 | POST   | `/api/engine/evaluate`    | Evaluate a FEN `{ fen, depth? }`         |
 | GET    | `/api/openings`           | List known opening lines                 |

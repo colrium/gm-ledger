@@ -103,8 +103,8 @@ export class EngineService {
   /** Threshold-based classification (mirrors common chess-site heuristics). */
   classifyMove(
     centipawnLoss: number,
-    evalBefore: number,
-    evalAfter: number,
+    _evalBefore: number,
+    _evalAfter: number,
   ): MoveClassification {
     if (centipawnLoss < 10) return 'BEST';
     if (centipawnLoss < 25) return 'EXCELLENT';

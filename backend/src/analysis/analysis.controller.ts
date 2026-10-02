@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AnalysisService } from './analysis.service';
+import { RunAnalysisQueryDto } from './dto/analysis.dto';
 
 @ApiTags('analysis')
 @Controller('analysis')
@@ -8,8 +9,8 @@ export class AnalysisController {
   constructor(private readonly analysisService: AnalysisService) {}
 
   @Post(':gameId/run')
-  run(@Param('gameId') gameId: string, @Query('depth') depth?: string) {
-    return this.analysisService.run(gameId, Number(depth) || 16);
+  run(@Param('gameId') gameId: string, @Query() query: RunAnalysisQueryDto) {
+    return this.analysisService.run(gameId, query.depth ?? 16);
   }
 
   @Get(':gameId')

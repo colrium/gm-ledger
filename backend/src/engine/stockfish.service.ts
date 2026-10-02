@@ -1,10 +1,13 @@
 import {
+  Inject,
   Injectable,
   Logger,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import { ConfigType } from '@nestjs/config';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import { appConfig } from '../config/app.config';
 
 export interface EngineEvaluation {
   depth: number;
@@ -35,16 +38,34 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
     reject: (reason?: Error) => void;
   }[] = [];
 
-  private readonly depth = Number(process.env.ENGINE_DEPTH ?? 18);
-  private readonly hashMb = Number(process.env.ENGINE_HASH_MB ?? 256);
-  private readonly threads = Number(process.env.ENGINE_THREADS ?? 2);
-  private readonly poolSize = Number(process.env.ENGINE_POOL_SIZE ?? 2);
+  private readonly depth: number;
+  private readonly hashMb: number;
+  private readonly threads: number;
+  private readonly poolSize: number;
+
+  constructor(
+    @Inject(appConfig.KEY)
+    config: ConfigType<typeof appConfig>,
+  ) {
+    this.depth = config.engineDepth;
+    this.hashMb = config.engineHashMb;
+    this.threads = config.engineThreads;
+    this.poolSize = config.enginePoolSize;
+    this.stockfishPath = config.stockfishPath;
+  }
+
+  private readonly stockfishPath: string;
 
   async onModuleInit() {
-    const path = process.env.STOCKFISH_PATH ?? 'stockfish';
+    const path = this.stockfishPath;
     for (let i = 0; i < this.poolSize; i++) {
       try {
-        this.workers.push(new EngineWorker(path, i, this.logger));
+        this.workers.push(
+          new EngineWorker(path, i, this.logger, {
+            hashMb: this.hashMb,
+            threads: this.threads,
+          }),
+        );
       } catch (err) {
         this.logger.error(
           `Failed to start Stockfish worker ${i}: ${(err as Error).message}`,
@@ -76,6 +97,15 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
       this.pump();
     });
     return promise;
+  }
+
+  /** Pool status for health checks and diagnostics. */
+  getStatus(): { workers: number; busy: number; queued: number } {
+    return {
+      workers: this.workers.length,
+      busy: this.workers.filter((w) => w.busy).length,
+      queued: this.queue.length,
+    };
   }
 
   private pump() {
@@ -114,6 +144,7 @@ class EngineWorker {
     path: string,
     readonly id: number,
     private readonly logger: Logger,
+    options?: { hashMb?: number; threads?: number },
   ) {
     this.proc = spawn(path);
     this.proc.on('error', (err) => {
@@ -132,8 +163,8 @@ class EngineWorker {
       }
     });
     this.send('uci');
-    this.send(`setoption name Hash value ${process.env.ENGINE_HASH_MB ?? '256'}`);
-    this.send(`setoption name Threads value ${process.env.ENGINE_THREADS ?? '2'}`);
+    this.send(`setoption name Hash value ${options?.hashMb ?? 256}`);
+    this.send(`setoption name Threads value ${options?.threads ?? 2}`);
     this.send('isready');
   }
 

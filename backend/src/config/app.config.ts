@@ -9,6 +9,8 @@ export interface AppConfig {
   engineHashMb: number;
   engineThreads: number;
   enginePoolSize: number;
+  /** Import non-standard variants (Chess960, etc.) when true. */
+  allowVariants: boolean;
 }
 
 function parseNumber(value: string | undefined, fallback: number): number {
@@ -35,6 +37,7 @@ export const appConfig = registerAs(
     engineHashMb: parseNumber(process.env.ENGINE_HASH_MB, 256),
     engineThreads: parseNumber(process.env.ENGINE_THREADS, 2),
     enginePoolSize: parseNumber(process.env.ENGINE_POOL_SIZE, 2),
+    allowVariants: (process.env.ALLOW_VARIANTS ?? 'false') === 'true',
   }),
 );
 

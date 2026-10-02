@@ -98,17 +98,36 @@ Neither is authenticated — sync works for public games only.
 
 ## Milestone 3 — Platform import completeness
 
-- [ ] Auth-aware imports: chess.com API is public but rate-limited — add backoff; Lichess OAuth token flow (settings-stored token) for private games
-- [ ] Incremental sync: track last-sync cursor per account; import only new games
-- [ ] Webhook/trigger-friendly `POST /api/platforms/sync` idempotency (skip games already present — verify unique constraints)
-- [ ] Result normalization fix: `WIN` from the *user's* perspective (per-account), not White's
-- [ ] Store time-class-consistent stats; reject variants (`Chess960` etc.) behind a feature flag
-- [ ] Backfill script: import a user's full archive (paginated, throttled)
+- [x] Auth-aware imports: chess.com API is public but rate-limited — add backoff; Lichess OAuth token flow (settings-stored token) for private games
+- [x] Incremental sync: track last-sync cursor per account; import only new games
+- [x] Webhook/trigger-friendly `POST /api/platforms/sync` idempotency (skip games already present — verify unique constraints)
+- [x] Result normalization fix: `WIN` from the *user's* perspective (per-account), not White's
+- [x] Store time-class-consistent stats; reject variants (`Chess960` etc.) behind a feature flag
+- [x] Backfill script: import a user's full archive (paginated, throttled)
 
 **Acceptance**: linking a real chess.com account and syncing twice imports each game exactly once with correct user-perspective results.
 
 **Notes**:
-- (agent handoff notes go here)
+- 2026-10-02: all items done. `PlatformAccount` gained `lichessToken`,
+  `lastSyncAt`, `lastSyncExternalId` (migration
+  `20261002000002_platform_sync`). chess.com: walks the player's archive
+  list (not hardcoded months), month-filtered by cursor, 1.2s politeness gap,
+  exponential backoff on 429/5xx honouring `Retry-After`. Lichess: stored
+  per-account OAuth token (`POST/DELETE /api/platforms/token`) sent as
+  Bearer for private games, `since` cursor param, rate-limit surfaces as an
+  explicit error. Sync is idempotent: pre-check on the
+  `@@unique([platform, externalId])` target counts existing games as
+  `skipped` (previously every upsert counted as `imported`), cursor advances
+  only to games seen this run. Results: adapters now report White-centric
+  outcomes (fixed Lichess mapping `0-1`→`WIN` bug and chess.com side
+  confusion); `toUserPerspective()` flips WIN/LOSS for Black, symmetric
+  DRAW/UNKNOWN — covered by `platforms.service.spec.ts` (6 tests).
+  Variants: `NormalizedGame.variant` gated by `ALLOW_VARIANTS` (default
+  false) via typed `app.allowVariants`. Time classes: chess.com mapping
+  extended (`daily`/`correspondence`), Lichess `-` time control → UNKNOWN.
+  Backfill: `npm run platforms:backfill -- --userId=.. --platform=..
+  --username=..` loops `syncGames` until a pass imports nothing (50-pass cap).
+  build/test/lint pass (13 passed, 1 integration skipped).
 
 ---
 

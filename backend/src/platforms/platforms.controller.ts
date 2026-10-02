@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -43,6 +43,12 @@ class SyncGamesDto {
   max?: number;
 }
 
+class PlatformTokenDto extends LinkAccountDto {
+  @IsString()
+  @MinLength(8)
+  token!: string;
+}
+
 @ApiTags('platforms')
 @Controller('platforms')
 export class PlatformsController {
@@ -64,6 +70,26 @@ export class PlatformsController {
       dto.username,
       dto.userId,
       dto.max ?? 50,
+    );
+  }
+
+  /** Store a Lichess OAuth token for private-game imports. */
+  @Post('token')
+  setToken(@Body() dto: PlatformTokenDto) {
+    return this.platformsService.setToken(
+      dto.userId,
+      dto.platform,
+      dto.username,
+      dto.token,
+    );
+  }
+
+  @Delete('token')
+  clearToken(@Body() dto: LinkAccountDto) {
+    return this.platformsService.clearToken(
+      dto.userId,
+      dto.platform,
+      dto.username,
     );
   }
 }

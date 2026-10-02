@@ -17,6 +17,12 @@ model PlatformAccount {
   platform    Platform
   username    String
   externalId  String?
+  /// Lichess OAuth personal token for private-game access (user settings).
+  lichessToken String?
+  /// Incremental-sync cursor: newest `playedAt` imported so far.
+  lastSyncAt   DateTime?
+  /// External id of the newest game imported (tie-breaker for cursors).
+  lastSyncExternalId String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

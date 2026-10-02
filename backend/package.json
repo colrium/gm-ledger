@@ -19,7 +19,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
-    "openings:backfill": "ts-node scripts/backfill-openings.ts"
+    "openings:backfill": "ts-node scripts/backfill-openings.ts",
+    "platforms:backfill": "ts-node scripts/backfill-platform.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

@@ -1,6 +1,14 @@
-import type { NormalizedGame, PlatformName } from './platforms.types';
+import type {
+  FetchOptions,
+  NormalizedGame,
+  PlatformName,
+  WhiteCentricResult,
+} from './platforms.types';
 
 const API_BASE = 'https://api.chess.com/pub';
+const USER_AGENT = 'GML/0.1 (chess analysis platform)';
+/** Delay between archive requests so full backfills stay polite. */
+const REQUEST_GAP_MS = 1200;
 
 interface ChessComGame {
   url: string;
@@ -8,6 +16,7 @@ interface ChessComGame {
   time_control?: string;
   time_class?: string;
   rated?: boolean;
+  rules?: string; // "chess", "chess960", "bughouse", …
   white: { username: string; result: string };
   black: { username: string; result: string };
   end_time: number;
@@ -18,38 +27,59 @@ interface ChessComGame {
 export class ChessComAdapter {
   readonly platform: PlatformName = 'CHESS_COM';
 
-  async fetchGames(username: string, year?: number, month?: number): Promise<NormalizedGame[]> {
-    const now = new Date();
+  async fetchGames(username: string, opts: FetchOptions = {}): Promise<NormalizedGame[]> {
+    const archives = await this.listArchives(username.toLowerCase());
+    const since = opts.since?.getTime() ?? 0;
+    // Archives are `.../games/YYYY/MM` — keep only months that can hold
+    // games newer than the cursor, oldest first for stable backfills.
+    const wanted = archives.filter((url) => {
+      const m = /\/(\d{4})\/(\d{2})$/.exec(url);
+      if (!m) return true;
+      const monthEnd = new Date(Number(m[1]), Number(m[2]), 0, 23, 59, 59).getTime();
+      return monthEnd >= since;
+    });
+
     const games: NormalizedGame[] = [];
-
-    // Default: fetch the last 3 completed months of archives.
-    const periods: { y: number; m: number }[] = [];
-    if (year && month) {
-      periods.push({ y: year, m: month });
-    } else {
-      for (let i = 0; i < 3; i++) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        periods.push({ y: d.getFullYear(), m: d.getMonth() + 1 });
-      }
-    }
-
-    for (const { y, m } of periods) {
-      const url = `${API_BASE}/player/${username}/games/${y}/${String(m).padStart(2, '0')}`;
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'GML/0.1 (chess analysis platform)' },
-      });
-      if (!res.ok) continue; // skip months with no data / 404
-      const body = (await res.json()) as { games?: ChessComGame[] };
+    for (const url of wanted) {
+      const body = await this.getJson<{ games?: ChessComGame[] }>(url);
       for (const g of body.games ?? []) {
-        games.push(this.normalize(g));
+        const normalized = this.normalize(g);
+        if (normalized.playedAt && normalized.playedAt.getTime() < since) continue;
+        games.push(normalized);
       }
+      await sleep(REQUEST_GAP_MS);
+      if (opts.max && games.length >= opts.max) break;
     }
 
-    return games;
+    games.sort((a, b) => (b.playedAt?.getTime() ?? 0) - (a.playedAt?.getTime() ?? 0));
+    return opts.max ? games.slice(0, opts.max) : games;
+  }
+
+  /** All monthly archive URLs for a player (used by backfills). */
+  async listArchives(username: string): Promise<string[]> {
+    const body = await this.getJson<{ archives?: string[] }>(
+      `${API_BASE}/player/${username}/games/archives`,
+    );
+    return body.archives ?? [];
+  }
+
+  /** GET with exponential backoff on 429/5xx (honours Retry-After). */
+  private async getJson<T>(url: string, attempt = 0): Promise<T> {
+    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+    if (res.ok) return (await res.json()) as T;
+    if ((res.status === 429 || res.status >= 500) && attempt < 5) {
+      const retryAfter = Number(res.headers.get('retry-after') ?? NaN);
+      const delay = Number.isFinite(retryAfter)
+        ? retryAfter * 1000
+        : Math.min(30_000, 1000 * 2 ** attempt);
+      await sleep(delay);
+      return this.getJson<T>(url, attempt + 1);
+    }
+    if (res.status === 404) return {} as T; // no archives / unknown user
+    throw new Error(`chess.com API error ${res.status} for ${url}`);
   }
 
   private normalize(g: ChessComGame): NormalizedGame {
-    const whiteResult = this.mapResult(g.white.result, 'white', g);
     return {
       platform: 'CHESS_COM',
       externalId: g.url,
@@ -59,7 +89,8 @@ export class ChessComAdapter {
       rated: g.rated,
       whiteUsername: g.white.username,
       blackUsername: g.black.username,
-      result: whiteResult,
+      result: this.mapResult(g.white.result),
+      variant: g.rules === 'chess' || !g.rules ? 'Standard' : g.rules,
       playedAt: new Date(g.end_time * 1000),
     };
   }
@@ -76,22 +107,32 @@ export class ChessComAdapter {
         return 'CLASSICAL';
       case 'daily':
         return 'DAILY';
+      case 'correspondence':
+        return 'CORRESPONDENCE';
       default:
         return 'UNKNOWN';
     }
   }
 
-  /** chess.com result codes: "win" for the winner, timeout/resign/etc otherwise. */
-  private mapResult(
-    result: string,
-    _side: 'white' | 'black',
-    g: ChessComGame,
-  ): NormalizedGame['result'] {
-    // Determine from the requested user's perspective is handled by the caller;
-    // here we report the game outcome from White's perspective.
-    if (result === 'win' && g.white.username) return 'WIN';
-    if (result === 'agreed' || result === 'repetition' || result === 'stalemate')
+  /**
+   * White-centric outcome: chess.com reports per-player codes, so the
+   * *white* player's code decides (`win` = White won).
+   */
+  private mapResult(whiteResult: string): WhiteCentricResult {
+    if (whiteResult === 'win') return 'WIN';
+    if (
+      whiteResult === 'agreed' ||
+      whiteResult === 'repetition' ||
+      whiteResult === 'stalemate' ||
+      whiteResult === 'insufficient' ||
+      whiteResult === '50move' ||
+      whiteResult === 'timevsinsufficient'
+    )
       return 'DRAW';
     return 'LOSS';
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

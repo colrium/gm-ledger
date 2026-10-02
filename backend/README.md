@@ -47,6 +47,7 @@ npm run start:dev            # http://localhost:3001/api
 | `ENGINE_HASH_MB` | Engine hash table size               | `256`                      |
 | `ENGINE_THREADS` | Engine threads per worker            | `2`                        |
 | `ENGINE_POOL_SIZE` | Number of Stockfish workers        | `2`                        |
+| `ALLOW_VARIANTS` | Import non-standard variants (Chess960, …) | `false`            |
 
 ## API surface (v0.1)
 
@@ -66,6 +67,8 @@ npm run start:dev            # http://localhost:3001/api
 | GET    | `/api/progress/timeline`  | Progress snapshots for charts            |
 | POST   | `/api/platforms/link`     | Link a chess.com/Lichess account         |
 | POST   | `/api/platforms/sync`     | Import recent games from a platform      |
+| POST   | `/api/platforms/token`    | Store a Lichess OAuth token (private games) |
+| DELETE | `/api/platforms/token`    | Remove the stored platform token         |
 
 WebSocket namespace `/engine`:
 

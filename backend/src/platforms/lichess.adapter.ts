@@ -1,23 +1,31 @@
 import { Chess } from 'chess.js';
-import type { NormalizedGame, PlatformName } from './platforms.types';
+import type {
+  FetchOptions,
+  NormalizedGame,
+  PlatformName,
+  WhiteCentricResult,
+} from './platforms.types';
 
 const API_BASE = 'https://lichess.org/api';
 
-/** Minimal Lichess API adapter for public game export. */
+/** Minimal Lichess API adapter (public games + token authed private games). */
 export class LichessAdapter {
   readonly platform: PlatformName = 'LICHESS';
 
-  /** Fetch recent games for a username (public API, optional token for more). */
+  /**
+   * Fetch recent games for a username. Pass an OAuth personal token to
+   * include private games (stored per-account via `POST /platforms/token`).
+   */
   async fetchGames(
     username: string,
-    max = 50,
-    token?: string,
+    opts: FetchOptions & { token?: string } = {},
   ): Promise<NormalizedGame[]> {
     const params = new URLSearchParams({
-      max: String(max),
+      max: String(opts.max ?? 50),
       pgnInJson: 'false',
       moves: 'true',
       opening: 'true',
+      ...(opts.since ? { since: String(opts.since.getTime()) } : {}),
     });
 
     const res = await fetch(
@@ -25,16 +33,19 @@ export class LichessAdapter {
       {
         headers: {
           Accept: 'application/x-chess-pgn',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
         },
       },
     );
+    if (res.status === 429) {
+      const wait = Number(res.headers.get('retry-after') ?? 60) * 1000;
+      throw new Error(`Lichess rate limit hit — retry after ${wait}ms`);
+    }
     if (!res.ok) {
       throw new Error(`Lichess API error ${res.status}`);
     }
 
-    // Response is NDJSON when Accept is x-chess-pgn? No — NDJSON for json;
-    // x-chess-pgn returns a PGN stream. Parse the PGN stream instead.
+    // x-chess-pgn returns a PGN stream; split into per-game chunks.
     const text = await res.text();
     return this.parsePgnStream(text);
   }
@@ -69,6 +80,7 @@ export class LichessAdapter {
           whiteUsername: headers.White,
           blackUsername: headers.Black,
           result: this.mapResult(headers.Result),
+          variant: headers.Variant || 'Standard',
           openingName: headers.Opening,
           playedAt: headers.UTCDate
             ? new Date(`${headers.UTCDate} ${headers.UTCTime ?? '00:00:00'}Z`)
@@ -104,7 +116,7 @@ export class LichessAdapter {
   }
 
   private mapSpeed(timeControl?: string): NormalizedGame['timeClass'] {
-    if (!timeControl) return 'UNKNOWN';
+    if (!timeControl || timeControl === '-') return 'UNKNOWN';
     const seconds = Number(timeControl.split('+')[0]);
     if (isNaN(seconds)) return 'UNKNOWN';
     if (seconds < 120) return 'BULLET';
@@ -113,9 +125,10 @@ export class LichessAdapter {
     return 'CLASSICAL';
   }
 
-  private mapResult(result?: string): NormalizedGame['result'] {
+  /** White-centric: `1-0` = White won, `0-1` = White lost. */
+  private mapResult(result?: string): WhiteCentricResult {
     if (result === '1-0') return 'WIN';
-    if (result === '0-1') return 'WIN';
+    if (result === '0-1') return 'LOSS';
     if (result === '1/2-1/2') return 'DRAW';
     return 'UNKNOWN';
   }

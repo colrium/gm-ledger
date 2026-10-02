@@ -1,10 +1,26 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConfigType } from '@nestjs/config';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
 import { OpeningsService } from '../openings/openings.service';
+import { appConfig } from '../config/app.config';
 import { ChessComAdapter } from './chesscom.adapter';
 import { LichessAdapter } from './lichess.adapter';
-import type { NormalizedGame, PlatformName } from './platforms.types';
+import type {
+  FetchOptions,
+  NormalizedGame,
+  PlatformName,
+  WhiteCentricResult,
+} from './platforms.types';
+
+type UserPerspectiveResult =
+  | 'WIN'
+  | 'LOSS'
+  | 'DRAW'
+  | 'ABANDONED'
+  | 'TIMEOUT'
+  | 'FORFEIT'
+  | 'UNKNOWN';
 
 @Injectable()
 export class PlatformsService {
@@ -18,6 +34,8 @@ export class PlatformsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly openings: OpeningsService,
+    @Inject(appConfig.KEY)
+    private readonly config: ConfigType<typeof appConfig>,
   ) {}
 
   /** Ensure a PlatformAccount row exists for (userId, platform, username). */
@@ -29,7 +47,33 @@ export class PlatformsService {
     });
   }
 
-  /** Fetch games from a platform and upsert them into the DB. */
+  /**
+   * Store a Lichess OAuth personal token for private-game imports.
+   * The token lives on the account row (user settings surface).
+   */
+  async setToken(userId: string, platform: PlatformName, username: string, token: string) {
+    const account = await this.linkAccount(userId, platform, username);
+    return this.prisma.platformAccount.update({
+      where: { id: account.id },
+      data: { lichessToken: token },
+    });
+  }
+
+  async clearToken(userId: string, platform: PlatformName, username: string) {
+    const account = await this.linkAccount(userId, platform, username);
+    return this.prisma.platformAccount.update({
+      where: { id: account.id },
+      data: { lichessToken: null },
+    });
+  }
+
+  /**
+   * Fetch games from a platform and upsert them into the DB.
+   * Idempotent: games already present (unique platform+externalId) are
+   * counted as skipped, so double-sync imports each game exactly once.
+   * Incremental: only games newer than the account's `lastSyncAt` cursor
+   * are requested; the cursor advances to the newest import.
+   */
   async syncGames(
     platform: PlatformName,
     username: string,
@@ -38,19 +82,41 @@ export class PlatformsService {
   ): Promise<{ imported: number; skipped: number }> {
     const account = await this.linkAccount(userId, platform, username);
     const adapter = this.adapters[platform];
-    let games: NormalizedGame[];
+    const opts: FetchOptions = {
+      max,
+      ...(account.lastSyncAt ? { since: account.lastSyncAt } : {}),
+    };
 
-    if (adapter instanceof LichessAdapter) {
-      games = await adapter.fetchGames(username, max);
-    } else {
-      games = await (adapter as ChessComAdapter).fetchGames(username);
-    }
+    const games =
+      adapter instanceof LichessAdapter
+        ? await adapter.fetchGames(username, {
+            ...opts,
+            ...(account.lichessToken ? { token: account.lichessToken } : {}),
+          })
+        : await (adapter as ChessComAdapter).fetchGames(username, opts);
 
     let imported = 0;
     let skipped = 0;
+    let newest: { at: Date; externalId: string } | null = null;
 
     for (const game of games) {
       if (!game.pgn) {
+        skipped++;
+        continue;
+      }
+      if (!this.isAllowedVariant(game)) {
+        this.logger.log(`Skipping variant game ${game.externalId} (${game.variant})`);
+        skipped++;
+        continue;
+      }
+      // True idempotency check against the unique constraint target.
+      const existing = await this.prisma.game.findUnique({
+        where: {
+          platform_externalId: { platform: game.platform, externalId: game.externalId },
+        },
+        select: { id: true },
+      });
+      if (existing) {
         skipped++;
         continue;
       }
@@ -60,14 +126,8 @@ export class PlatformsService {
         game.openingName = this.detectOpening(game.pgn)?.name;
       }
       try {
-        await this.prisma.game.upsert({
-          where: {
-            platform_externalId: {
-              platform: game.platform,
-              externalId: game.externalId,
-            },
-          },
-          create: {
+        await this.prisma.game.create({
+          data: {
             accountId: account.id,
             platform: game.platform,
             externalId: game.externalId,
@@ -77,13 +137,16 @@ export class PlatformsService {
             rated: game.rated,
             whiteUsername: game.whiteUsername,
             blackUsername: game.blackUsername,
+            result: this.toUserPerspective(game, username),
             openingName: game.openingName,
             playedAt: game.playedAt,
             endReason: game.endReason,
           },
-          update: {},
         });
         imported++;
+        if (game.playedAt && (!newest || game.playedAt > newest.at)) {
+          newest = { at: game.playedAt, externalId: game.externalId };
+        }
       } catch (err) {
         this.logger.warn(
           `Failed to import game ${game.externalId}: ${(err as Error).message}`,
@@ -92,7 +155,48 @@ export class PlatformsService {
       }
     }
 
+    // Advance the incremental-sync cursor (even on all-skipped runs, so a
+    // failed-then-fixed import doesn't refetch forever — cursor only moves
+    // forward to games actually seen this run).
+    if (newest) {
+      const cursor = newest as { at: Date; externalId: string };
+      const current = account.lastSyncAt?.getTime() ?? 0;
+      if (cursor.at.getTime() >= current) {
+        await this.prisma.platformAccount.update({
+          where: { id: account.id },
+          data: { lastSyncAt: cursor.at, lastSyncExternalId: cursor.externalId },
+        });
+      }
+    }
+
     return { imported, skipped };
+  }
+
+  /**
+   * Convert a white-centric adapter result to the importing user's
+   * perspective. Draws/unknowns are symmetric; wins/losses flip when the
+   * user played Black.
+   */
+  toUserPerspective(
+    game: Pick<NormalizedGame, 'result' | 'whiteUsername' | 'blackUsername'>,
+    username: string,
+  ): UserPerspectiveResult {
+    const result: WhiteCentricResult = game.result ?? 'UNKNOWN';
+    if (result === 'DRAW' || result === 'UNKNOWN') return result;
+    const lower = username.toLowerCase();
+    const userIsWhite = game.whiteUsername?.toLowerCase() === lower;
+    const userIsBlack = game.blackUsername?.toLowerCase() === lower;
+    if (!userIsWhite && !userIsBlack) return 'UNKNOWN';
+    const whiteWon = result === 'WIN';
+    const userWon = userIsWhite ? whiteWon : !whiteWon;
+    return userWon ? 'WIN' : 'LOSS';
+  }
+
+  /** Variants (Chess960, …) are rejected unless ALLOW_VARIANTS=true. */
+  isAllowedVariant(game: Pick<NormalizedGame, 'variant'>): boolean {
+    if (this.config.allowVariants) return true;
+    const variant = (game.variant ?? 'Standard').toLowerCase();
+    return variant === 'standard' || variant === 'chess' || variant === '';
   }
 
   /** Detect an opening name from a game's PGN (chess.js-parsed). */

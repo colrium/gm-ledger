@@ -111,7 +111,7 @@ opens any of them in the analysis workspace.
 
 ---
 
-## Milestone 5 — Polish, testing & hardening
+## Milestone 5 — Polish, testing & hardening ✅ *2026-10-02*
 
 - [x] Vitest + React Testing Library setup
 - [x] Component tests: Chessboard move flows (incl. promotion, checkmate banner)

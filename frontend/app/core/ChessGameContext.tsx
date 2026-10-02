@@ -51,7 +51,9 @@ export function ChessProvider({
 	children: ReactNode;
 	initialFen?: string;
 }) {
-	const chess = useMemo(() => new Chess(), []);
+	// The chess.js instance owns the real position; keep it in sync with the
+	// requested initial FEN so moves are legal from the first click.
+	const chess = useMemo(() => new Chess(initialFen), [initialFen]);
 	const [fen, setFen] = useState(initialFen);
 	const [history, setHistory] = useState<MoveSummary[]>([]);
 	const [pendingPromotion, setPendingPromotion] = useState<{

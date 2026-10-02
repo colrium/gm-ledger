@@ -113,15 +113,51 @@ opens any of them in the analysis workspace.
 
 ## Milestone 5 — Polish, testing & hardening
 
-- [ ] Vitest + React Testing Library setup
-- [ ] Component tests: Chessboard move flows (incl. promotion, checkmate banner)
-- [ ] Context tests: ChessGameContext makeMove/undo/loadFen edge cases
-- [ ] Playwright smoke: board → move → promotion → game over
-- [ ] Bundle review: dynamic-import heavy panels (eval graph, charts)
-- [ ] Performance: memoize square grid; incremental FEN diff rendering if needed
-- [ ] UX audit: mobile layout for board + panels stacking
+- [x] Vitest + React Testing Library setup
+- [x] Component tests: Chessboard move flows (incl. promotion, checkmate banner)
+- [x] Context tests: ChessGameContext makeMove/undo/loadFen edge cases
+- [x] Playwright smoke: board → move → promotion → game over
+- [x] Bundle review: dynamic-import heavy panels (eval graph, charts)
+- [x] Performance: memoize square grid; incremental FEN diff rendering if needed
+- [x] UX audit: mobile layout for board + panels stacking
 
 **Acceptance**: CI runs lint+build+tests green on every PR.
 
 **Notes**:
-- (agent handoff notes go here)
+- Test tooling: `vitest.config.ts` + `vitest.setup.ts` (jsdom, `@testing-library/jest-dom`).
+  `npm test` / `test:watch` / `test:coverage`; `npm run test:e2e` for Playwright.
+  Vitest 5 needed `--legacy-peer-deps` (peer conflict with `@types/node`). The
+  `configLoader: 'native'` warning is harmless; `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` silences it.
+- Unit tests: 19 passing across `ChessGameContext` (9), `analysisStore` (5), `Chessboard` + `PositionInfo` (5).
+  E2E: 20 passing (6 routes × click-to-move, promotion, checkmate, overflow) across desktop + Pixel 7 projects.
+- **Playwright uses `channel: "chrome"`** (system Google Chrome) because the Playwright
+  browser CDN is unreachable from this machine. No `playwright install` needed locally.
+- **Bug fixed — `ChessProvider` ignored `initialFen` for move generation.** It rendered
+  `initialFen` but kept `new Chess()` (start position) internally, so `makeMove` silently
+  failed for any non-start position. Now `new Chess(initialFen)`. Caught by the promotion test.
+- **Bug fixed — the GLM piece icon font was lost in the M0 chess.js migration.** `globals.css`
+  had been reduced to Tailwind + the dark variant, so `PieceComponent` rendered empty spans
+  and the board had *no visible pieces at all*. Restored the `@font-face` (base64 data URI),
+  `--icon-*` codepoints, `@font-palette-values` and `.icon-*::before` rules from git history
+  (commit `3603167`). `PieceComponent` now also passes the `default-theme` class that activates
+  the font-palette — it had been dropped when the component was rewritten.
+  **If pieces ever render blank again, check this first.**
+- **Bug fixed — the board collapsed to 0px on `/analyze`.** `lg:grid-cols-[auto_320px]` gave the
+  board column an `auto` track, which cannot resolve a `width: 100%` board. Changed to
+  `lg:grid-cols-[minmax(0,1fr)_320px]` and gave the board column + inner wrapper definite widths.
+- Performance: the 64 squares are now a memoized `<Square>` component; the grid is `useMemo`'d
+  and the click handler is passed through a ref (synced in an effect — writing it during render
+  trips the `react-hooks/refs` lint rule). Only changed squares re-render. Incremental FEN-diff
+  rendering was not needed: the per-square memo already isolates the two squares a move touches.
+- Bundle: `EvalGraph` and `LineChart` are `next/dynamic` (with `ssr: false` + Spinner fallbacks)
+  and confirmed to land in separate lazy chunks. `LineChart` was extracted from
+  `ProgressDashboard` into its own module so it can be split.
+- Responsive audit: the board is fluid (`width: 100%`, `max-width: 640px`, `aspect-ratio: 1`,
+  `container-type: inline-size`) with piece glyphs sized in `cqw`, replacing the old fixed 80px
+  squares and the three fixed-size media queries (which fought the fluid board — the `@media
+  (max-width: 480px)` block pinned squares to 40px). The sidebar collapses to a horizontal
+  scroller below `md`, and the eval bar becomes a horizontal strip above the board below `sm`
+  (geometry lives in the new `EvalBar.css`, driven by `--eval-white-share`; it follows the app's
+  `.dark` class convention, not `prefers-color-scheme`).
+- Verified visually at 390px and 1280px: board is exactly square, all 8 columns identical width,
+  and `document.scrollWidth === clientWidth` (no horizontal overflow) on every route.

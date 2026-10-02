@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { fenAtPly, useAnalysisStore } from "./analysisStore";
+import { STARTING_FEN } from "@/app/core/types";
+
+describe("analysisStore", () => {
+	beforeEach(() => {
+		useAnalysisStore.getState().loadMoves([]);
+	});
+
+	it("replays FENs correctly via fenAtPly", () => {
+		const moves = ["e4", "e5", "Nf3"];
+		expect(fenAtPly(moves, 0)).toBe(STARTING_FEN);
+		expect(fenAtPly(moves, 1)).toContain("4P3");
+		expect(fenAtPly(moves, 3)).toContain("5N2");
+	});
+
+	it("loads moves and resets state", () => {
+		useAnalysisStore.getState().loadMoves(["e4", "e5"]);
+		const state = useAnalysisStore.getState();
+		expect(state.moves).toEqual(["e4", "e5"]);
+		expect(state.currentPly).toBe(0);
+		expect(state.fenAtPly).toBe(STARTING_FEN);
+	});
+
+	it("navigates between plies with clamping", () => {
+		useAnalysisStore.getState().loadMoves(["e4", "e5"]);
+		const s = useAnalysisStore.getState();
+
+		s.next();
+		expect(useAnalysisStore.getState().currentPly).toBe(1);
+		expect(useAnalysisStore.getState().fenAtPly).toContain("4P3");
+
+		s.next();
+		expect(useAnalysisStore.getState().currentPly).toBe(2);
+
+		s.next(); // clamps at end
+		expect(useAnalysisStore.getState().currentPly).toBe(2);
+
+		s.prev();
+		expect(useAnalysisStore.getState().currentPly).toBe(1);
+
+		s.first();
+		expect(useAnalysisStore.getState().currentPly).toBe(0);
+
+		s.last();
+		expect(useAnalysisStore.getState().currentPly).toBe(2);
+
+		s.prev();
+		s.prev();
+		s.prev(); // clamps at 0
+		expect(useAnalysisStore.getState().currentPly).toBe(0);
+	});
+
+	it("caches evals per ply", () => {
+		useAnalysisStore.getState().loadMoves(["e4", "e5"]);
+		useAnalysisStore
+			.getState()
+			.setEval(1, { fen: STARTING_FEN, evalPawns: 0.3 });
+		expect(useAnalysisStore.getState().evals[1]?.evalPawns).toBeCloseTo(0.3);
+	});
+
+	it("flips orientation", () => {
+		expect(useAnalysisStore.getState().orientation).toBe("w");
+		useAnalysisStore.getState().flipOrientation();
+		expect(useAnalysisStore.getState().orientation).toBe("b");
+	});
+});

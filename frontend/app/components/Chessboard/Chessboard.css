@@ -5,7 +5,11 @@
 /* app/components/Chessboard/Chessboard.css */
 
 .chessboard-container {
-    display: inline-block;
+    /* Block-level with a real width: an inline-block container would shrink-wrap
+       the percentage-width board and collapse it to zero. */
+    display: block;
+    width: 100%;
+    max-width: 100%;
     padding: 0;
     background: transparent;
 }
@@ -13,6 +17,14 @@
 .chessboard {
     display: grid;
     grid-template-rows: repeat(8, 1fr);
+    /* Fill the available column, capped so it stays usable on desktop. */
+    width: 100%;
+    max-width: min(640px, 100%);
+    margin: 0 auto;
+    aspect-ratio: 1 / 1;
+    /* Lets the piece font and any square-sized rules scale off the board width
+       without hard-coding pixels. */
+    container-type: inline-size;
     border: 0px solid #3d3d3d;
     box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
     position: relative;
@@ -28,8 +40,8 @@
    ============================================================================ */
 
 .chessboard-square {
-    width: 80px;
-    height: 80px;
+    width: 100%;
+    height: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -153,7 +165,9 @@
    ============================================================================ */
 
 .chess-piece {
-    font-size: 68px;
+    /* Icon font glyphs: 1/8 of the board is one square; 0.85 of that reads
+       correctly at any board size. */
+    font-size: 10.6cqw;
     line-height: 1;
     transition: transform 0.1s ease;
     cursor: grab;
@@ -655,18 +669,11 @@
    RESPONSIVE DESIGN
    ============================================================================ */
 
+/* Square and piece sizes are now fluid (driven off the board's inline size via
+   container query units), so these breakpoints only tune the chrome. */
 @media (max-width: 1200px) {
     .game-main {
         grid-template-columns: 1fr;
-    }
-
-    .chessboard-square {
-        width: 70px;
-        height: 70px;
-    }
-
-    .chess-piece {
-        font-size: 56px;
     }
 }
 
@@ -675,18 +682,9 @@
         padding: 20px;
     }
 
-    .chessboard-square {
-        width: 45px;
-        height: 45px;
-    }
-
-    .chess-piece {
-        font-size: 38px;
-    }
-
     .square-file-label,
     .square-rank-label {
-        font-size: 9px;
+        font-size: 1.4cqw;
     }
 
     .legal-move-dot {
@@ -696,18 +694,9 @@
 }
 
 @media (max-width: 480px) {
-    .chessboard-square {
-        width: 40px;
-        height: 40px;
-    }
-
-    .chess-piece {
-        font-size: 32px;
-    }
-
     .square-file-label,
     .square-rank-label {
-        font-size: 8px;
+        font-size: 1.2cqw;
     }
 }
 

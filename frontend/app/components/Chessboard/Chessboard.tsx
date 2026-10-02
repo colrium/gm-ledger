@@ -1,8 +1,21 @@
 "use client";
 
-import React, { useCallback, useContext, useMemo, useState } from "react";
+import React, {
+	memo,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { Chess, type Square } from "chess.js";
-import type { BoardTheme, Orientation, PieceColor } from "@/app/core/types";
+import type {
+	BoardTheme,
+	Orientation,
+	PieceColor,
+	PieceType,
+} from "@/app/core/types";
 import { STARTING_FEN } from "@/app/core/types";
 import { ChessGameContext } from "@/app/core/ChessGameContext";
 import { PieceComponent } from "./PieceComponent";
@@ -31,6 +44,110 @@ interface ChessboardProps {
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 const RANKS = [8, 7, 6, 5, 4, 3, 2, 1] as const;
+
+const PIECE_NAMES: Record<PieceType, string> = {
+	p: "pawn",
+	n: "knight",
+	b: "bishop",
+	r: "rook",
+	q: "queen",
+	k: "king",
+};
+
+interface SquareProps {
+	notation: Square;
+	pieceType: PieceType | null;
+	pieceColor: PieceColor | null;
+	className: string;
+	selected: boolean;
+	legalTarget: boolean;
+	showCoordinates: boolean;
+	showRankLabel: boolean;
+	showFileLabel: boolean;
+	rank: number;
+	file: string;
+	onSquareClick: (square: Square) => void;
+	onClearSelection: () => void;
+}
+
+/**
+ * A single board square. Memoized so that re-renders (e.g. an engine eval
+ * arriving) only touch the two squares that actually changed instead of all 64.
+ */
+const Square = memo(function Square({
+	notation,
+	pieceType,
+	pieceColor,
+	className,
+	selected,
+	legalTarget,
+	showCoordinates,
+	showRankLabel,
+	showFileLabel,
+	rank,
+	file,
+	onSquareClick,
+	onClearSelection,
+}: SquareProps) {
+	const ariaLabel =
+		pieceType && pieceColor
+			? `${pieceColor === "w" ? "White" : "Black"} ${PIECE_NAMES[pieceType]} on ${notation}${
+					selected ? ", selected" : ""
+				}`
+			: notation;
+
+	return (
+		<div
+			className={className}
+			onClick={() => onSquareClick(notation)}
+			data-square={notation}
+			role="button"
+			tabIndex={0}
+			aria-label={ariaLabel}
+			onKeyDown={(e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					onSquareClick(notation);
+					return;
+				}
+				if (e.key === "Escape") {
+					onClearSelection();
+					return;
+				}
+				// Arrow-key square navigation (grid-aware via data attrs).
+				const deltas: Record<string, [number, number]> = {
+					ArrowUp: [0, 1],
+					ArrowDown: [0, -1],
+					ArrowLeft: [-1, 0],
+					ArrowRight: [1, 0],
+				};
+				const delta = deltas[e.key];
+				if (!delta) return;
+				e.preventDefault();
+				const fileIdx = FILES.indexOf(notation[0] as "a") + delta[0];
+				const targetRank = Number(notation[1]) + delta[1];
+				if (fileIdx < 0 || fileIdx > 7 || targetRank < 1 || targetRank > 8) return;
+				document
+					.querySelector<HTMLDivElement>(
+						`[data-square="${FILES[fileIdx]}${targetRank}"]`,
+					)
+					?.focus();
+			}}
+		>
+			{legalTarget && !pieceType && <div className="legal-move-dot" />}
+			{legalTarget && pieceType && <div className="legal-move-capture" />}
+			{pieceType && pieceColor && (
+				<PieceComponent type={pieceType} color={pieceColor} />
+			)}
+			{showCoordinates && (
+				<>
+					{showRankLabel && <div className="square-rank-label">{rank}</div>}
+					{showFileLabel && <div className="square-file-label">{file}</div>}
+				</>
+			)}
+		</div>
+	);
+});
 
 export function Chessboard({
 	position,
@@ -123,106 +240,89 @@ export function Chessboard({
 			position,
 			selectedSquare,
 		],
+	);	// The click handler is read through a ref so the 64 square elements below
+	// stay referentially stable and can be memoized. The ref is synced in an
+	// effect (never during render) to keep the callback always current.
+	const clickRef = useRef(handleSquareClick);
+	useEffect(() => {
+		clickRef.current = handleSquareClick;
+	}, [handleSquareClick]);
+	const handleClick = useCallback((square: Square) => clickRef.current(square), []);
+
+	const clearSelection = useCallback(() => {
+		setSelectedSquare(null);
+		setLegalTargets([]);
+	}, []);
+
+	const legalTargetSet = useMemo(
+		() => new Set<string>(legalTargets.map((m) => m.to)),
+		[legalTargets],
 	);
 
-	const isLegalTarget = (square: string) =>
-		legalTargets.some((m) => m.to === square);
+	const grid = useMemo(
+		() =>
+			rankOrder.map((rank) => (
+				<div key={rank} className="chessboard-rank">
+					{fileOrder.map((file) => {
+						const notation = squareNotation(file, rank);
+						const piece = board[8 - rank][FILES.indexOf(file)];
+						const isDark = (FILES.indexOf(file) + rank) % 2 === 0;
+						const isLegalTarget = legalTargetSet.has(notation);
 
-	const renderSquares = () => {
-		const rows = rankOrder.map((rank) => (
-			<div key={rank} className="chessboard-rank">
-				{fileOrder.map((file) => {
-					const notation = squareNotation(file, rank);						const piece = board[8 - rank][FILES.indexOf(file)];
-					const isDark = (FILES.indexOf(file) + rank) % 2 === 0;
+						const classes = [
+							"chessboard-square",
+							isDark ? "square-dark" : "square-light",
+							selectedSquare === notation && "square-selected",
+							isLegalTarget && "square-legal-move",
+							highlightedSquares.includes(notation) && "square-highlighted",
+							squareClasses[notation],
+						]
+							.filter(Boolean)
+							.join(" ");
 
-					const classes = [
-						"chessboard-square",
-						isDark ? "square-dark" : "square-light",
-						selectedSquare === notation && "square-selected",
-						isLegalTarget(notation) && "square-legal-move",
-						highlightedSquares.includes(notation) && "square-highlighted",
-						squareClasses[notation],
-					]
-						.filter(Boolean)
-						.join(" ");
-
-					return (
-						<div
-							key={notation}
-							className={classes}
-							onClick={() => handleSquareClick(notation)}
-							data-square={notation}
-							role="button"
-							tabIndex={0}
-							aria-label={
-								piece
-									? `${piece.color === "w" ? "White" : "Black"} ${
-											{ p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[
-												piece.type
-											]
-										} on ${notation}${
-										selectedSquare === notation ? ", selected" : ""
-									}`
-									: notation
-							}
-							onKeyDown={(e) => {
-								if (e.key === "Enter" || e.key === " ") {
-									e.preventDefault();
-									handleSquareClick(notation);
-									return;
+						return (
+							<Square
+								key={notation}
+								notation={notation}
+								pieceType={piece?.type ?? null}
+								pieceColor={piece?.color ?? null}
+								className={classes}
+								selected={selectedSquare === notation}
+								legalTarget={isLegalTarget}
+								showCoordinates={showCoordinates}
+								showRankLabel={showCoordinates && file === fileOrder[0]}
+								showFileLabel={
+									showCoordinates && rank === (orientation === "w" ? 1 : 8)
 								}
-								if (e.key === "Escape") {
-									setSelectedSquare(null);
-									setLegalTargets([]);
-									return;
-								}
-								// Arrow-key square navigation (grid-aware via data attrs).
-								const deltas: Record<string, [number, number]> = {
-									ArrowUp: [0, 1],
-									ArrowDown: [0, -1],
-									ArrowLeft: [-1, 0],
-									ArrowRight: [1, 0],
-								};
-								const delta = deltas[e.key];
-								if (!delta) return;
-								e.preventDefault();
-								const fileIdx = FILES.indexOf(notation[0] as "a") + delta[0];
-								const rank = Number(notation[1]) + delta[1];
-								if (fileIdx < 0 || fileIdx > 7 || rank < 1 || rank > 8) return;
-								const target = document.querySelector<HTMLDivElement>(
-									`[data-square="${FILES[fileIdx]}${rank}"]`,
-								);
-								target?.focus();
-							}}
-						>
-							{isLegalTarget(notation) && !piece && <div className="legal-move-dot" />}
-							{isLegalTarget(notation) && piece && (
-								<div className="legal-move-capture" />
-							)}
-							{piece && <PieceComponent type={piece.type} color={piece.color} />}
-							{showCoordinates && (
-								<>
-									{file === fileOrder[0] && (
-										<div className="square-rank-label">{rank}</div>
-									)}
-									{rank === (orientation === "w" ? 1 : 8) && (
-										<div className="square-file-label">{file}</div>
-									)}
-								</>
-							)}
-						</div>
-					);
-				})}
-			</div>
-		));
-		return rows;
-	};
+								rank={rank}
+								file={file}
+								onSquareClick={handleClick}
+								onClearSelection={clearSelection}
+							/>
+						);
+					})}
+				</div>
+			)),
+		[
+			board,
+			clearSelection,
+			fileOrder,
+			handleClick,
+			highlightedSquares,
+			legalTargetSet,
+			orientation,
+			rankOrder,
+			selectedSquare,
+			showCoordinates,
+			squareClasses,
+		],
+	);
 
 	return (
-		<div className="flex space-x-2 justify-center items-center gap-12 mt-4 w-full">
+		<div className="mt-4 flex w-full justify-center">
 			<div className="chessboard-container">
 				<div className={`chessboard orientation-${orientation} theme-${theme}`}>
-					{renderSquares()}
+					{grid}
 				</div>
 				{pendingPromotion && completePromotion && cancelPromotion && (
 					<PromotionDialog

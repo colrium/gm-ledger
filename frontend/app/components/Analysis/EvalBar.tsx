@@ -1,6 +1,15 @@
 "use client";
 
-/** White-centric eval in pawns (positive = white better). */
+import "./EvalBar.css";
+
+/**
+ * White-centric eval in pawns (positive = white better).
+ *
+ * Vertical bar beside the board from `sm` up; on phones it becomes a thin
+ * horizontal strip above the board so the board keeps the full width.
+ * Geometry lives in `EvalBar.css`, driven by the `--eval-white-share` custom
+ * property so the same markup serves both orientations.
+ */
 export function EvalBar({ evalPawns }: { evalPawns: number }) {
 	// Clamp to ±8 pawns for display; map to 0–100% white share.
 	const clamped = Math.max(-8, Math.min(8, evalPawns));
@@ -10,20 +19,18 @@ export function EvalBar({ evalPawns }: { evalPawns: number }) {
 
 	return (
 		<div
-			className="relative h-full w-6 shrink-0 overflow-hidden rounded border border-neutral-300 dark:border-neutral-600"
+			className="eval-bar"
+			style={{ "--eval-white-share": `${whiteShare}%` } as React.CSSProperties}
 			role="img"
 			aria-label={`Evaluation ${label} pawns for white`}
 			title={`Eval: ${label}`}
 		>
-			{/* Black share (bottom) */}
-			<div className="absolute inset-x-0 bottom-0 bg-neutral-800 dark:bg-black" style={{ height: `${whiteShare}%` }} />
-			{/* White share (top) */}
-			<div className="absolute inset-x-0 top-0 bg-neutral-100 dark:bg-neutral-200" style={{ height: `${100 - whiteShare}%` }} />
-			{/* Mate indicator */}
+			{/* Black share — right on mobile, bottom from sm up. */}
+			<div className="eval-bar-share eval-bar-black" />
+			{/* White share — left on mobile, top from sm up. */}
+			<div className="eval-bar-share eval-bar-white" />
 			{Math.abs(evalPawns) >= 20 && (
-				<div className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-red-600">
-					M
-				</div>
+				<div className="eval-bar-mate">M</div>
 			)}
 		</div>
 	);

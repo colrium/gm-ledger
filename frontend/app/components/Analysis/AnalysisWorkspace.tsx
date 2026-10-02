@@ -1,16 +1,27 @@
 "use client";
 
 import { Chess } from "chess.js";
+import dynamic from "next/dynamic";
 import { useMemo } from "react";
 import { Chessboard } from "@/app/components/Chessboard/Chessboard";
 import { EvalBar } from "./EvalBar";
-import { EvalGraph } from "./EvalGraph";
 import { BestMoveArrow } from "./BestMoveArrow";
 import { MoveNav } from "./MoveNav";
 import { PgnImport } from "./PgnImport";
 import { useAnalysisStore } from "@/app/store/analysisStore";
 import { usePositionAnalysis } from "@/app/hooks/usePositionAnalysis";
-import { Card, CardBody, CardHeader } from "@/app/components/ui";
+import { Card, CardBody, CardHeader, Spinner } from "@/app/components/ui";
+
+// The eval graph is only meaningful once a game is loaded, so keep it out of
+// the initial analysis bundle and stream it in behind a skeleton.
+const EvalGraph = dynamic(() => import("./EvalGraph").then((m) => m.EvalGraph), {
+	ssr: false,
+	loading: () => (
+		<div className="flex h-24 items-center justify-center">
+			<Spinner size="sm" label="Loading eval graph" />
+		</div>
+	),
+});
 
 const CLASS_LABELS: Record<string, string> = {
 	BEST: "Best",
@@ -66,11 +77,13 @@ export function AnalysisWorkspace() {
 	}, [moves, currentPly]);
 
 	return (
-		<div className="grid grid-cols-1 gap-4 lg:grid-cols-[auto_320px]">
-			{/* Board column */}
-			<div className="flex gap-3">
+		<div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+			{/* Board column. On narrow screens the eval bar drops below the board
+			    so the board keeps the full viewport width. The column needs a
+			    definite width for the fluid board to resolve against. */}
+			<div className="flex w-full max-w-[640px] flex-col items-center gap-3 sm:flex-row sm:items-stretch">
 				<EvalBar evalPawns={evalAfter} />
-				<div className="relative">
+				<div className="relative w-full min-w-0 max-w-full">
 					<Chessboard
 						position={fenAtPly}
 						orientation={orientation}

@@ -4,6 +4,8 @@ interface PieceComponentProps {
 	type: PieceType;
 	color: PieceColor;
 	isDragging?: boolean;
+	/** Icon-font theme class; selects the font-palette in globals.css. */
+	theme?: string;
 }
 
 /**
@@ -29,6 +31,7 @@ export function PieceComponent({
 	type,
 	color,
 	isDragging = false,
+	theme = "default-theme",
 }: PieceComponentProps) {
 	const classNames = [
 		"chess-piece",
@@ -42,7 +45,7 @@ export function PieceComponent({
 		<div className={classNames}>
 			<span
 				aria-hidden="true"
-				className={`piece-symbol piece-icon ${PIECE_ICON_CLASS[type]}`}
+				className={`piece-symbol piece-icon ${PIECE_ICON_CLASS[type]} ${theme}`}
 			/>
 		</div>
 	);

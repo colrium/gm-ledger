@@ -154,6 +154,22 @@ model Opening {
   @@unique([eco, name])
 }
 
+/// Cached engine evaluation for a position (FEN + depth).
+/// Lets re-analysis of overlapping lines skip redundant Stockfish work.
+model EvalCache {
+  id       String   @id @default(cuid())
+  fen      String
+  depth    Int
+  cp       Int?
+  mate     Int?
+  bestMove String?
+  pv       String?
+  createdAt DateTime @default(now())
+
+  @@unique([fen, depth])
+  @@index([fen])
+}
+
 enum Platform {
   CHESS_COM
   LICHESS

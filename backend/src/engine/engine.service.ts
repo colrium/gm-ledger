@@ -4,6 +4,7 @@ import {
   StockfishService,
   type EngineEvaluation,
 } from './stockfish.service';
+import { PrismaService } from '../prisma/prisma.service';
 import type { MoveClassification } from '@prisma/client';
 
 export interface MoveEval {
@@ -24,17 +25,30 @@ export interface PgnAnalysisResult {
   blunderCount: number;
   mistakeCount: number;
   inaccuracyCount: number;
+  /** Share of plies served from EvalCache (0–1). */
+  cacheHitRate?: number;
+}
+
+export interface AnalyseOptions {
+  depth?: number;
+  /** Skip the eval cache (e.g. for benchmarking). */
+  skipCache?: boolean;
+  /** Called after each ply completes: (done, total). */
+  onProgress?: (done: number, total: number) => void;
 }
 
 @Injectable()
 export class EngineService {
   private readonly logger = new Logger(EngineService.name);
 
-  constructor(private readonly stockfish: StockfishService) {}
+  constructor(
+    private readonly stockfish: StockfishService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   /** Evaluate a single FEN position from the side-to-move's perspective. */
   async evaluateFen(fen: string, depth = 18): Promise<EngineEvaluation> {
-    return this.stockfish.evaluate({ fen, depth });
+    return this.evaluateCached(fen, depth);
   }
 
   /**
@@ -51,7 +65,11 @@ export class EngineService {
   }
 
   /** Analyse a whole game given its move list in SAN (from the starting position). */
-  async analyseSanMoves(sanMoves: string[], depth = 16): Promise<PgnAnalysisResult> {
+  async analyseSanMoves(
+    sanMoves: string[],
+    depth = 16,
+    options: AnalyseOptions = {},
+  ): Promise<PgnAnalysisResult> {
     const chess = new Chess();
     const fens: string[] = [chess.fen()];
     for (const san of sanMoves) {
@@ -60,12 +78,16 @@ export class EngineService {
     }
 
     const moves: MoveEval[] = [];
+    let cacheHits = 0;
+    let cacheLookups = 0;
     for (let ply = 0; ply < sanMoves.length; ply++) {
       const fenBefore = fens[ply];
       const [before, after] = await Promise.all([
-        this.stockfish.evaluate({ fen: fenBefore, depth }),
-        this.stockfish.evaluate({ fen: fens[ply + 1], depth }),
+        this.evaluateCached(fenBefore, depth, options.skipCache),
+        this.evaluateCached(fens[ply + 1], depth, options.skipCache),
       ]);
+      cacheLookups += 2;
+      cacheHits += [before, after].filter((e) => e.fromCache).length;
 
       const evalBefore = this.toWhiteCentiPawns(before, fenBefore);
       const evalAfter = this.toWhiteCentiPawns(after, fens[ply + 1]);
@@ -83,6 +105,7 @@ export class EngineService {
         centipawnLoss,
         classification: this.classifyMove(centipawnLoss, evalBefore, evalAfter),
       });
+      options.onProgress?.(ply + 1, sanMoves.length);
     }
 
     const accuracyWhite = this.computeAccuracy(moves, 'w');
@@ -97,6 +120,7 @@ export class EngineService {
       inaccuracyCount: moves.filter(
         (m) => m.classification === 'INACCURACY',
       ).length,
+      cacheHitRate: cacheLookups > 0 ? cacheHits / cacheLookups : 0,
     };
   }
 
@@ -125,6 +149,62 @@ export class EngineService {
       relevant.reduce((sum, m) => sum + m.centipawnLoss, 0) / relevant.length;
     const accuracy = 103.1668 * Math.exp(-0.04354 * avgCpl) - 3.1669;
     return Math.round(Math.min(100, Math.max(0, accuracy)) * 10) / 10;
+  }
+
+  /**
+   * Evaluate with EvalCache lookup. Cached rows store side-to-move cp/mate
+   * exactly as Stockfish reported them.
+   */
+  private async evaluateCached(
+    fen: string,
+    depth: number,
+    skipCache = false,
+  ): Promise<EngineEvaluation & { fromCache?: boolean }> {
+    if (!skipCache) {
+      try {
+        const cached = await this.prisma.evalCache.findUnique({
+          where: { fen_depth: { fen, depth } },
+        });
+        if (cached) {
+          return {
+            depth,
+            cp: cached.cp ?? undefined,
+            mate: cached.mate ?? undefined,
+            bestMove: cached.bestMove ?? undefined,
+            pv: cached.pv ? cached.pv.split(' ') : undefined,
+            fromCache: true,
+          };
+        }
+      } catch (err) {
+        // Cache is best-effort — a DB blip must not fail analysis.
+        this.logger.warn(`EvalCache lookup failed: ${(err as Error).message}`);
+      }
+    }
+
+    const fresh = await this.stockfish.evaluate({ fen, depth });
+
+    try {
+      await this.prisma.evalCache.upsert({
+        where: { fen_depth: { fen, depth } },
+        create: {
+          fen,
+          depth,
+          cp: fresh.cp,
+          mate: fresh.mate,
+          bestMove: fresh.bestMove,
+          pv: fresh.pv?.join(' '),
+        },
+        update: {
+          cp: fresh.cp,
+          mate: fresh.mate,
+          bestMove: fresh.bestMove,
+          pv: fresh.pv?.join(' '),
+        },
+      });
+    } catch (err) {
+      this.logger.warn(`EvalCache store failed: ${(err as Error).message}`);
+    }
+    return fresh;
   }
 
   /** Extract SAN move list from a PGN string. */

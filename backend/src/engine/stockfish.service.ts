@@ -24,24 +24,31 @@ export interface AnalysisRequest {
   multiPv?: number;
 }
 
+interface QueuedJob {
+  request: AnalysisRequest;
+  resolve: (value: EngineEvaluation) => void;
+  reject: (reason?: Error) => void;
+}
+
 /**
  * Manages a pool of Stockfish processes (UCI). Each worker handles one
  * analysis at a time; requests are queued in FIFO order.
+ *
+ * Workers perform a `uci` / `isready` handshake before serving jobs and are
+ * respawned automatically if the underlying process crashes.
  */
 @Injectable()
 export class StockfishService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(StockfishService.name);
   private readonly workers: EngineWorker[] = [];
-  private readonly queue: {
-    request: AnalysisRequest;
-    resolve: (value: EngineEvaluation) => void;
-    reject: (reason?: Error) => void;
-  }[] = [];
+  private readonly queue: QueuedJob[] = [];
+  private stopped = false;
 
   private readonly depth: number;
   private readonly hashMb: number;
   private readonly threads: number;
   private readonly poolSize: number;
+  private readonly stockfishPath: string;
 
   constructor(
     @Inject(appConfig.KEY)
@@ -54,18 +61,20 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
     this.stockfishPath = config.stockfishPath;
   }
 
-  private readonly stockfishPath: string;
-
   async onModuleInit() {
-    const path = this.stockfishPath;
     for (let i = 0; i < this.poolSize; i++) {
       try {
-        this.workers.push(
-          new EngineWorker(path, i, this.logger, {
+        const worker = new EngineWorker(
+          this.stockfishPath,
+          i,
+          this.logger,
+          {
             hashMb: this.hashMb,
             threads: this.threads,
-          }),
+            onCrash: (id, err) => this.handleCrash(id, err),
+          },
         );
+        this.workers.push(worker);
       } catch (err) {
         this.logger.error(
           `Failed to start Stockfish worker ${i}: ${(err as Error).message}`,
@@ -81,6 +90,7 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.stopped = true;
     for (const worker of this.workers) {
       worker.stop();
     }
@@ -109,71 +119,131 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
   }
 
   private pump() {
-    if (this.queue.length === 0) return;
+    if (this.queue.length === 0 || this.stopped) return;
 
-    const worker = this.workers.find((w) => !w.busy);
-    if (!worker) return; // all busy; called again when one finishes
+    const worker = this.workers.find((w) => !w.busy && w.ready);
+    if (!worker) return; // all busy (or still handshaking); retry on completion
 
     const job = this.queue.shift()!;
     const depth = job.request.depth ?? this.depth;
-    const movetime = job.request.movetime;
-    const multiPv = job.request.multiPv ?? 1;
 
     worker
-      .analyse(job.request.fen, depth, movetime, multiPv)
+      .analyse(
+        job.request.fen,
+        depth,
+        job.request.movetime,
+        job.request.multiPv ?? 1,
+      )
       .then(job.resolve)
       .catch(job.reject)
-      .finally(() => {
-        worker.busy = false;
-        this.pump();
-      });
+      .finally(() => this.pump());
+  }
+
+  /** Respawn a crashed worker so the pool self-heals. */
+  private handleCrash(id: number, err: Error) {
+    if (this.stopped) return;
+    this.logger.warn(`Respawning Stockfish worker #${id}: ${err.message}`);
+    const crashed = this.workers.find((w) => w.id === id);
+    const replacement = new EngineWorker(
+      this.stockfishPath,
+      id,
+      this.logger,
+      {
+        hashMb: this.hashMb,
+        threads: this.threads,
+        onCrash: (wid, werr) => this.handleCrash(wid, werr),
+      },
+    );
+    if (crashed) {
+      const idx = this.workers.indexOf(crashed);
+      this.workers[idx] = replacement;
+    } else {
+      this.workers.push(replacement);
+    }
+    // A fresh (or newly idle) worker may be able to serve queued jobs.
+    replacement.whenReady().then(() => this.pump());
   }
 }
 
-/** One UCI Stockfish process. */
+interface WorkerOptions {
+  hashMb?: number;
+  threads?: number;
+  onCrash?: (id: number, err: Error) => void;
+}
+
+/** One UCI Stockfish process with handshake + crash detection. */
 class EngineWorker {
   busy = false;
+  ready = false;
   private proc: ChildProcessWithoutNullStreams;
-  private buffer: string[] = [];
+  private stopped = false;
+  private readyWaiters: (() => void)[] = [];
   private current: {
-    onInfo: (line: string) => void;
-    onDone: () => void;
+    onLine: (line: string) => void;
+    reject: (err: Error) => void;
   } | null = null;
 
   constructor(
-    path: string,
+    private readonly path: string,
     readonly id: number,
     private readonly logger: Logger,
-    options?: { hashMb?: number; threads?: number },
+    private readonly options: WorkerOptions = {},
   ) {
-    this.proc = spawn(path);
-    this.proc.on('error', (err) => {
-      this.logger.error(`Stockfish #${id} error: ${err.message}`);
-    });
-    this.proc.stdout.on('data', (chunk: Buffer) => {
-      const text = chunk.toString();
-      for (const line of text.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        if (this.current) {
-          this.current.onInfo(trimmed);
-        } else {
-          this.buffer.push(trimmed);
-        }
-      }
-    });
-    this.send('uci');
-    this.send(`setoption name Hash value ${options?.hashMb ?? 256}`);
-    this.send(`setoption name Threads value ${options?.threads ?? 2}`);
-    this.send('isready');
+    this.proc = this.spawn();
   }
 
-  send(command: string) {
-    this.proc.stdin.write(command + '\n');
+  private spawn(): ChildProcessWithoutNullStreams {
+    const proc = spawn(this.path);
+    proc.on('error', (err) => this.fail(err));
+    proc.on('exit', (code, signal) => {
+      if (!this.stopped) {
+        this.fail(
+          new Error(`Stockfish #${this.id} exited (code=${code} signal=${signal})`),
+        );
+      }
+    });
+    let sawUciOk = false;
+    proc.stdout.on('data', (chunk: Buffer) => {
+      for (const raw of chunk.toString().split('\n')) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (!this.ready) {
+          if (line === 'uciok') sawUciOk = true;
+          if (line === 'readyok' && sawUciOk) {
+            this.ready = true;
+            const waiters = this.readyWaiters.splice(0);
+            waiters.forEach((w) => w());
+          }
+          continue;
+        }
+        this.current?.onLine(line);
+      }
+    });
+    this.send(proc, 'uci');
+    this.send(proc, `setoption name Hash value ${this.options.hashMb ?? 256}`);
+    this.send(proc, `setoption name Threads value ${this.options.threads ?? 2}`);
+    this.send(proc, 'isready');
+    return proc;
+  }
+
+  whenReady(): Promise<void> {
+    if (this.ready) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.readyWaiters.push(resolve);
+    });
+  }
+
+  send(proc: ChildProcessWithoutNullStreams, command: string) {
+    proc.stdin.write(command + '\n');
   }
 
   stop() {
-    this.send('quit');
+    this.stopped = true;
+    try {
+      this.proc.stdin.write('quit\n');
+    } catch {
+      // already dead — nothing to do
+    }
     this.proc.kill();
   }
 
@@ -184,73 +254,104 @@ class EngineWorker {
     multiPv = 1,
   ): Promise<EngineEvaluation> {
     return new Promise((resolve, reject) => {
-      this.busy = true;
-      const result: EngineEvaluation = { depth: 0 };
-
-      const onInfo = (line: string) => {
-        // Parse "info depth ... score cp X / score mate Y ... pv e2e4 e7e5"
-        const match = /info\s+depth\s+(\d+).*?score\s+(cp|mate)\s+(-?\d+)(?:.*?pv\s+(.+))?/.exec(
-          line,
-        );
-        if (!match) return;
-        result.depth = Number(match[1]);
-        if (match[2] === 'cp') {
-          result.cp = Number(match[3]);
-          delete result.mate;
-        } else {
-          result.mate = Number(match[3]);
-          delete result.cp;
-        }
-        if (match[4]) {
-          result.pv = match[4].trim().split(/\s+/);
-        }
+      const fail = (err: Error) => {
+        cleanup();
+        this.busy = false;
+        reject(err);
+      };
+      const cleanup = () => {
+        clearTimeout(stopTimer);
+        clearTimeout(hardTimer);
+        this.current = null;
       };
 
-      const timeout = setTimeout(
+      this.busy = true;
+      const result: EngineEvaluation = { depth: 0 };
+      let bestMove: string | undefined;
+
+      const onLine = (line: string) => {
+        if (line.startsWith('bestmove')) {
+          // "bestmove e2e4 [ponder e7e5]" — ponder is optional.
+          const match = /^bestmove\s+(\S+)/.exec(line);
+          bestMove = match?.[1] === '(none)' ? undefined : match?.[1];
+          cleanup();
+          this.busy = false;
+          void this.resetOptions().then(() => {
+            resolve({ ...result, bestMove });
+          });
+          return;
+        }
+        // "info depth .. score cp X / score mate Y [.. pv ...]"
+        // MultiPV lines carry "multipv N" — keep only the PV1 (best) line.
+        const info = /^info\s+depth\s+(\d+)\s+(?:.*?\bmultipv\s+(\d+)\s+)?score\s+(cp|mate)\s+(-?\d+)(?:.*?pv\s+(.+))?/.exec(
+          line,
+        );
+        if (!info) return;
+        if (info[2] && Number(info[2]) !== 1) return;
+        result.depth = Number(info[1]);
+        if (info[3] === 'cp') {
+          result.cp = Number(info[4]);
+          delete result.mate;
+        } else {
+          result.mate = Number(info[4]);
+          delete result.cp;
+        }
+        if (info[5]) result.pv = info[5].trim().split(/\s+/);
+      };
+
+      this.current = { onLine, reject: fail };
+
+      // Ask the engine to stop if it overruns its budget, then reject hard.
+      const stopTimer = setTimeout(
         () => {
-          this.send('stop');
+          try {
+            this.proc.stdin.write('stop\n');
+          } catch {
+            // process may already be gone; hard timer handles rejection
+          }
         },
         (movetime ?? 0) + (depth >= 20 ? 30_000 : 15_000),
       );
+      const hardTimer = setTimeout(() => {
+        fail(new Error('Stockfish analysis timed out'));
+      }, 120_000);
+      // Don't keep the process alive just for these timers.
+      stopTimer.unref?.();
+      hardTimer.unref?.();
 
-      this.current = {
-        onInfo,
-        onDone: () => {
-          clearTimeout(timeout);
-          this.current = null;
-          this.busy = false;
-          this.send(`setoption name MultiPV value 1`);
-
-          // "bestmove" ends the search — result now holds the last info line.
-          resolve({ ...result, bestMove: this.lastBestMove });
-          this.lastBestMove = undefined;
-        },
-      };
-
-      this.proc.once('stdout', () => {}); // keep the stream referenced
-      const onBestMove = (chunk: Buffer) => {
-        const text = chunk.toString();
-        if (text.includes('bestmove')) {
-          this.lastBestMove = /bestmove\s+(\S+)/.exec(text)?.[1];
-          this.proc.stdout.off('data', onBestMove);
-          this.current?.onDone();
+      const startSearch = () => {
+        try {
+          this.proc.stdin.write(`setoption name MultiPV value ${multiPv}\n`);
+          this.proc.stdin.write(`position fen ${fen}\n`);
+          this.proc.stdin.write(
+            movetime ? `go movetime ${movetime}\n` : `go depth ${depth}\n`,
+          );
+        } catch (err) {
+          fail(err as Error);
         }
       };
-      this.proc.stdout.on('data', onBestMove);
 
-      this.send('setoption name MultiPV value ' + multiPv);
-      this.send('position fen ' + fen);
-      this.send(movetime ? `go movetime ${movetime}` : `go depth ${depth}`);
-
-      // Hard rejection guard in case the process dies mid-analysis.
-      const failTimer = setTimeout(() => {
-        this.current = null;
-        this.proc.stdout.off('data', onBestMove);
-        reject(new Error('Stockfish analysis timed out'));
-      }, 120_000);
-      clearTimeout(failTimer); // handled by the stop + timeout flow above
+      if (this.ready) startSearch();
+      else void this.whenReady().then(startSearch);
     });
   }
 
-  private lastBestMove: string | undefined;
+  /** Restore single-PV mode after a MultiPV search. */
+  private async resetOptions(): Promise<void> {
+    try {
+      this.proc.stdin.write('setoption name MultiPV value 1\n');
+    } catch {
+      // best-effort; a dead process triggers crash recovery elsewhere
+    }
+  }
+
+  private fail(err: Error) {
+    this.ready = false;
+    this.current?.reject(err);
+    this.current = null;
+    this.busy = false;
+    const waiters = this.readyWaiters.splice(0);
+    waiters.forEach((w) => w());
+    this.options.onCrash?.(this.id, err);
+  }
 }

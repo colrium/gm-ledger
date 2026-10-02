@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
+import { OpeningsService } from '../openings/openings.service';
 import { ChessComAdapter } from './chesscom.adapter';
 import { LichessAdapter } from './lichess.adapter';
 import type { NormalizedGame, PlatformName } from './platforms.types';
@@ -13,7 +15,10 @@ export class PlatformsService {
       LICHESS: new LichessAdapter(),
     };
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly openings: OpeningsService,
+  ) {}
 
   /** Ensure a PlatformAccount row exists for (userId, platform, username). */
   async linkAccount(userId: string, platform: PlatformName, username: string) {
@@ -49,6 +54,11 @@ export class PlatformsService {
         skipped++;
         continue;
       }
+      // Fill in opening names the adapter didn't provide (chess.com
+      // archives carry no opening field) via SAN-prefix detection.
+      if (!game.openingName) {
+        game.openingName = this.detectOpening(game.pgn)?.name;
+      }
       try {
         await this.prisma.game.upsert({
           where: {
@@ -83,5 +93,38 @@ export class PlatformsService {
     }
 
     return { imported, skipped };
+  }
+
+  /** Detect an opening name from a game's PGN (chess.js-parsed). */
+  detectOpening(pgn: string) {
+    try {
+      const chess = new Chess();
+      chess.loadPgn(pgn);
+      return this.openings.detect(chess.history());
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Backfill `openingName` for games imported before opening detection.
+   * Returns the number of games updated.
+   */
+  async backfillOpenings(accountId?: string): Promise<{ updated: number }> {
+    const games = await this.prisma.game.findMany({
+      where: { ...(accountId ? { accountId } : {}), openingName: null },
+      select: { id: true, pgn: true },
+    });
+    let updated = 0;
+    for (const game of games) {
+      const match = this.detectOpening(game.pgn);
+      if (!match) continue;
+      await this.prisma.game.update({
+        where: { id: game.id },
+        data: { openingName: match.name },
+      });
+      updated++;
+    }
+    return { updated };
   }
 }

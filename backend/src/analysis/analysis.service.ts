@@ -1,7 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EngineService } from '../engine/engine.service';
+import { EngineGateway } from '../engine/engine.gateway';
 import { GamesService } from '../games/games.service';
+import { AnalysisQueueService } from './analysis-queue.service';
 
 @Injectable()
 export class AnalysisService {
@@ -9,6 +11,8 @@ export class AnalysisService {
     private readonly prisma: PrismaService,
     private readonly engine: EngineService,
     private readonly games: GamesService,
+    private readonly queue: AnalysisQueueService,
+    private readonly gateway: EngineGateway,
   ) {}
 
   /** Queue a game for analysis (creates a PENDING record). */
@@ -24,8 +28,16 @@ export class AnalysisService {
     });
   }
 
-  /** Run analysis for a game and persist per-move + aggregate results. */
+  /**
+   * Run analysis for a game and persist per-move + aggregate results.
+   * Jobs are serialized through the in-process queue and coalesced per
+   * gameId; progress streams to the `game:{gameId}` socket room.
+   */
   async run(gameId: string, depth = 16) {
+    return this.queue.enqueue(gameId, () => this.runInner(gameId, depth));
+  }
+
+  private async runInner(gameId: string, depth: number) {
     const game = await this.games.findOne(gameId);
     const sanMoves = this.games.sanMoves(game);
 
@@ -49,7 +61,10 @@ export class AnalysisService {
     });
 
     try {
-      const result = await this.engine.analyseSanMoves(sanMoves, depth);
+      const result = await this.engine.analyseSanMoves(sanMoves, depth, {
+        onProgress: (done, total) =>
+          this.gateway.emitProgress(gameId, done, total),
+      });
 
       const completed = await this.prisma.$transaction(async (tx) => {
         await tx.moveAnalysis.deleteMany({ where: { analysisId: analysis.id } });
@@ -81,6 +96,7 @@ export class AnalysisService {
         });
       });
 
+      this.gateway.emitComplete(gameId, completed);
       return completed;
     } catch (err) {
       await this.prisma.gameAnalysis.update({

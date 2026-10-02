@@ -7,6 +7,6 @@ import { EngineGateway } from './engine.gateway';
 @Module({
   controllers: [EngineController],
   providers: [StockfishService, EngineService, EngineGateway],
-  exports: [EngineService, StockfishService],
+  exports: [EngineService, StockfishService, EngineGateway],
 })
 export class EngineModule {}

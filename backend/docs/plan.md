@@ -61,18 +61,38 @@ Neither is authenticated — sync works for public games only.
 
 ## Milestone 2 — Analysis pipeline hardening
 
-- [ ] Replace sequential per-ply evaluation with a queued job runner (BullMQ + Redis, or in-process queue if Redis is too heavy for now — document choice)
-- [ ] Incremental analysis: reuse cached evals for positions already analyzed (cache table keyed by FEN+depth)
-- [ ] Robust UCI handling: `readyok` handshake, `bestmove` parsing, worker crash recovery + respawn
-- [ ] Progress streaming: emit per-ply `analyze:progress` events during REST-triggered runs too (broadcast room per gameId)
-- [ ] Accuracy formula review: compare with Lichess/chess.com-style accuracy, document chosen model in `docs/accuracy.md`
-- [ ] Opening detection integration: store `openingName` on Game at import time (from adapters) and backfill via OpeningsService
-- [ ] Integration test: analyze a short PGN end-to-end against a real Stockfish binary (skipped when binary absent)
+- [x] Replace sequential per-ply evaluation with a queued job runner (BullMQ + Redis, or in-process queue if Redis is too heavy for now — document choice)
+- [x] Incremental analysis: reuse cached evals for positions already analyzed (cache table keyed by FEN+depth)
+- [x] Robust UCI handling: `readyok` handshake, `bestmove` parsing, worker crash recovery + respawn
+- [x] Progress streaming: emit per-ply `analyze:progress` events during REST-triggered runs too (broadcast room per gameId)
+- [x] Accuracy formula review: compare with Lichess/chess.com-style accuracy, document chosen model in `docs/accuracy.md`
+- [x] Opening detection integration: store `openingName` on Game at import time (from adapters) and backfill via OpeningsService
+- [x] Integration test: analyze a short PGN end-to-end against a real Stockfish binary (skipped when binary absent)
 
 **Acceptance**: analysis of a 40-move game completes reliably, streams progress, survives a worker crash, and re-running is fast due to caching.
 
 **Notes**:
-- (agent handoff notes go here)
+- 2026-10-02: all items done. Queue choice: in-process FIFO
+  `AnalysisQueueService` (concurrency 1, per-gameId coalescing) — no
+  Redis/BullMQ; rationale documented in the service header (single replica,
+  engine pool is the real bottleneck; swap behind the same `enqueue` API if
+  we scale out). `EvalCache` model (`@@unique([fen, depth])`, side-to-move
+  cp/mate + bestMove + PV) with migration
+  `prisma/migrations/20261002000001_eval_cache/`; `EngineService`
+  consults/stores it best-effort (DB blips never fail analysis) and reports
+  `cacheHitRate`. `StockfishService` rewritten: `uci`/`isready` handshake
+  gates jobs, per-line routing (PV1-only MultiPV), `(none)` bestmove guard,
+  `stop` budget timer + 120s hard timeout, crash respawn via `onCrash`.
+  Progress: `EngineGateway` gained `analyze:subscribe` rooms
+  (`game:{gameId}`) + `emitProgress/emitComplete`; `AnalysisService.run`
+  goes through the queue and streams per-ply for REST runs too (WS gateway
+  also validates its DTO now). Accuracy model documented in
+  `docs/accuracy.md` (CPL-decay curve + Lichess/chess.com comparison).
+  Openings: `PlatformsService` fills missing `openingName` at import,
+  `backfillOpenings()` + `npm run openings:backfill` script.
+  `src/analysis/analysis.integration.spec.ts` runs Scholar's-mate vs a real
+  binary, `describe.skip` when absent (verified: 1 skipped locally).
+  build/test/lint pass.
 
 ---
 

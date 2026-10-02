@@ -1,11 +1,15 @@
 import { EngineService } from './engine.service';
 import { StockfishService } from './stockfish.service';
+import { PrismaService } from '../prisma/prisma.service';
 
 describe('EngineService (helpers, no engine required)', () => {
   let service: EngineService;
 
   beforeEach(() => {
-    service = new EngineService({} as StockfishService);
+    service = new EngineService(
+      {} as StockfishService,
+      {} as PrismaService,
+    );
   });
 
   it('classifies centipawn losses into buckets', () => {

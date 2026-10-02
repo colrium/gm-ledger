@@ -41,6 +41,9 @@ interface ChessGameState {
 
 const ChessGameContext = createContext<ChessGameState | null>(null);
 
+/** Low-level context access (may be null outside a provider). */
+export { ChessGameContext };
+
 export function ChessProvider({
 	children,
 	initialFen = STARTING_FEN,

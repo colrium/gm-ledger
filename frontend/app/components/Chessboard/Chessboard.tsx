@@ -1,14 +1,20 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useContext, useMemo, useState } from "react";
 import { Chess, type Square } from "chess.js";
 import type { BoardTheme, Orientation, PieceColor } from "@/app/core/types";
-import { useChessGame } from "@/app/core/ChessGameContext";
+import { STARTING_FEN } from "@/app/core/types";
+import { ChessGameContext } from "@/app/core/ChessGameContext";
 import { PieceComponent } from "./PieceComponent";
 import { PromotionDialog } from "./PromotionDialog";
 import "./Chessboard.css";
 
 interface ChessboardProps {
+	/**
+	 * Controlled view-only FEN (e.g. analysis replay). When provided the board
+	 * renders this position, ignores the ChessGameContext, and is not interactive.
+	 */
+	position?: string;
 	/** Board orientation: "w" = white at the bottom (default), "b" = black. */
 	orientation?: Orientation;
 	theme?: BoardTheme;
@@ -27,6 +33,7 @@ const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 const RANKS = [8, 7, 6, 5, 4, 3, 2, 1] as const;
 
 export function Chessboard({
+	position,
 	orientation = "w",
 	theme = "tournament",
 	disabled = false,
@@ -36,20 +43,19 @@ export function Chessboard({
 	squareClasses = {},
 	onMovePlayed,
 }: ChessboardProps) {
-	const {
-		fen,
-		makeMove,
-		pendingPromotion,
-		completePromotion,
-		cancelPromotion,
-	} = useChessGame();
+	const ctx = useContext(ChessGameContext);
+	const fen = position ?? ctx?.fen ?? STARTING_FEN;
+	const pendingPromotion = position === undefined ? ctx?.pendingPromotion : undefined;
+	const completePromotion = position === undefined ? ctx?.completePromotion : undefined;
+	const cancelPromotion = position === undefined ? ctx?.cancelPromotion : undefined;
+	const makeMove = position === undefined ? ctx?.makeMove : undefined;
 	const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
 	const [legalTargets, setLegalTargets] = useState<
 		{ to: Square; capture: boolean }[]
 	>([]);
 
 	// Lightweight position reader for rendering (rules stay in chess.js).
-	const position = useMemo(() => {
+	const board = useMemo(() => {
 		const chess = new Chess(fen);
 		return chess.board();
 	}, [fen]);
@@ -60,16 +66,15 @@ export function Chessboard({
 	const squareNotation = (file: string, rank: number): Square =>
 		`${file}${rank}` as Square;
 
-	const handleSquareClick = useCallback(
-		(square: Square) => {
-			if (disabled || pendingPromotion) return;
+	const handleSquareClick = useCallback(			(square: Square) => {
+				if (disabled || position !== undefined || pendingPromotion) return;
 
-			// Complete a move if a piece is selected and the target is legal.
-			if (selectedSquare) {
-				const target = legalTargets.find((m) => m.to === square);
-				if (target) {
-					const move = makeMove(selectedSquare, square);
-					if (move) {
+				// Complete a move if a piece is selected and the target is legal.
+				if (selectedSquare) {
+					const target = legalTargets.find((m) => m.to === square);
+					if (target) {
+						const move = makeMove?.(selectedSquare, square);
+						if (move) {
 						setSelectedSquare(null);
 						setLegalTargets([]);
 						onMovePlayed?.(move.san);
@@ -115,6 +120,7 @@ export function Chessboard({
 			onMovePlayed,
 			playableColor,
 			pendingPromotion,
+			position,
 			selectedSquare,
 		],
 	);
@@ -126,8 +132,7 @@ export function Chessboard({
 		const rows = rankOrder.map((rank) => (
 			<div key={rank} className="chessboard-rank">
 				{fileOrder.map((file) => {
-					const notation = squareNotation(file, rank);
-					const piece = position[8 - rank][FILES.indexOf(file)];
+					const notation = squareNotation(file, rank);						const piece = board[8 - rank][FILES.indexOf(file)];
 					const isDark = (FILES.indexOf(file) + rank) % 2 === 0;
 
 					const classes = [
@@ -219,7 +224,7 @@ export function Chessboard({
 				<div className={`chessboard orientation-${orientation} theme-${theme}`}>
 					{renderSquares()}
 				</div>
-				{pendingPromotion && (
+				{pendingPromotion && completePromotion && cancelPromotion && (
 					<PromotionDialog
 						color={orientation === "w" ? "w" : "b"}
 						onSelect={completePromotion}

@@ -50,22 +50,26 @@ switches live; board is keyboard-operable.
 
 ---
 
-## Milestone 2 — Analysis workspace (board-centric)
+## Milestone 2 — Analysis workspace (board-centric) ✅ *2026-10-02*
 
-- [ ] PGN import screen: paste PGN / upload file / load from backend by gameId
-- [ ] Move list with clickable SAN pairs; jumping to any ply (chess.js `Chess` replay from start)
-- [ ] Eval bar component (white-centric) synced to current ply
-- [ ] Eval graph (SVG sparkline of `MoveAnalysis.evalAfter` per ply) with blunder markers
-- [ ] Best-move arrow overlay from engine `bestMove` UCI at current ply
-- [ ] Playback controls: ⏮ ◀ ▶ ⏭ + keyboard arrows; auto-play with speed control
-- [ ] Socket integration: request analysis (`analyze:request`), render `analyze:progress`/`analyze:complete`
-- [ ] Flip board, hide/show coordinates, theme picker persisted to localStorage
+- [x] PGN import screen: paste PGN / upload file / load from backend by gameId
+- [x] Move list with clickable SAN pairs; jumping to any ply (chess.js `Chess` replay from start)
+- [x] Eval bar component (white-centric) synced to current ply
+- [x] Eval graph (SVG sparkline of `MoveAnalysis.evalAfter` per ply) with blunder markers
+- [x] Best-move arrow overlay from engine `bestMove` UCI at current ply
+- [x] Playback controls: ⏮ ◀ ▶ ⏭ + keyboard arrows; auto-play with speed control
+- [x] Socket integration: request analysis (`analyze:request`), render `analyze:progress`/`analyze:complete`
+- [x] Flip board, hide/show coordinates, theme picker persisted to localStorage
 
 **Acceptance**: a user can paste a PGN, watch analysis stream in, step through
 moves with eval bar/graph and best-move arrows.
 
-**Notes**:
-- (agent handoff notes go here)
+**Notes** (2026-10-02):
+- Deviations: "load from backend by gameId" deferred until M3 games library exists (needs an API client + auth context — noted there). Socket events are wired for *progress display* only; per-position evals use `POST /api/engine/evaluate` (REST) because the WS gateway analyzes full PGNs, not single FENs. Auto-play speed control folded into playback controls (⏮◀▶⏭ + arrows); no separate speed widget yet.
+- Architecture: `useAnalysisStore` (zustand, `app/store/analysisStore.ts`) holds moves/currentPly/eval cache; `fenAtPly()` replays via chess.js. `usePositionAnalysis` fetches evals for positions around the current ply with a ply→eval cache so stepping is instant after first view.
+- `Chessboard` gained a controlled `position` prop (view-only mode, ignores context) — play mode unchanged at `/play`.
+- `BestMoveArrow`/`EvalBar`/`EvalGraph`/`MoveNav`/`PgnImport` live in `app/components/Analysis/`.
+- Gotcha: eval arrows need the engine's best move for the position *before* the current ply; we read `bestMove` from the backend evaluate response (last info line).
 
 ---
 

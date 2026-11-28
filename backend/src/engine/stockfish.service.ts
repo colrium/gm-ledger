@@ -15,6 +15,17 @@ export interface EngineEvaluation {
   mate?: number; // mate distance in moves (positive = side to move mates)
   bestMove?: string; // UCI, e.g. "e2e4"
   pv?: string[]; // principal variation in UCI
+  /** Every MultiPV line, best first. Always present (length 1 for a normal search). */
+  lines?: EngineLine[];
+}
+
+/** One MultiPV line: its score and its first move (the candidate move). */
+export interface EngineLine {
+  multipv: number; // 1 = best
+  cp?: number;
+  mate?: number;
+  move?: string; // first move of the line, UCI
+  pv?: string[];
 }
 
 export interface AnalysisRequest {
@@ -22,6 +33,12 @@ export interface AnalysisRequest {
   depth?: number;
   movetime?: number;
   multiPv?: number;
+  /**
+   * Deliberately weaken the search (play mode): `UCI_LimitStrength true` plus
+   * `UCI_Elo`. The options are reset when the job finishes, so the next
+   * analysis served by the same worker is full strength again.
+   */
+  limitStrength?: { elo: number };
 }
 
 interface QueuedJob {
@@ -150,12 +167,7 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
     const depth = job.request.depth ?? this.depth;
 
     worker
-      .analyse(
-        job.request.fen,
-        depth,
-        job.request.movetime,
-        job.request.multiPv ?? 1,
-      )
+      .analyse({ ...job.request, depth })
       .then(job.resolve)
       .catch(job.reject)
       .finally(() => this.pump());
@@ -287,11 +299,9 @@ class EngineWorker {
   }
 
   analyse(
-    fen: string,
-    depth: number,
-    movetime?: number,
-    multiPv = 1,
+    request: AnalysisRequest & { depth: number },
   ): Promise<EngineEvaluation> {
+    const { fen, depth, movetime, multiPv = 1, limitStrength } = request;
     return new Promise((resolve, reject) => {
       const fail = (err: Error) => {
         cleanup();
@@ -306,6 +316,7 @@ class EngineWorker {
 
       this.busy = true;
       const result: EngineEvaluation = { depth: 0 };
+      const lines = new Map<number, EngineLine>();
       let bestMove: string | undefined;
 
       const onLine = (line: string) => {
@@ -315,27 +326,39 @@ class EngineWorker {
           bestMove = match?.[1] === '(none)' ? undefined : match?.[1];
           cleanup();
           this.busy = false;
-          void this.resetOptions().then(() => {
-            resolve({ ...result, bestMove });
+          const collected = [...lines.values()].sort(
+            (a, b) => a.multipv - b.multipv,
+          );
+          void this.resetOptions(limitStrength !== undefined).then(() => {
+            resolve({ ...result, bestMove, lines: collected });
           });
           return;
         }
         // "info depth .. score cp X / score mate Y [.. pv ...]"
-        // MultiPV lines carry "multipv N" — keep only the PV1 (best) line.
+        // MultiPV lines carry "multipv N"; PV1 also feeds the flat result.
         const info = /^info\s+depth\s+(\d+)\s+(?:.*?\bmultipv\s+(\d+)\s+)?score\s+(cp|mate)\s+(-?\d+)(?:.*?pv\s+(.+))?/.exec(
           line,
         );
         if (!info) return;
-        if (info[2] && Number(info[2]) !== 1) return;
+        const multipv = info[2] ? Number(info[2]) : 1;
+        const score = Number(info[4]);
+        const pv = info[5] ? info[5].trim().split(/\s+/) : undefined;
+        lines.set(multipv, {
+          multipv,
+          ...(info[3] === 'cp' ? { cp: score } : { mate: score }),
+          move: pv?.[0],
+          pv,
+        });
+        if (multipv !== 1) return;
         result.depth = Number(info[1]);
         if (info[3] === 'cp') {
-          result.cp = Number(info[4]);
+          result.cp = score;
           delete result.mate;
         } else {
-          result.mate = Number(info[4]);
+          result.mate = score;
           delete result.cp;
         }
-        if (info[5]) result.pv = info[5].trim().split(/\s+/);
+        if (pv) result.pv = pv;
       };
 
       this.current = { onLine, reject: fail };
@@ -360,6 +383,15 @@ class EngineWorker {
 
       const startSearch = () => {
         try {
+          if (limitStrength) {
+            // Play mode: Stockfish's own handicap, not a post-hoc book move.
+            this.proc.stdin.write(
+              'setoption name UCI_LimitStrength value true\n',
+            );
+            this.proc.stdin.write(
+              `setoption name UCI_Elo value ${Math.round(limitStrength.elo)}\n`,
+            );
+          }
           this.proc.stdin.write(`setoption name MultiPV value ${multiPv}\n`);
           this.proc.stdin.write(`position fen ${fen}\n`);
           this.proc.stdin.write(
@@ -375,10 +407,19 @@ class EngineWorker {
     });
   }
 
-  /** Restore single-PV mode after a MultiPV search. */
-  private async resetOptions(): Promise<void> {
+  /**
+   * Restore single-PV mode after a MultiPV search, and full strength after a
+   * limited-strength (play-mode) search. A weakened search also fills the hash
+   * with lines it deliberately picks, so the hash is cleared as well: the next
+   * analysis must see exactly the state a fresh worker would.
+   */
+  private async resetOptions(wasLimitedStrength = false): Promise<void> {
     try {
       this.proc.stdin.write('setoption name MultiPV value 1\n');
+      if (wasLimitedStrength) {
+        this.proc.stdin.write('setoption name UCI_LimitStrength value false\n');
+        this.proc.stdin.write('setoption name Clear Hash\n');
+      }
     } catch {
       // best-effort; a dead process triggers crash recovery elsewhere
     }

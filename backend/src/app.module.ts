@@ -11,6 +11,7 @@ import { AnalysisModule } from './analysis/analysis.module';
 import { ProgressModule } from './progress/progress.module';
 import { PlatformsModule } from './platforms/platforms.module';
 import { HealthModule } from './health/health.module';
+import { BotsModule } from './bots/bots.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/auth.guard';
 import { appConfig, type AppConfig } from './config/app.config';
@@ -38,6 +39,7 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
     PrismaModule,
     AuthModule,
     EngineModule,
+    BotsModule,
     OpeningsModule,
     GamesModule,
     AnalysisModule,

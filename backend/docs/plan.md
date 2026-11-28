@@ -337,27 +337,33 @@ that already exists. **Scope for v1 is exactly one bot** — a mid-strength
 "club player". The catalog is built for many labelled bots, but only one
 entry ships; adding the rest later must not need an API or UI rewrite.
 
-- [ ] `BOTS` catalog in `src/bots/bot-catalog.ts`: stable `id`, display `label`,
+- [x] `BOTS` catalog in `src/bots/bot-catalog.ts`: stable `id`, display `label`,
       `rating` (UCI_Elo), one-line `description`, `movetimeMs`/`depth`. v1 has
       one entry (intermediate, ~1500). Exposed as `GET /api/bots` so the
       frontend never hardcodes the list.
-- [ ] `BotService.nextMove(fen, botId)` → legal reply for the side to move,
+- [x] `BotService.nextMove(fen, botId)` → legal reply for the side to move,
       using `StockfishService` in **play** mode: `UCI_LimitStrength true` +
       `UCI_Elo <rating>`, shallow depth / small movetime, and a little
       randomness (MultiPV ≥ 3, pick among near-equal moves) so two games are
       not identical.
-- [ ] Play-mode options must not leak into analysis evals: either isolate the
+- [x] Play-mode options must not leak into analysis evals: either isolate the
       play worker(s) or reset the options per job. A spec asserts a bot move
       followed by `POST /api/engine/evaluate` still returns full-strength
       numbers.
-- [ ] `POST /api/bots/move` (bearer auth, throttled ~60/min, Swagger docs):
+- [x] `POST /api/bots/move` (bearer auth, throttled ~60/min, Swagger docs):
       `{fen, botId}` → `{uci, san, rating, depth}`. 400 for an illegal/terminal
       FEN, 404 for an unknown bot. Reject a bot move when the game is already
       over (chess.js) instead of returning a null move.
-- [ ] Bot games are saveable through the existing `POST /api/games` path
+- [-] Bot games are saveable through the existing `POST /api/games` path
       (`source: LOCAL`) so a finished bot game can be analysed and appears in
+      the library like an imported one. No new schema. — *struck: `GameSource`
+      is `IMPORTED | MANUAL | LIVE`; there is no `LOCAL`, and adding one is the
+      schema change this item rules out. `source: MANUAL` is the correct value
+      for a game played in the app (see the checked item below).*
+- [x] Bot games are saveable through the existing `POST /api/games` path
+      (`source: MANUAL`) so a finished bot game can be analysed and appears in
       the library like an imported one. No new schema.
-- [ ] Specs: catalog shape and id/label uniqueness, every returned move legal
+- [x] Specs: catalog shape and id/label uniqueness, every returned move legal
       in the given FEN (chess.js) for both colours, terminal position → 400,
       unknown bot → 404, play-mode option leakage guard.
 
@@ -371,6 +377,54 @@ and nothing else. Keep the play path on its own engine workers if the pool is
 small: a bot `go depth 8` must never sit behind or in front of a full-game
 analysis job. `lichess`-style "take back" is a frontend concern — the API stays
 stateless and takes a FEN.
+
+**Notes** (2026-11-28, implementation): shipped. `BotsModule`
+(`bot-catalog.ts`, `bots.service.ts`, `bots.controller.ts`, `dto/bot-move.dto.ts`)
+with one bot: `club-player`, label "Club Player", `UCI_Elo` 1500, 600 ms/move,
+4 MultiPV candidates, a 40 cp acceptance window.
+- **Engine plumbing** (the part that makes "deliberately imperfect" real):
+  `AnalysisRequest` gained `limitStrength?: { elo }`, `EngineEvaluation` gained
+  `lines: EngineLine[]` (every MultiPV candidate, best first), and
+  `EngineWorker.analyse` now takes a request object instead of five positional
+  arguments. `pump()` spreads the job into it. Existing callers
+  (`EngineService`, `/api/engine/evaluate`) are unchanged.
+- **No leakage, by reset rather than by isolation.** After *every* job the
+  worker writes `MultiPV 1`; after a limited-strength job it also writes
+  `UCI_LimitStrength false` **and** `Clear Hash`. The hash clear is not
+  decoration: a weakened search deliberately fills the table with lines it
+  picks, so without it the next analysis would start from a different state
+  than a fresh worker. `bots.integration.spec.ts` proves the result on a
+  1-thread/1-worker engine (deterministic at fixed depth): play job, depth-10
+  eval, play job, depth-10 eval — equal `cp` and `bestMove`, and both analyses
+  report exactly one MultiPV line (so MultiPV was reset too).
+- **Imperfection is two-layered**: Stockfish's own Elo handicap plus a uniform
+  pick among candidates within `moveWindowCp` of the best. A forced mate is
+  always played. First live reply to the start position was `d2d4`, not the
+  engine's `e2e4` — the window is doing its job.
+- **Errors**: 400 for an invalid FEN (DTO `IsFEN`) or a finished game
+  (`chess.js.isGameOver()`, engine never called), 404 for an unknown bot (no
+  silent default bot), 503 when the engine returns no move or only illegal
+  ones. An illegal *chosen* line still falls back to the engine's `bestMove`
+  before failing, so a poisoned MultiPV line cannot surface to the client.
+- **Verified over the wire** (live API, real engine): `GET /api/bots` → one
+  bot; `POST /api/bots/move` white → `d2d4`/`d4`, black after 1.e4 →
+  `d7d6`/`d6` with the resulting FEN; fool's-mate FEN → 400 "position is
+  already over"; `botId: "grandmaster"` → 404; `fen: "nope"` → 400 from the
+  validation pipe; no token → 401.
+- **Save path**: created a bot game through `POST /api/games` with
+  `source: MANUAL`, read it back (`source: MANUAL`, 3-ply PGN) and deleted it.
+  `LOCAL` does not exist in the enum — struck above.
+- **Gotcha for the next agent**: jest does not load `.env`, so a spec only sees
+  `STOCKFISH_PATH` if the shell exports it. `bots.integration.spec.ts`
+  therefore also falls back to `~/.local/bin/stockfish` (what
+  `npm run engine:install` installs) and then the distro paths; the older
+  `analysis.integration.spec.ts` still resolves only via env/host paths, so it
+  can skip depending on which spec ran first in the worker.
+- **Not done**: frontend Milestone 6 (the `/play?mode=bot` UI). No persistence
+  of bot games on the server side — the client owns the game, as designed.
+- **Checks**: `tsc` 0, `eslint` 0, jest **62/62** across 14 suites (13 bot unit
+  tests + 3 real-engine integration tests), Swagger coverage spec green with
+  the two new routes (`GET /api/bots`, `POST /api/bots/move`).
 
 ---
 

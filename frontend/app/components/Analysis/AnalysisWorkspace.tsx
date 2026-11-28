@@ -134,12 +134,12 @@ export function AnalysisWorkspace() {
 		<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
 			{/* Board stage. The board always gets the width; the rail sits flush
 			    against it and drops above it on narrow screens. */}
-			<div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row lg:sticky lg:top-20">
-				<EvalBar evalPawns={evalAfter} className="sm:hidden lg:block" />
+			<div className="flex w-full min-w-0 flex-col gap-3 md:flex-row lg:sticky lg:top-20">
+				<EvalBar evalPawns={evalAfter} className="md:hidden lg:block" />
 				<div className="relative w-full min-w-0">
 					<EvalBar
 						evalPawns={evalAfter}
-						className="hidden sm:flex lg:hidden"
+						className="hidden md:flex lg:hidden"
 					/>
 					<Chessboard
 						position={fenAtPly}

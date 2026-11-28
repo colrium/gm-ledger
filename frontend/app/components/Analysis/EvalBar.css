@@ -1,78 +1,111 @@
-/* Evaluation bar: horizontal strip on phones, vertical bar beside the board
-   from the `sm` breakpoint up. Share sizes come from --eval-white-share. */
+/* Evaluation rail. Horizontal strip above the board on phones, a vertical rail
+   flush against the board from the `lg` breakpoint up. Share sizes come from
+   --eval-white-scale (a unitless 0–1 factor) and --eval-white-share (the same
+   value as a percentage, for placing the label on the division). Every colour
+   comes from the theme tokens.
+
+   The shares are full-bleed layers scaled from their own edge rather than
+   sized to a percentage, so the marker travels on the compositor: the height
+   of this bar is the data encoding, and it must not cost a layout pass to
+   redraw on every ply. */
 
 .eval-bar {
 	position: relative;
-	height: 0.5rem;
+	height: 6px;
 	width: 100%;
 	flex-shrink: 0;
-	overflow: hidden;
-	border-radius: 0.25rem;
-	border: 1px solid rgb(212 212 212);
+	border-radius: 2px;
+	background: var(--board-dark);
 }
 
 .eval-bar-share {
 	position: absolute;
+	inset: 0;
+	transition: transform var(--step-duration) var(--ease-step);
 }
 
-/* Mobile: fills grow from the right/left edges horizontally. */
 .eval-bar-black {
-	top: 0;
-	right: 0;
-	bottom: 0;
-	width: var(--eval-white-share);
-	background-color: rgb(38 38 38);
+	background: var(--eval-black);
 }
 
 .eval-bar-white {
-	top: 0;
-	left: 0;
-	bottom: 0;
-	width: calc(100% - var(--eval-white-share));
-	background-color: rgb(245 245 245);
+	background: var(--eval-white);
 }
 
-.eval-bar-mate {
+/* Mobile: white fills from the left, black from the right. */
+.eval-bar-white {
+	transform-origin: left center;
+	transform: scaleX(var(--eval-white-scale));
+}
+
+.eval-bar-black {
+	transform-origin: right center;
+	transform: scaleX(calc(1 - var(--eval-white-scale)));
+}
+
+/* The number rides the division, so the reader never hunts for it. It sits on
+   the rail's centre line and overhangs both edges, reading as a marker on the
+   seam rather than a caption beside it. It travels on the same easing as the
+   shares — the contract's signature moment is the marker moving with the move,
+   and a number that snaps while the bar glides is not that. */
+.eval-bar-label {
+	display: none;
 	position: absolute;
-	inset: 0;
-	display: flex;
-	align-items: center;
-	justify-content: center;
+	top: var(--eval-white-share);
+	left: 50%;
+	transform: translate(-50%, -50%);
+	transition: top var(--step-duration) var(--ease-step);
+	font-family: var(--font-geist-mono), ui-monospace, monospace;
+	font-variant-numeric: tabular-nums;
 	font-size: 10px;
-	font-weight: 700;
-	color: rgb(220 38 38);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	line-height: 1;
+	padding: 2px 3px;
+	border-radius: 2px;
+	white-space: nowrap;
+	color: var(--text);
+	background: var(--canvas);
+	box-shadow: 0 0 0 1px var(--eval-divider);
 }
 
-@media (min-width: 640px) {
+/* The division itself gets a hairline, so the two shares read as two steps even
+   where their tones are close. */
+.eval-bar-white::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 1px;
+	background: var(--eval-divider);
+}
+
+@media (min-width: 1024px) {
 	.eval-bar {
-		height: 100%;
-		width: 1.5rem;
+		/* No height here: the rail is a flex item in a row whose height is set
+		   by the board, so `align-self: stretch` gives it the full board height.
+		   A `height: 100%` cannot resolve against that parent and collapses to
+		   zero. */
+		align-self: stretch;
+		height: auto;
+		width: 18px;
+		border-radius: 2px 0 0 2px;
 	}
 
-	/* Desktop: the bar runs vertically alongside the board. */
-	.eval-bar-black {
-		left: 0;
-		right: 0;
-		top: auto;
-		bottom: 0;
-		width: auto;
-		height: var(--eval-white-share);
-	}
-
+	/* Desktop: the rail runs vertically alongside the board, so the same two
+	   layers swap axis and grow from the opposite edges. */
 	.eval-bar-white {
-		left: 0;
-		right: 0;
-		bottom: auto;
-		width: auto;
-		height: calc(100% - var(--eval-white-share));
+		transform-origin: top center;
+		transform: scaleY(var(--eval-white-scale));
 	}
-}
 
-/* The app toggles dark mode with a `.dark` class on <html>, not the OS setting. */
-.dark .eval-bar {
-	border-color: rgb(82 82 82);
-}
+	.eval-bar-black {
+		transform-origin: bottom center;
+		transform: scaleY(calc(1 - var(--eval-white-scale)));
+	}
 
-.dark .eval-bar-white {
-	background-color: rgb(229 229 229);
+	.eval-bar-label {
+		display: block;
+	}
 }

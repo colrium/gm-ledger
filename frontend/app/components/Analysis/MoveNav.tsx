@@ -1,19 +1,41 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { Icon } from "@/app/components/icons";
+import { plySeverities } from "@/app/lib/evalMath";
+import { SEVERITY_LABEL, SEVERITY_VAR } from "@/app/lib/severity";
 import { useAnalysisStore } from "@/app/store/analysisStore";
-import { Button } from "@/app/components/ui";
 
-/** Move list with clickable SAN pairs + playback controls + keyboard bindings. */
+/**
+ * The move list and playback transport. Every control is a standard web
+ * button, and the list is a real table of cells: move number, white's move,
+ * black's move — with a severity dot on every measured move, and arrow-key
+ * stepping bound at the window so study stays in flow.
+ */
 export function MoveNav() {
-	const { moves, currentPly, goToPly, next, prev, first, last, flipOrientation } =
-		useAnalysisStore();
+	const {
+		moves,
+		currentPly,
+		goToPly,
+		next,
+		prev,
+		first,
+		last,
+		flipOrientation,
+		evals,
+	} = useAnalysisStore();
 
-	// Keyboard: ←/→ step, Home/End jump.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			const target = e.target as HTMLElement;
-			if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
+			if (
+				target.tagName === "INPUT" ||
+				target.tagName === "TEXTAREA" ||
+				target.isContentEditable
+			) {
+				return;
+			}
+			if (e.metaKey || e.ctrlKey || e.altKey) return;
 			if (e.key === "ArrowLeft") {
 				e.preventDefault();
 				prev();
@@ -26,11 +48,39 @@ export function MoveNav() {
 			} else if (e.key === "End") {
 				e.preventDefault();
 				last();
+			} else if (e.key === "f") {
+				flipOrientation();
 			}
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [prev, next, first, last]);
+	}, [prev, next, first, last, flipOrientation]);
+
+	const severities = useMemo(
+		() => plySeverities(evals, moves.length),
+		[evals, moves.length],
+	);
+
+	const listRef = useRef<HTMLDivElement>(null);
+
+	/**
+	 * Keep the current cell inside the list without moving the page.
+	 *
+	 * `scrollIntoView` walks up every scrollable ancestor, including the
+	 * document, so opening a game on a phone scrolled the board off the top of
+	 * the screen. Scrolling the list container itself touches nothing else.
+	 */
+	useEffect(() => {
+		const list = listRef.current;
+		const el = list?.querySelector<HTMLElement>("[data-current='true']");
+		if (!list || !el) return;
+		const top = el.offsetTop - list.offsetTop;
+		const bottom = top + el.offsetHeight;
+		if (top < list.scrollTop) list.scrollTop = top;
+		else if (bottom > list.scrollTop + list.clientHeight) {
+			list.scrollTop = bottom - list.clientHeight;
+		}
+	}, [currentPly]);
 
 	const rows: { number: number; white?: string; black?: string }[] = [];
 	moves.forEach((san, i) => {
@@ -39,53 +89,96 @@ export function MoveNav() {
 	});
 
 	const cell = (san: string | undefined, ply: number) => {
-		if (!san) return <span className="w-14" />;
+		if (!san) return <span className="h-7" />;
 		const active = currentPly === ply + 1;
+		const severity = severities[ply + 1];
 		return (
 			<button
 				type="button"
 				onClick={() => goToPly(ply + 1)}
-				className={`w-14 rounded px-1 py-0.5 text-left font-mono text-xs ${
+				data-current={active}
+				title={
+					severity ? `${SEVERITY_LABEL[severity]} move` : undefined
+				}
+				className={`flex h-7 items-center gap-1.5 rounded-[2px] px-1.5 font-mono text-xs transition-colors duration-100 ${
 					active
-						? "bg-[#81b64c]/20 font-bold text-[#5d8c33] dark:text-[#a3d977]"
-						: "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-700"
+						? "bg-accent text-accent-ink"
+						: "text-muted hover:bg-raised hover:text-ink"
 				}`}
 			>
 				{san}
+				{severity && severity !== "BEST" && severity !== "GOOD" && (
+					<span
+						aria-hidden="true"
+						className="h-1.5 w-1.5 shrink-0 rounded-full"
+						style={{
+							background: active
+								? "currentColor"
+								: SEVERITY_VAR[severity],
+						}}
+					/>
+				)}
 			</button>
 		);
 	};
 
+	const transport = (
+		icon: "first" | "prev" | "next" | "last",
+		label: string,
+		handler: () => void,
+		disabled: boolean,
+	) => (
+		<button
+			type="button"
+			onClick={handler}
+			disabled={disabled}
+			aria-label={label}
+			title={label}
+			className="flex h-8 w-8 items-center justify-center rounded-[3px] border border-seam bg-raised text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+		>
+			<Icon name={icon} size={15} />
+		</button>
+	);
+
+	const atStart = currentPly === 0;
+	const atEnd = currentPly === moves.length;
+
 	return (
-		<div className="space-y-2">
-			<div className="flex items-center justify-center gap-1">
-				<Button variant="secondary" size="sm" onClick={first} aria-label="First move">
-					⏮
-				</Button>
-				<Button variant="secondary" size="sm" onClick={prev} aria-label="Previous move">
-					◀
-				</Button>
-				<Button variant="secondary" size="sm" onClick={next} aria-label="Next move">
-					▶
-				</Button>
-				<Button variant="secondary" size="sm" onClick={last} aria-label="Last move">
-					⏭
-				</Button>
-				<Button variant="ghost" size="sm" onClick={flipOrientation} aria-label="Flip board">
-					🔄
-				</Button>
+		<div className="flex flex-col gap-2">
+			<div className="flex items-center gap-1">
+				{transport("first", "First move", first, atStart)}
+				{transport("prev", "Previous move", prev, atStart)}
+				{transport("next", "Next move", next, atEnd)}
+				{transport("last", "Last move", last, atEnd)}
+				<button
+					type="button"
+					onClick={flipOrientation}
+					aria-label="Flip board"
+					title="Flip board (F)"
+					className="ml-auto flex h-8 w-8 items-center justify-center rounded-[3px] border border-seam bg-raised text-muted transition-colors hover:border-seam-strong hover:text-ink"
+				>
+					<Icon name="flip" size={15} />
+				</button>
 			</div>
 
-			<div className="max-h-72 overflow-y-auto rounded border border-neutral-200 p-2 dark:border-neutral-700">
+			<div
+				ref={listRef}
+				className="max-h-72 min-h-24 overflow-y-auto rounded-[3px] border border-seam bg-inset p-1"
+			>
 				{rows.length === 0 ? (
-					<p className="p-4 text-center text-xs text-neutral-400">
+					<p className="px-2 py-6 text-center text-xs text-dim">
 						No moves loaded
 					</p>
 				) : (
-					<div className="grid grid-cols-[2rem_1fr_1fr] items-center gap-x-1 gap-y-0.5">
+					<div className="grid grid-cols-[1.75rem_1fr_1fr] items-center gap-x-0.5">
 						{rows.map((row) => (
-							<div key={row.number} className="col-span-3 grid grid-cols-subgrid">
-								<span className="text-xs text-neutral-400">{row.number}.</span>
+							<div
+								key={row.number}
+								className="col-span-3 grid grid-cols-subgrid"
+							>
+								<span className="pl-1.5 font-mono text-[11px] text-dim">
+									{row.number}.
+								</span>
 								{cell(row.white, (row.number - 1) * 2)}
 								{cell(row.black, (row.number - 1) * 2 + 1)}
 							</div>
@@ -93,6 +186,14 @@ export function MoveNav() {
 					</div>
 				)}
 			</div>
+
+			<p className="text-[11px] text-dim">
+				<kbd className="rounded-[2px] border border-seam px-1">←</kbd>{" "}
+				<kbd className="rounded-[2px] border border-seam px-1">→</kbd>{" "}
+				step ·{" "}
+				<kbd className="rounded-[2px] border border-seam px-1">F</kbd>{" "}
+				flip
+			</p>
 		</div>
 	);
 }

@@ -1,56 +1,76 @@
 "use client";
 
-import { Card, CardBody, CardHeader } from "@/app/components/ui";
+import { Icon, type IconName } from "@/app/components/icons";
+import { Badge, Button, EmptyState, Panel, PanelBody, PanelHeader } from "@/app/components/ui";
 import type { PatternCard, Suggestion } from "@/app/lib/progressApi";
+import { PATTERN_IMPACT, SEVERITY_VAR } from "@/app/lib/severity";
 
 /**
- * Client-side suggestion engine v1 (frontend half of backend M4).
- * Derives suggestions from local patterns until the backend suggestion
- * endpoint exists; created goals persist to localStorage via the account store.
+ * Patterns, suggestions and goals. These three lists share one grammar: a
+ * severity marker, a title, a sentence of explanation, and at most one action
+ * on the right. They are rows separated by seams, never a wall of equal cards.
  */
 
-const CATEGORY_ICONS: Record<Suggestion["category"], string> = {
-	openings: "📖",
-	tactics: "⚔️",
-	time: "⏱️",
-	endgame: "👑",
-	general: "🎯",
+const CATEGORY_ICON: Record<Suggestion["category"], IconName> = {
+	openings: "book",
+	tactics: "target",
+	time: "clock",
+	endgame: "play",
+	general: "check",
 };
 
-const SEVERITY_STYLES: Record<PatternCard["severity"], string> = {
-	high: "border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950",
-	medium: "border-orange-300 bg-orange-50 dark:border-orange-800 dark:bg-orange-950",
-	low: "border-neutral-200 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800",
-};
 
-export function PatternCards({ patterns }: { patterns: PatternCard[] }) {
+
+export function PatternCards({
+	patterns,
+	sample = false,
+}: {
+	patterns: PatternCard[];
+	sample?: boolean;
+}) {
 	if (patterns.length === 0) {
 		return (
-			<Card>
-				<CardBody>
-					<p className="text-sm text-neutral-500 dark:text-neutral-400">
-						Pattern detection unlocks after a few analyzed games.
-					</p>
-				</CardBody>
-			</Card>
+			<EmptyState
+				title="No patterns detected yet"
+				body="GML looks for repeated mistakes across your analyzed games. Analyze two or three and the first patterns show up here."
+			/>
 		);
 	}
+
 	return (
-		<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-			{patterns.map((p) => (
-				<div
-					key={p.id}
-					className={`rounded-lg border p-4 ${SEVERITY_STYLES[p.severity]}`}
-				>
-					<h4 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
-						{p.title}
-					</h4>
-					<p className="mt-1 text-xs text-neutral-600 dark:text-neutral-300">
-						{p.detail}
-					</p>
-				</div>
-			))}
-		</div>
+		<Panel>
+			<PanelHeader
+				action={sample ? <Badge tone="inaccuracy">Sample</Badge> : undefined}
+			>
+				Patterns
+			</PanelHeader>
+			<PanelBody className="px-0 py-0">
+				<ul className="divide-y divide-seam">
+					{patterns.map((p) => {
+						const impact = PATTERN_IMPACT[p.severity];
+						const color = SEVERITY_VAR[impact.severity];
+						return (
+							<li key={p.id} className="flex gap-3 px-4 py-3">
+								<span
+									aria-hidden="true"
+									className="mt-1.5 h-2 w-2 shrink-0 rounded-[1px]"
+									style={{ background: color }}
+								/>
+								<div className="min-w-0">
+									<p className="text-sm font-medium text-ink">{p.title}</p>
+									<p className="mt-1 max-w-[68ch] text-sm text-muted">
+										{p.detail}
+									</p>
+									<p className="mt-1 text-[11px]" style={{ color }}>
+										{impact.label}
+									</p>
+								</div>
+							</li>
+						);
+					})}
+				</ul>
+			</PanelBody>
+		</Panel>
 	);
 }
 
@@ -58,58 +78,74 @@ export function SuggestionFeed({
 	suggestions,
 	onAdopt,
 	adoptedIds,
+	disabled = false,
 }: {
 	suggestions: Suggestion[];
 	onAdopt: (s: Suggestion) => void;
 	adoptedIds: Set<string>;
+	/** Goals are saved server-side, so adopting needs a signed-in user. */
+	disabled?: boolean;
 }) {
 	if (suggestions.length === 0) {
 		return (
-			<Card>
-				<CardBody>
-					<p className="text-sm text-neutral-500 dark:text-neutral-400">
-						No suggestions yet — analyze some games first.
-					</p>
-				</CardBody>
-			</Card>
+			<EmptyState
+				title="Nothing to work on yet"
+				body="Suggestions come from the moves you analyzed in this session. Load a game and step through it."
+			/>
 		);
 	}
+
 	return (
-		<div className="space-y-3">
-			{suggestions.map((s) => (
-				<Card key={s.id}>
-					<CardBody className="flex items-start justify-between gap-3">
-						<div>
-							<h4 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
-								<span aria-hidden="true" className="mr-1.5">
-									{CATEGORY_ICONS[s.category]}
-								</span>
-								{s.title}
-							</h4>
-							<p className="mt-1 text-xs text-neutral-600 dark:text-neutral-300">
-								{s.detail}
-							</p>
-						</div>
-						<button
-							type="button"
-							disabled={adoptedIds.has(s.id)}
-							onClick={() => onAdopt(s)}
-							className={`shrink-0 rounded px-3 py-1.5 text-xs font-bold ${
-								adoptedIds.has(s.id)
-									? "bg-neutral-200 text-neutral-400 dark:bg-neutral-700"
-									: "bg-[#81b64c] text-white hover:bg-[#709943]"
-							}`}
-						>
-							{adoptedIds.has(s.id) ? "Goal set ✓" : "Set as goal"}
-						</button>
-					</CardBody>
-				</Card>
-			))}
-		</div>
+		<Panel>
+			<PanelHeader>Suggestions</PanelHeader>
+			<PanelBody className="px-0 py-0">
+				<ul className="divide-y divide-seam">
+					{suggestions.map((s) => {
+						const adopted = adoptedIds.has(s.id);
+						return (
+							<li
+								key={s.id}
+								className="flex flex-wrap items-start justify-between gap-3 px-4 py-3"
+							>
+								<div className="flex min-w-0 gap-2.5">
+									<Icon
+										name={CATEGORY_ICON[s.category]}
+										size={16}
+										className="mt-0.5 text-dim"
+									/>
+									<div className="min-w-0">
+										<p className="text-sm font-medium text-ink">{s.title}</p>
+										<p className="mt-1 max-w-[64ch] text-sm text-muted">
+											{s.detail}
+										</p>
+									</div>
+								</div>
+								<Button
+									size="sm"
+									variant={adopted ? "ghost" : "primary"}
+									disabled={adopted || disabled}
+									onClick={() => onAdopt(s)}
+									className="shrink-0"
+								>
+									{adopted ? (
+										<>
+											<Icon name="check" size={13} />
+											Goal set
+										</>
+									) : (
+										"Set as goal"
+									)}
+								</Button>
+							</li>
+						);
+					})}
+				</ul>
+			</PanelBody>
+		</Panel>
 	);
 }
 
-/** Simple local goal list (localStorage) pending backend CRUD. */
+/** Active goals. Removal is the only action on a row, so it is the only target. */
 export function GoalList({
 	goals,
 	onRemove,
@@ -119,35 +155,37 @@ export function GoalList({
 }) {
 	if (goals.length === 0) {
 		return (
-			<Card>
-				<CardBody>
-					<p className="text-sm text-neutral-500 dark:text-neutral-400">
-						No active goals — adopt a suggestion to create one.
-					</p>
-				</CardBody>
-			</Card>
+			<EmptyState
+				title="No active goals"
+				body="Adopt a suggestion above and it becomes a goal you can tick off as you play."
+			/>
 		);
 	}
+
 	return (
-		<Card>
-			<CardHeader>Active goals</CardHeader>
-			<CardBody className="space-y-2">
-				{goals.map((g) => (
-					<div
-						key={g.id}
-						className="flex items-center justify-between rounded border border-neutral-200 px-3 py-2 text-sm dark:border-neutral-700"
-					>
-						<span className="text-neutral-800 dark:text-neutral-100">{g.title}</span>
-						<button
-							type="button"
-							onClick={() => onRemove(g.id)}
-							className="text-xs font-bold text-neutral-400 hover:text-red-500"
+		<Panel>
+			<PanelHeader>Active goals</PanelHeader>
+			<PanelBody className="px-0 py-0">
+				<ul className="divide-y divide-seam">
+					{goals.map((g) => (
+						<li
+							key={g.id}
+							className="flex items-center justify-between gap-3 px-4 py-2.5"
 						>
-							Remove
-						</button>
-					</div>
-				))}
-			</CardBody>
-		</Card>
+							<span className="min-w-0 text-sm text-ink">{g.title}</span>
+							<Button
+								size="sm"
+								variant="ghost"
+								onClick={() => onRemove(g.id)}
+								aria-label={`Remove goal: ${g.title}`}
+								className="shrink-0 text-dim hover:text-danger"
+							>
+								<Icon name="trash" size={14} />
+							</Button>
+						</li>
+					))}
+				</ul>
+			</PanelBody>
+		</Panel>
 	);
 }

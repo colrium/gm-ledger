@@ -2,72 +2,97 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Icon, type IconName } from "@/app/components/icons";
+import { LoginModal } from "@/app/components/shell/LoginModal";
 import { useBackendHealth } from "@/app/hooks/useBackendHealth";
 import { useTheme } from "@/app/hooks/useTheme";
+import {
+	clearStoredSession,
+	getCurrentUserId,
+	getStoredSession,
+	type AuthSession,
+} from "@/app/lib/auth";
+import { useAccountStore } from "@/app/store/accountStore";
 
-const NAV_ITEMS = [
-	{ href: "/", label: "Dashboard", icon: "🏠" },
-	{ href: "/play", label: "Play", icon: "♟️" },
-	{ href: "/analyze", label: "Analyze", icon: "🔍" },
-	{ href: "/library", label: "Library", icon: "📚" },
-	{ href: "/progress", label: "Progress", icon: "📈" },
-	{ href: "/settings", label: "Settings", icon: "⚙️" },
+const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
+	{ href: "/", label: "Dashboard", icon: "dashboard" },
+	{ href: "/analyze", label: "Analyze", icon: "analyze" },
+	{ href: "/library", label: "Library", icon: "library" },
+	{ href: "/progress", label: "Progress", icon: "progress" },
+	{ href: "/play", label: "Play", icon: "play" },
+	{ href: "/settings", label: "Settings", icon: "settings" },
 ];
+
+const isActive = (pathname: string, href: string) =>
+	href === "/" ? pathname === "/" : pathname.startsWith(href);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const pathname = usePathname();
 	const health = useBackendHealth();
 	const [theme, setTheme] = useTheme();
+	// Read once on mount — the login modal updates it via onSession.
+	const [session, setSession] = useState<AuthSession | null>(null);
+	const [loginOpen, setLoginOpen] = useState(false);
+	const setUser = useAccountStore((s) => s.setUser);
+	useState(() => {
+		setSession(getStoredSession());
+	});
 
-	const healthBadge =
-		health === "checking"
-			? { text: "Checking…", cls: "bg-neutral-200 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300" }
-			: health === "online"
-				? { text: "Backend online", cls: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300" }
-				: { text: "Offline mode", cls: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300" };
+	// The account cache is per user: bind it to whoever the session belongs to.
+	useEffect(() => {
+		setUser(getCurrentUserId());
+	}, [setUser]);
+
+	const current =
+		NAV_ITEMS.find((item) => isActive(pathname, item.href))?.label ?? "GML";
+
+	const healthState = {
+		checking: { label: "Checking engine", color: "var(--dim)" },
+		online: { label: "Engine online", color: "var(--best)" },
+		offline: { label: "Offline — local only", color: "var(--inaccuracy)" },
+	}[health];
 
 	return (
-		<div className="flex min-h-screen flex-col bg-neutral-50 dark:bg-neutral-900 md:flex-row">
-			{/* Sidebar: fixed column on desktop, horizontal scroller on mobile. */}
-			<aside className="flex shrink-0 flex-col border-b border-neutral-200 bg-white md:h-screen md:w-56 md:border-b-0 md:border-r dark:border-neutral-700 dark:bg-neutral-800">
-				<div className="flex items-center justify-between gap-3 px-4 py-3 md:block md:py-5">
-					<Link href="/" className="block">
-						<span className="text-lg font-extrabold tracking-tight text-neutral-900 dark:text-neutral-50">
+		<div className="flex min-h-dvh flex-col bg-canvas md:flex-row">
+			{/* Nav rail on desktop. The product lives or dies on the board, so the
+			    rail is a fixed 216px column and never competes for that width. */}
+			<aside className="hidden w-54 shrink-0 flex-col border-r border-seam bg-panel md:flex">
+				<div className="flex h-14 items-center gap-2 border-b border-seam px-4">
+					<Link href="/" className="flex items-baseline gap-2">
+						<span className="text-[15px] font-semibold tracking-tight text-ink">
 							GML
 						</span>
-						<span className="hidden text-xs text-neutral-500 md:block dark:text-neutral-400">
-							Grand Master Ledger
-						</span>
+						<span className="text-[11px] text-dim">Ledger</span>
 					</Link>
-					<button
-						type="button"
-						onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-						aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-						className="shrink-0 rounded px-2 py-1 text-xs font-semibold text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 md:hidden dark:text-neutral-400 dark:hover:bg-neutral-700 dark:hover:text-neutral-200"
-					>
-						{theme === "dark" ? "☀️" : "🌙"}
-					</button>
 				</div>
-				<nav aria-label="Main navigation" className="flex-1 px-2 md:pb-2">
-					{/* Horizontally scrollable on mobile so the board keeps the width. */}
-					<ul className="flex gap-1 overflow-x-auto pb-2 md:block md:space-y-1 md:overflow-visible md:pb-0">
+
+				<nav aria-label="Main navigation" className="flex-1 p-2">
+					<ul className="space-y-0.5">
 						{NAV_ITEMS.map((item) => {
-							const active =
-								item.href === "/"
-									? pathname === "/"
-									: pathname.startsWith(item.href);
+							const active = isActive(pathname, item.href);
 							return (
-								<li key={item.href} className="shrink-0 md:shrink">
+								<li key={item.href}>
 									<Link
 										href={item.href}
-										aria-current={active ? "page" : undefined}
-										className={`flex items-center gap-2 rounded px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors md:gap-3 ${
+										aria-current={
+											active ? "page" : undefined
+										}
+										className={`flex items-center gap-2.5 rounded-[3px] px-2.5 py-2 text-[13px] font-medium transition-colors ${
 											active
-												? "bg-[#81b64c]/10 text-[#5d8c33] dark:bg-[#81b64c]/20 dark:text-[#a3d977]"
-												: "text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-700"
+												? "bg-raised text-ink"
+												: "text-muted hover:bg-raised/60 hover:text-ink"
 										}`}
 									>
-										<span aria-hidden="true">{item.icon}</span>
+										<Icon
+											name={item.icon}
+											size={17}
+											className={
+												active
+													? "text-accent"
+													: "text-dim"
+											}
+										/>
 										{item.label}
 									</Link>
 								</li>
@@ -75,36 +100,110 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 						})}
 					</ul>
 				</nav>
-				<div className="hidden px-4 py-4 md:block">
+
+				<div className="border-t border-seam p-2">
 					<button
 						type="button"
-						onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-						className="text-xs font-semibold text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
+						onClick={() =>
+							setTheme(theme === "dark" ? "light" : "dark")
+						}
+						className="flex w-full items-center gap-2.5 rounded-[3px] px-2.5 py-2 text-[13px] font-medium text-muted transition-colors hover:bg-raised/60 hover:text-ink"
 					>
-						{theme === "dark" ? "☀️ Light mode" : "🌙 Dark mode"}
+						<Icon
+							name={theme === "dark" ? "sun" : "moon"}
+							size={17}
+							className="text-dim"
+						/>
+						{theme === "dark" ? "Light theme" : "Dark theme"}
 					</button>
 				</div>
 			</aside>
 
-			{/* Main column */}
+			{/* The working column: status bar over content. The status bar belongs
+			    above the content, not beside the rail — a row child without a
+			    basis would steal a full measure of width from every screen. */}
 			<div className="flex min-w-0 flex-1 flex-col">
-				<header className="flex items-center justify-between border-b border-neutral-200 bg-white px-4 py-3 sm:px-6 dark:border-neutral-700 dark:bg-neutral-800">
-					<span className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">
-						{NAV_ITEMS.find((item) =>
-							item.href === "/"
-								? pathname === "/"
-								: pathname.startsWith(item.href),
-						)?.label ?? "GML"}
-					</span>
-					<span
-						className={`rounded-full px-2.5 py-1 text-xs font-semibold ${healthBadge.cls}`}
-						data-testid="backend-health"
-					>
-						{healthBadge.text}
-					</span>
+				{/* Status bar: where you are, and whether the engine is reachable. */}
+				<header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-seam bg-panel/95 px-4 backdrop-blur-sm md:px-6">
+					<div className="flex min-w-0 items-center gap-3">
+						<Link
+							href="/"
+							className="text-[15px] font-semibold tracking-tight text-ink md:hidden"
+						>
+							GML
+						</Link>
+						<h2 className="hidden truncate text-[13px] font-medium text-muted md:block">
+							{current}
+						</h2>
+					</div>
+					<div className="flex shrink-0 items-center gap-3">
+						<span
+							className="flex items-center gap-2 text-[11px] font-medium text-dim"
+							data-testid="backend-health"
+						>
+							<span
+								aria-hidden="true"
+								className="h-1.5 w-1.5 rounded-full"
+								style={{ background: healthState.color }}
+							/>
+							{healthState.label}
+						</span>
+						<button
+							type="button"
+							onClick={() => setLoginOpen(true)}
+							className="flex items-center gap-1.5 rounded-[3px] px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-raised hover:text-ink"
+							data-testid="account-chip"
+						>
+							<Icon
+								name="user"
+								size={15}
+								className={session ? "text-accent" : "text-dim"}
+							/>
+							{session
+								? (session.user.email.split("@")[0] ?? "Account")
+								: "Sign in"}
+						</button>
+					</div>
 				</header>
-				<main className="flex-1 p-4 sm:p-6">{children}</main>
+
+				<main className="min-w-0 flex-1 pb-20 md:pb-0">{children}</main>
 			</div>
+
+			<LoginModal
+				open={loginOpen}
+				onClose={() => setLoginOpen(false)}
+				onSession={(s) => {
+					setSession(s);
+					setUser(s?.user.id ?? null);
+					if (!s) clearStoredSession();
+				}}
+			/>
+
+			{/* Mobile: a bottom tab bar keeps the full width for the board. */}
+			<nav
+				aria-label="Main navigation"
+				className="fixed inset-x-0 bottom-0 z-30 border-t border-seam bg-panel/95 backdrop-blur-sm md:hidden"
+			>
+				<ul className="grid grid-cols-6">
+					{NAV_ITEMS.map((item) => {
+						const active = isActive(pathname, item.href);
+						return (
+							<li key={item.href}>
+								<Link
+									href={item.href}
+									aria-current={active ? "page" : undefined}
+									className={`flex h-14 flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+										active ? "text-accent" : "text-dim"
+									}`}
+								>
+									<Icon name={item.icon} size={18} />
+									{item.label}
+								</Link>
+							</li>
+						);
+					})}
+				</ul>
+			</nav>
 		</div>
 	);
 }

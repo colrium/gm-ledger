@@ -16,18 +16,19 @@ function subscribe(callback: () => void) {
 	};
 }
 
+/** Dark is the default: light only when the player explicitly chose it. */
 function getSnapshot(): ThemeMode {
-	return window.localStorage.getItem(STORAGE_KEY) === "dark" ? "dark" : "light";
+	return window.localStorage.getItem(STORAGE_KEY) === "light" ? "light" : "dark";
 }
 
 function getServerSnapshot(): ThemeMode {
-	return "light";
+	return "dark";
 }
 
 /**
  * Theme state backed by localStorage via useSyncExternalStore.
- * The inline script in layout.tsx applies the `dark` class before first
- * paint; this hook keeps the toggle UI in sync with it.
+ * The inline script in layout.tsx applies the class before first paint; this
+ * hook keeps the toggle UI in sync with it.
  */
 export function useTheme(): [ThemeMode, (mode: ThemeMode) => void] {
 	const mode = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
@@ -35,6 +36,7 @@ export function useTheme(): [ThemeMode, (mode: ThemeMode) => void] {
 	const apply = useCallback((next: ThemeMode) => {
 		window.localStorage.setItem(STORAGE_KEY, next);
 		document.documentElement.classList.toggle("dark", next === "dark");
+		document.documentElement.classList.toggle("light", next === "light");
 		window.dispatchEvent(new Event("gml-theme-change"));
 	}, []);
 

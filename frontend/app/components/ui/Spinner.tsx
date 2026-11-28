@@ -8,15 +8,25 @@ export function Spinner({
 	label?: string;
 }) {
 	const dimensions =
-		size === "sm" ? "h-4 w-4" : size === "lg" ? "h-10 w-10" : "h-6 w-6";
+		size === "sm" ? "h-3.5 w-3.5" : size === "lg" ? "h-7 w-7" : "h-5 w-5";
 	return (
-		<span role="status" aria-live="polite">
+		<span role="status" aria-live="polite" className="inline-flex items-center gap-2">
 			<span
-				className={`inline-block ${dimensions} animate-spin rounded-full border-2 border-neutral-300 border-t-[#81b64c] dark:border-neutral-600`}
+				className={`${dimensions} inline-block animate-spin rounded-full border-2 border-seam-strong border-t-accent`}
 				aria-hidden="true"
 			/>
 			<span className="sr-only">{label ?? "Loading"}</span>
 		</span>
+	);
+}
+
+/** Skeleton block used where a panel's contents are still arriving. */
+export function Skeleton({ className = "" }: { className?: string }) {
+	return (
+		<div
+			aria-hidden="true"
+			className={`animate-pulse rounded-[3px] bg-raised ${className}`}
+		/>
 	);
 }
 

@@ -8,18 +8,54 @@ import {
 	type ProgressSnapshot,
 	type ProgressSummary,
 } from "@/app/lib/progressApi";
-import { useAccountStore } from "@/app/store/accountStore";
-import { Card, CardBody, CardHeader, Spinner } from "@/app/components/ui";
+import {
+	SAMPLE_ACCURACY,
+	SAMPLE_RATING,
+	SAMPLE_SUMMARY,
+} from "@/app/lib/sampleData";
+import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
+import {
+	Button,
+	EmptyState,
+	Panel,
+	PanelBody,
+	PanelHeader,
+	SampleNotice,
+	Spinner,
+} from "@/app/components/ui";
 
-// Charts only render once progress data arrives, so they load on demand
-// instead of shipping with the initial progress page bundle.
+// Charts render only once progress data arrives, so they stay out of the
+// initial progress bundle.
 const LineChart = dynamic(() => import("./LineChart").then((m) => m.LineChart), {
 	ssr: false,
 	loading: () => <Spinner size="sm" label="Loading chart" />,
 });
 
+/** One stat row separated by seams — never three separate cards. */
+function StatStrip({
+	stats,
+}: {
+	stats: { label: string; value: string; tone?: string }[];
+}) {
+	return (
+		<dl className="grid grid-cols-2 divide-x divide-seam sm:grid-cols-3">
+			{stats.map((stat) => (
+				<div key={stat.label} className="px-4 py-3">
+					<dt className="text-xs text-dim">{stat.label}</dt>
+					<dd
+						className="mt-0.5 font-mono text-xl font-semibold tabular-nums"
+						style={{ color: stat.tone ?? "var(--text)" }}
+					>
+						{stat.value}
+					</dd>
+				</div>
+			))}
+		</dl>
+	);
+}
+
 export function ProgressDashboard() {
-	const { accounts } = useAccountStore();
+	const accounts = useLinkedAccounts();
 	const userId = useAccountStore((s) => s.userId);
 
 	const [snapshots, setSnapshots] = useState<ProgressSnapshot[] | null>(null);
@@ -27,104 +63,151 @@ export function ProgressDashboard() {
 	const [loading, setLoading] = useState(false);
 	const [loaded, setLoaded] = useState(false);
 
-	const load = async () => {
-		setLoading(true);
-		const [timeline, sum] = await Promise.all([
-			progressApi.timeline(userId),
-			progressApi.summary(userId),
-		]);
-		setSnapshots(timeline ?? []);
-		setSummary(sum);
-		setLoading(false);
-		setLoaded(true);
-	};
-
 	useEffect(() => {
-		if (!loaded && accounts.length > 0) {
-			load();
-		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [accounts.length, loaded]);
+		// Progress is per user: without a session there is nothing to read.
+		const uid = userId;
+		if (!uid || accounts.length === 0 || loaded) return;
+		let cancelled = false;
+		(async () => {
+			setLoading(true);
+			const [timeline, sum] = await Promise.all([
+				progressApi.timeline(uid).catch(() => null),
+				progressApi.summary(uid).catch(() => null),
+			]);
+			if (cancelled) return;
+			setSnapshots(timeline ?? []);
+			setSummary(sum);
+			setLoading(false);
+			setLoaded(true);
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [accounts.length, loaded, userId]);
+
+	const connected = accounts.length > 0;
+	const hasRealData = (snapshots?.length ?? 0) > 0;
 
 	const ratingSeries = useMemo(
 		() =>
-			(snapshots ?? []).map((s) => ({ x: s.date, y: s.rating ?? null })),
-		[snapshots],
+			hasRealData
+				? (snapshots ?? []).map((s) => ({ x: s.date, y: s.rating ?? null }))
+				: SAMPLE_RATING,
+		[snapshots, hasRealData],
 	);
 	const accuracySeries = useMemo(
-		() => (snapshots ?? []).map((s) => ({ x: s.date, y: s.averageAccuracy ?? null })),
-		[snapshots],
+		() =>
+			hasRealData
+				? (snapshots ?? []).map((s) => ({
+						x: s.date,
+						y: s.averageAccuracy ?? null,
+					}))
+				: SAMPLE_ACCURACY,
+		[snapshots, hasRealData],
 	);
 
+	const liveSummary = hasRealData ? summary : null;
+
 	return (
-		<div className="space-y-4">
-			{accounts.length === 0 ? (
-				<Card>
-					<CardBody>
-						<p className="text-sm text-neutral-500 dark:text-neutral-400">
-							Connect a platform account in{" "}
-							<Link href="/settings" className="font-semibold text-[#5d8c33] hover:underline dark:text-[#a3d977]">
-								Settings
-							</Link>{" "}
-							to start tracking progress.
-						</p>
-					</CardBody>
-				</Card>
+		<div className="flex flex-col gap-4">
+			{loading && (
+				<p className="flex items-center gap-2 text-xs text-dim">
+					<Spinner size="sm" label="Loading progress" />
+					Reading your snapshots…
+				</p>
+			)}
+
+			{/* Sample figures are shown only when there is nothing real yet, and
+			    they are labelled every time they appear. */}
+			{!connected && (
+				<EmptyState
+					title="Connect a chess.com or Lichess account to track your own progress"
+					body="Until then, this surface shows synthetic sample figures so you can see what GML measures. They describe nobody."
+					action={
+						<div className="flex flex-wrap gap-2">
+							<Link href="/settings">
+								<Button size="sm" variant="primary">
+									Connect account
+								</Button>
+							</Link>
+							<Link href="/analyze">
+								<Button size="sm">Analyze a game instead</Button>
+							</Link>
+						</div>
+					}
+				/>
+			)}
+
+			{!hasRealData && <SampleNotice />}
+
+			{hasRealData ? (
+				<Panel>
+					<StatStrip
+						stats={[
+							{
+								label: "Games (30d)",
+								value: liveSummary?.gamesPlayed != null
+									? String(liveSummary.gamesPlayed)
+									: "—",
+							},
+							{
+								label: "Average accuracy",
+								value:
+									liveSummary?.averageAccuracy != null
+										? `${liveSummary.averageAccuracy.toFixed(1)}%`
+										: "—",
+								tone: "var(--best)",
+							},
+							{
+								label: "Win rate",
+								value:
+									liveSummary?.winRate != null
+										? `${(liveSummary.winRate * 100).toFixed(0)}%`
+										: "—",
+							},
+						]}
+					/>
+				</Panel>
 			) : (
-				<>
-					<div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-						<Card>
-							<CardBody className="text-center">
-								<p className="text-xs font-bold uppercase text-neutral-400">Games (30d)</p>
-								<p className="text-3xl font-extrabold text-neutral-900 dark:text-neutral-50">
-									{summary?.gamesPlayed ?? "—"}
-								</p>
-							</CardBody>
-						</Card>
-						<Card>
-							<CardBody className="text-center">
-								<p className="text-xs font-bold uppercase text-neutral-400">Avg accuracy</p>
-								<p className="text-3xl font-extrabold text-[#5d8c33] dark:text-[#a3d977]">
-									{summary?.averageAccuracy != null
-										? `${summary.averageAccuracy.toFixed(1)}%`
-										: "—"}
-								</p>
-							</CardBody>
-						</Card>
-						<Card>
-							<CardBody className="text-center">
-								<p className="text-xs font-bold uppercase text-neutral-400">Win rate</p>
-								<p className="text-3xl font-extrabold text-neutral-900 dark:text-neutral-50">
-									{summary?.winRate != null ? `${(summary.winRate * 100).toFixed(0)}%` : "—"}
-								</p>
-							</CardBody>
-						</Card>
-					</div>
+				!loading && (
+					<Panel>
+						<StatStrip
+							stats={[
+								{ label: "Games (30d)", value: String(SAMPLE_SUMMARY.gamesPlayed) },
+								{
+									label: "Average accuracy",
+									value: `${SAMPLE_SUMMARY.averageAccuracy.toFixed(1)}%`,
+									tone: "var(--best)",
+								},
+								{
+									label: "Win rate",
+									value: `${(SAMPLE_SUMMARY.winRate * 100).toFixed(0)}%`,
+								},
+							]}
+						/>
+					</Panel>
+				)
+			)}
 
-					<Card>
-						<CardHeader>Rating trend</CardHeader>
-						<CardBody>
-							{loading && !snapshots ? (
-								<Spinner label="Loading progress" />
-							) : (
-								<LineChart series={ratingSeries} />
-							)}
-						</CardBody>
-					</Card>
+			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+				<Panel>
+					<PanelHeader>Rating</PanelHeader>
+					<PanelBody>
+						<LineChart series={ratingSeries} />
+					</PanelBody>
+				</Panel>
+				<Panel>
+					<PanelHeader>Accuracy</PanelHeader>
+					<PanelBody>
+						<LineChart series={accuracySeries} tone="best" unit="%" precision={1} />
+					</PanelBody>
+				</Panel>
+			</div>
 
-					<Card>
-						<CardHeader>Accuracy trend</CardHeader>
-						<CardBody>
-							<LineChart series={accuracySeries} color="#3b82f6" />
-						</CardBody>
-					</Card>
-
-					{loaded && snapshots && snapshots.length === 0 && (
-						<p className="text-xs text-neutral-400">
-							No snapshots yet — the backend builds them once games are synced and analyzed (backend M4).
-						</p>
-					)}
-				</>
+			{hasRealData && (
+				<p className="text-xs text-dim">
+					Snapshots are built by the backend once games are synced and analyzed.
+				</p>
 			)}
 		</div>
 	);

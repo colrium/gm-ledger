@@ -13,9 +13,13 @@ export interface LinkedAccount {
 }
 
 interface AccountState {
-	/** Demo/dev user id until auth lands (backend M5). */
-	userId: string;
+	/** Signed-in user id, or null when signed out. */
+	userId: string | null;
+	/** User the cached `accounts` list belongs to (kept through sign-out). */
+	accountsOwner: string | null;
 	accounts: LinkedAccount[];
+	/** Bind the cache to the signed-in user; another user's links are dropped. */
+	setUser: (userId: string | null) => void;
 	link: (account: LinkedAccount) => void;
 	markSynced: (platform: PlatformName, username: string, accountId?: string) => void;
 	remove: (platform: PlatformName, username: string) => void;
@@ -23,9 +27,20 @@ interface AccountState {
 
 export const useAccountStore = create<AccountState>()(
 	persist(
-		(set) => ({
-			userId: "dev-user",
+		(set, get) => ({
+			userId: null,
+			accountsOwner: null,
 			accounts: [],
+			setUser: (userId) => {
+				const { accountsOwner } = get();
+				// Only a *different* signed-in user invalidates the cache — signing
+				// out keeps it so signing back in shows the same linked accounts.
+				if (userId && accountsOwner && accountsOwner !== userId) {
+					set({ userId, accountsOwner: userId, accounts: [] });
+					return;
+				}
+				set({ userId, accountsOwner: accountsOwner ?? userId });
+			},
 			link: (account) =>
 				set((state) => ({
 					accounts: [
@@ -61,3 +76,13 @@ export const useAccountStore = create<AccountState>()(
 		{ name: "gml-accounts" },
 	),
 );
+
+/** Stable empty list so the selector does not produce a new reference. */
+const NO_ACCOUNTS: LinkedAccount[] = [];
+
+/**
+ * Linked accounts for the signed-in user only. The cached list is hidden
+ * while signed out so one account's imports never appear under another.
+ */
+export const useLinkedAccounts = () =>
+	useAccountStore((s) => (s.userId ? s.accounts : NO_ACCOUNTS));

@@ -2,11 +2,268 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ============================================================================
+   GML DESIGN TOKENS
+   Dark is the default world: a near-black instrument ground graded in four
+   steps, separated by hairline seams rather than shadows. One cool accent
+   carries selection and focus; the only other saturated colour in the product
+   is the severity ramp (best -> blunder), used identically in the eval rail,
+   the move list, the graphs and the cards.
+
+   Light is a real second theme, not an inversion: the same measures and the
+   same severity semantics on paper-white panels with darker ink.
+   ============================================================================ */
+
+:root,
+:root.dark {
+	color-scheme: dark;
+
+	/* Ground, graded. */
+	--canvas: #0b0d10;
+	--panel: #12151a;
+	--raised: #191d25;
+	--inset: #08090c;
+
+	/* Seams (never shadows) do the separating. */
+	--seam: #232a33;
+	--seam-strong: #303845;
+
+	/* Ink. */
+	--text: #e7eaef;
+	--muted: #9ba5b2;
+	--dim: #848f9c;
+
+	/* Selection, focus and the one primary action. */
+	--accent: #4c8dff;
+	--accent-strong: #6ba1ff;
+	--accent-ink: #08090c;
+	--accent-soft: rgb(76 141 255 / 0.14);
+	--accent-line: rgb(76 141 255 / 0.42);
+
+	/* Severity ramp — identical hue steps in both themes. */
+	--best: #3fb27f;
+	--excellent: #7cb342;
+	--good: #b9a73b;
+	--inaccuracy: #d99a2b;
+	--mistake: #e2712e;
+	--blunder: #dc4b41;
+
+	--ok: var(--best);
+	--warn: var(--inaccuracy);
+	--danger: var(--blunder);
+
+	/* Board: near-monochrome so pieces and the last-move mark read first. */
+	--board-light: #c3c8d0;
+	--board-dark: #8a93a1;
+	--board-mark: #4c8dff;
+	--board-mark-soft: rgb(76 141 255 / 0.3);
+	/* Coordinates sit on either square, so one tone must clear 3:1 on both. */
+	--board-coord: #2f3542;
+
+	/* Eval rail. The rail is a data encoding, so its two shares are their own
+	   steps rather than the board's — borrowing the squares put white at 1.02:1
+	   against the light canvas and left the division unreadable in both themes.
+	   These read against the canvas they sit on, and against each other. */
+	--eval-white: #e7eaef;
+	--eval-black: #39414e;
+	--eval-divider: rgb(231 234 239 / 0.55);
+}
+
+:root.light {
+	color-scheme: light;
+
+	--canvas: #eff1f4;
+	--panel: #ffffff;
+	--raised: #f6f7f9;
+	--inset: #e7eaee;
+
+	--seam: #d9dde3;
+	--seam-strong: #c2c8d0;
+
+	--text: #14181d;
+	--muted: #56606d;
+	--dim: #6b7683;
+
+	--accent: #1f63d6;
+	--accent-strong: #1a55bc;
+	--accent-ink: #ffffff;
+	--accent-soft: rgb(31 99 214 / 0.1);
+	--accent-line: rgb(31 99 214 / 0.4);
+
+	--best: #1f7a55;
+	--excellent: #4c7a1e;
+	--good: #8a7a12;
+	--inaccuracy: #a96708;
+	--mistake: #b4521b;
+	--blunder: #b32d26;
+
+	--board-light: #edeff2;
+	--board-dark: #9aa3af;
+	--board-mark: #1f63d6;
+	--board-mark-soft: rgb(31 99 214 / 0.22);
+	--board-coord: #2f3542;
+
+	--eval-white: #ffffff;
+	--eval-black: #6b7683;
+	--eval-divider: rgb(20 24 29 / 0.45);
+}
+
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+	--color-canvas: var(--canvas);
+	--color-panel: var(--panel);
+	--color-raised: var(--raised);
+	--color-inset: var(--inset);
+	--color-seam: var(--seam);
+	--color-seam-strong: var(--seam-strong);
+	--color-ink: var(--text);
+	--color-muted: var(--muted);
+	--color-dim: var(--dim);
+	--color-accent: var(--accent);
+	--color-accent-strong: var(--accent-strong);
+	--color-accent-ink: var(--accent-ink);
+	--color-accent-soft: var(--accent-soft);
+	--color-best: var(--best);
+	--color-excellent: var(--excellent);
+	--color-good: var(--good);
+	--color-inaccuracy: var(--inaccuracy);
+	--color-mistake: var(--mistake);
+	--color-blunder: var(--blunder);
+	--color-danger: var(--danger);
+	--color-board-light: var(--board-light);
+	--color-board-dark: var(--board-dark);
+	--color-board-coord: var(--board-coord);
+	--color-eval-white: var(--eval-white);
+	--color-eval-black: var(--eval-black);
+
+	--color-background: var(--canvas);
+	--color-foreground: var(--text);
+	--font-sans: var(--font-geist-sans);
+	--font-mono: var(--font-geist-mono);
+
+	/* One spacing rhythm: 4px base. */
+	--spacing: 0.25rem;
+}
+
+@layer base {
+	:root {
+		/* The one authored moment: a shared easing so the eval marker, the
+		   graph cursor and the move-list cell move as one sweep. */
+		--ease-step: cubic-bezier(0.2, 0, 0, 1);
+		--step-duration: 160ms;
+	}
+
+	html {
+		background: var(--canvas);
+		color: var(--text);
+	}
+
+	body {
+		background: var(--canvas);
+		color: var(--text);
+		font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+		font-size: 14px;
+		line-height: 1.55;
+		-webkit-font-smoothing: antialiased;
+		text-rendering: optimizeLegibility;
+	}
+
+	/* Focus is one accent ring everywhere, never removed. */
+	:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+		border-radius: 2px;
+	}
+
+	::selection {
+		background: var(--accent);
+		color: var(--accent-ink);
+	}
+
+	input,
+	textarea,
+	button,
+	select {
+		font: inherit;
+		color: inherit;
+	}
+
+	input,
+	textarea {
+		caret-color: var(--accent);
+	}
+
+	/* Every number in this product is tabular: evals, clocks, counts, dates. */
+	.font-mono,
+	kbd,
+	code,
+	time {
+		font-variant-numeric: tabular-nums;
+		font-feature-settings: "tnum" 1;
+	}
+
+	a {
+		text-underline-offset: 3px;
+	}
+
+	kbd {
+		font-family: var(--font-geist-mono), ui-monospace, monospace;
+	}
+
+	/* Scrollbars are part of the design system, not the browser's default. */
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--seam-strong) transparent;
+	}
+
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+
+	::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	::-webkit-scrollbar-thumb {
+		background: var(--seam-strong);
+		border: 3px solid transparent;
+		background-clip: content-box;
+		border-radius: 6px;
+	}
+
+	::-webkit-scrollbar-thumb:hover {
+		background: var(--dim);
+		background-clip: content-box;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.01ms !important;
+		}
+	}
+}
+
+@layer components {
+	/* Small tracked caps label every region. Not a kicker above a heading —
+	   it stands alone at the top of a panel. */
+	.panel-label {
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--dim);
+	}
+
+	.data {
+		font-family: var(--font-geist-mono), ui-monospace, monospace;
+		font-variant-numeric: tabular-nums;
+		font-size: 13px;
+		letter-spacing: -0.01em;
+	}
 }
 
 /* ============================================================================
@@ -42,13 +299,13 @@
 @font-palette-values --white-default-icons {
     font-family: "GLM-Piece-Icons-Default";
     base-palette: 0;
-    override-colors: 0 #000000, 1 #fff;
+    override-colors: 0 #0b0d10, 1 #ffffff;
 }
 
 @font-palette-values --black-default-icons {
     font-family: "GLM-Piece-Icons-Default";
     base-palette: 0;
-    override-colors: 0 #fff, 1 #333;
+    override-colors: 0 #ffffff, 1 #14181d;
 }
 
 .piece-white .piece-icon.default-theme {

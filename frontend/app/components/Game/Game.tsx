@@ -4,34 +4,40 @@ import { Chessboard } from "../Chessboard/Chessboard";
 import { PositionInfo } from "../Chessboard/PositionInfo";
 import { MoveHistory } from "../Chessboard/MoveHistory";
 import { FenInput } from "../Chessboard/FenInput";
+import { Icon } from "@/app/components/icons";
+import { Button } from "@/app/components/ui";
 import { useChessGame } from "@/app/core/ChessGameContext";
 
 export function ChessGame() {
-	const { orientation, flipOrientation, undo, reset } = useChessGame();
+	const { orientation, flipOrientation, undo, reset, history } = useChessGame();
 
 	return (
-		<div className="chess-game-container">
-			<div className="game-main">
-				<div className="board-section">
-					<Chessboard orientation={orientation} showCoordinates />
-					<div className="board-controls">
-						<button onClick={flipOrientation} className="btn-flip">
-							🔄 Flip Board
-						</button>
-						<button onClick={undo} className="btn-reset">
-							↩ Undo
-						</button>
-						<button onClick={reset} className="btn-reset">
-							⟳ New Game
-						</button>
-					</div>
+		<div className="mx-auto grid w-full max-w-[1180px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+			<div className="flex w-full min-w-0 flex-col gap-3">
+				<Chessboard orientation={orientation} showCoordinates />
+				<div className="flex flex-wrap items-center gap-2">
+					<Button onClick={flipOrientation} size="sm">
+						<Icon name="flip" size={14} />
+						Flip board
+					</Button>
+					<Button onClick={undo} size="sm" variant="secondary" disabled={history.length === 0}>
+						<Icon name="undo" size={14} />
+						Undo
+					</Button>
+					<Button onClick={reset} size="sm" variant="secondary" disabled={history.length === 0}>
+						<Icon name="refresh" size={14} />
+						New game
+					</Button>
+					<p className="ml-auto text-xs text-dim">
+						Playing {orientation === "w" ? "white" : "black"}
+					</p>
 				</div>
+			</div>
 
-				<div className="info-section">
-					<PositionInfo />
-					<MoveHistory />
-					<FenInput />
-				</div>
+			<div className="flex min-w-0 flex-col gap-4">
+				<PositionInfo />
+				<MoveHistory />
+				<FenInput />
 			</div>
 		</div>
 	);

@@ -3,6 +3,8 @@
  * The engine-specific client lives in analysisApi.ts.
  */
 
+import { authHeaders } from "./auth";
+
 const BASE = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:3001";
 
 export type PlatformName = "CHESS_COM" | "LICHESS";
@@ -28,7 +30,11 @@ export interface SyncResult {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(`${BASE}${path}`, {
 		...init,
-		headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+		headers: {
+			"Content-Type": "application/json",
+			...authHeaders(),
+			...(init?.headers ?? {}),
+		},
 		signal: AbortSignal.timeout(30_000),
 	});
 	if (!res.ok) {

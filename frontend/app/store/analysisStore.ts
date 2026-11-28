@@ -12,6 +12,20 @@ export interface AnalysisEval {
 	mate?: number;
 }
 
+export type AnalysisStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
+
+/** Aggregate of a persisted `GameAnalysis` row (no per-move data). */
+export interface AnalysisSummary {
+	status: AnalysisStatus;
+	depth: number;
+	accuracyWhite: number | null;
+	accuracyBlack: number | null;
+	blunderCount: number;
+	mistakeCount: number;
+	inaccuracyCount: number;
+	completedAt: string | null;
+}
+
 interface AnalysisState {
 	/** SAN moves of the loaded game. */
 	moves: string[];
@@ -24,8 +38,22 @@ interface AnalysisState {
 	/** True while engine evaluations are being fetched. */
 	analyzing: boolean;
 	orientation: "w" | "b";
+	/** True while the board is showing the synthetic study game. */
+	isSample: boolean;
+	/** Backend game this workspace is showing (null for PGN / sample). */
+	sourceGameId: string | null;
+	/** Stored analysis summary for `sourceGameId`, when one exists. */
+	analysis: AnalysisSummary | null;
+	analysisLoading: boolean;
+	analysisError: string | null;
 
 	loadMoves: (moves: string[]) => void;
+	setSourceGameId: (gameId: string | null) => void;
+	setAnalysis: (analysis: AnalysisSummary | null) => void;
+	setAnalysisLoading: (v: boolean) => void;
+	setAnalysisError: (message: string | null) => void;
+	/** Merge stored per-ply evaluations into the cache. */
+	mergeEvals: (evals: Record<number, AnalysisEval>) => void;
 	goToPly: (ply: number) => void;
 	next: () => void;
 	prev: () => void;
@@ -56,6 +84,11 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 	fenAtPly: STARTING_FEN,
 	analyzing: false,
 	orientation: "w",
+	isSample: false,
+	sourceGameId: null,
+	analysis: null,
+	analysisLoading: false,
+	analysisError: null,
 
 	loadMoves: (moves) =>
 		set({
@@ -64,7 +97,20 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 			evals: {},
 			fenAtPly: STARTING_FEN,
 			analyzing: false,
+			isSample: false,
+			sourceGameId: null,
+			analysis: null,
+			analysisLoading: false,
+			analysisError: null,
 		}),
+
+	setSourceGameId: (sourceGameId) => set({ sourceGameId }),
+	setAnalysis: (analysis) => set({ analysis }),
+	setAnalysisLoading: (analysisLoading) => set({ analysisLoading }),
+	setAnalysisError: (analysisError) => set({ analysisError }),
+
+	mergeEvals: (evals) =>
+		set((state) => ({ evals: { ...state.evals, ...evals } })),
 
 	goToPly: (ply) => {
 		const { moves } = get();
@@ -79,7 +125,10 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 
 	setEval: (ply, evalData) =>
 		set((state) => ({
-			evals: { ...state.evals, [ply]: { ply, ...evalData } },
+			evals: {
+				...state.evals,
+				[ply]: { ...state.evals[ply], ply, ...evalData },
+			},
 		})),
 
 	setAnalyzing: (v) => set({ analyzing: v }),

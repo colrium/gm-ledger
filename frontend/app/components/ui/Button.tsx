@@ -1,33 +1,32 @@
 import React from "react";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
-type Size = "sm" | "md" | "lg";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type Size = "sm" | "md";
 
-const VARIANTS: Record<Variant, string> = {
+const VARIANTS: Record<ButtonVariant, string> = {
 	primary:
-		"bg-[#81b64c] text-white hover:bg-[#709943] focus-visible:outline-[#81b64c]",
+		"bg-accent text-accent-ink hover:bg-accent-strong border border-transparent",
 	secondary:
-		"bg-neutral-200 text-neutral-900 hover:bg-neutral-300 dark:bg-neutral-700 dark:text-neutral-100 dark:hover:bg-neutral-600 focus-visible:outline-neutral-400",
+		"bg-raised text-ink border border-seam hover:border-seam-strong hover:bg-panel",
 	ghost:
-		"bg-transparent text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800 focus-visible:outline-neutral-400",
+		"bg-transparent text-muted border border-transparent hover:bg-raised hover:text-ink",
 	danger:
-		"bg-red-600 text-white hover:bg-red-700 focus-visible:outline-red-600",
+		"bg-transparent text-danger border border-seam hover:border-danger hover:bg-danger/10",
 };
 
 const SIZES: Record<Size, string> = {
-	sm: "px-2.5 py-1.5 text-xs",
-	md: "px-4 py-2 text-sm",
-	lg: "px-5 py-2.5 text-base",
+	sm: "h-7 px-2.5 text-xs gap-1.5",
+	md: "h-9 px-3.5 text-sm gap-2",
 };
 
-export interface ButtonProps
-	extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-	variant?: Variant;
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+	variant?: ButtonVariant;
 	size?: Size;
 }
 
+/** Standard web button: 1px seam, no radius, no shadow. */
 export function Button({
-	variant = "primary",
+	variant = "secondary",
 	size = "md",
 	className = "",
 	type = "button",
@@ -36,7 +35,7 @@ export function Button({
 	return (
 		<button
 			type={type}
-			className={`inline-flex items-center justify-center gap-2 rounded font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+			className={`inline-flex shrink-0 items-center justify-center rounded-[3px] font-medium transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-45 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
 			{...rest}
 		/>
 	);

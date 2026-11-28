@@ -1,5 +1,3 @@
-"use client";
-
 import { ChessProvider } from "@/app/core/ChessGameContext";
 import { ChessGame } from "@/app/components/Game/Game";
 

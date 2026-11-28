@@ -1,740 +1,235 @@
 /* ============================================================================
-   CHESS.COM STYLE CHESSBOARD
+   GML BOARD
+   Near-monochrome squares so the pieces and the last-move mark read first.
+   Colours come from tokens, which means the board is designed in both themes
+   without a second set of rules. Geometry is fluid: square and piece sizes
+   derive from the board's own inline size via container query units.
    ============================================================================ */
 
-/* app/components/Chessboard/Chessboard.css */
-
 .chessboard-container {
-    /* Block-level with a real width: an inline-block container would shrink-wrap
-       the percentage-width board and collapse it to zero. */
-    display: block;
-    width: 100%;
-    max-width: 100%;
-    padding: 0;
-    background: transparent;
+	display: block;
+	width: 100%;
+	max-width: 100%;
 }
 
 .chessboard {
-    display: grid;
-    grid-template-rows: repeat(8, 1fr);
-    /* Fill the available column, capped so it stays usable on desktop. */
-    width: 100%;
-    max-width: min(640px, 100%);
-    margin: 0 auto;
-    aspect-ratio: 1 / 1;
-    /* Lets the piece font and any square-sized rules scale off the board width
-       without hard-coding pixels. */
-    container-type: inline-size;
-    border: 0px solid #3d3d3d;
-    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
-    position: relative;
+	display: grid;
+	grid-template-rows: repeat(8, 1fr);
+	width: 100%;
+	max-width: min(720px, 100%);
+	margin: 0 auto;
+	aspect-ratio: 1 / 1;
+	container-type: inline-size;
+	position: relative;
+	border: 1px solid var(--seam-strong);
+	border-radius: 2px;
+	overflow: hidden;
 }
 
 .chessboard-rank {
-    display: grid;
-    grid-template-columns: repeat(8, 1fr);
+	display: grid;
+	grid-template-columns: repeat(8, 1fr);
 }
 
 /* ============================================================================
-   SQUARE STYLES - CHESS.COM GREEN THEME
+   SQUARES
    ============================================================================ */
 
 .chessboard-square {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-    cursor: pointer;
-    transition: filter 0.15s ease;
-    user-select: none;
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	position: relative;
+	cursor: pointer;
+	user-select: none;
+	/* The sweep: a square's own state changes travel with the move. */
+	transition:
+		background-color var(--step-duration) var(--ease-step),
+		box-shadow var(--step-duration) var(--ease-step);
 }
 
-/* Chess.com Green Board Colors */
 .square-light {
-    background-color: #eeeed2;
+	background-color: var(--board-light);
 }
 
 .square-dark {
-    background-color: #769656;
+	background-color: var(--board-dark);
 }
 
-/* Hover effect */
 .chessboard-square:hover {
-    filter: brightness(0.95);
+	filter: brightness(1.06);
 }
 
-/* Selected square - Chess.com yellow highlight */
+:root:not(.light) .chessboard-square:hover {
+	filter: brightness(1.12);
+}
+
+/* Selected square: the accent, unmistakable but never a solid block. */
 .square-selected {
-    background-color: #f6f669 !important;
-    position: relative;
+	box-shadow:
+		inset 0 0 0 3px var(--board-mark),
+		inset 0 0 0 100px var(--board-mark-soft);
 }
 
-.square-selected::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: rgba(246, 246, 105, 0.5);
-    pointer-events: none;
+/* The move just played: a tint plus a 1px ring on the same accent. */
+.square-last-move {
+	box-shadow: inset 0 0 0 100px var(--board-mark-soft);
 }
 
-/* Legal move indicators - Chess.com style dots and rings */
+.square-last-move.square-selected {
+	box-shadow:
+		inset 0 0 0 3px var(--board-mark),
+		inset 0 0 0 100px var(--board-mark-soft);
+}
+
+/* Engine hint squares sit under the arrow: a quiet ring, no fill. */
+.square-highlighted {
+	box-shadow: inset 0 0 0 100px var(--board-mark-soft);
+}
+
+/* In check: the danger colour, as a wash plus a ring — no pulsing. */
+.square-in-check {
+	box-shadow:
+		inset 0 0 0 2px var(--blunder),
+		inset 0 0 0 100px rgb(220 75 65 / 0.28);
+}
+
+/* Legal targets. */
 .square-legal-move {
-    position: relative;
+	position: relative;
 }
 
 .legal-move-dot {
-    width: 24%;
-    height: 24%;
-    background-color: rgba(0, 0, 0, 0.15);
-    border-radius: 50%;
-    pointer-events: none;
+	width: 26%;
+	height: 26%;
+	background-color: rgb(8 9 12 / 0.26);
+	border-radius: 50%;
+	pointer-events: none;
 }
 
 .legal-move-capture {
-    position: absolute;
-    inset: 0;
-    border: 4px solid rgba(0, 0, 0, 0.15);
-    border-radius: 50%;
-    pointer-events: none;
-    margin: 6%;
+	position: absolute;
+	inset: 6%;
+	border: 0.28cqw solid rgb(8 9 12 / 0.3);
+	border-radius: 50%;
+	pointer-events: none;
 }
 
-.square-dark .legal-move-dot {
-    background-color: rgba(0, 0, 0, 0.2);
+/* ============================================================================
+   COORDINATES — outside the playing surface, in the seam
+   ============================================================================ */
+
+.square-file-label,
+.square-rank-label {
+	position: absolute;
+	font-family: var(--font-geist-mono), ui-monospace, monospace;
+	font-size: 1.35cqw;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	pointer-events: none;
+	line-height: 1;
+	/* One tone for both squares: a coordinate lands on a light square on some
+	   ranks and a dark one on others, so a per-square colour has to clear 3:1
+	   twice and neither board tone manages it. */
+	color: var(--board-coord);
 }
 
-.square-dark .legal-move-capture {
-    border-color: rgba(0, 0, 0, 0.2);
-}
-
-/* Highlighted square - for hints/suggestions */
-.square-highlighted {
-    background-color: #aaa23a !important;
-}
-
-/* Last move indicator - Chess.com yellow/green tint */
-.square-last-move.square-light {
-    background-color: #cdd26a;
-}
-
-.square-last-move.square-dark {
-    background-color: #aaa23a;
-}
-
-/* Coordinates - Chess.com style */
 .square-file-label {
-    position: absolute;
-    bottom: 1px;
-    right: 3px;
-    font-size: 11px;
-    font-weight: 700;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    pointer-events: none;
-}
-
-.square-light .square-file-label {
-    color: #769656;
-}
-
-.square-dark .square-file-label {
-    color: #dadabf;
+	bottom: 0.35cqw;
+	right: 0.4cqw;
 }
 
 .square-rank-label {
-    position: absolute;
-    top: 1px;
-    left: 3px;
-    font-size: 11px;
-    font-weight: 700;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    pointer-events: none;
-}
-
-.square-light .square-rank-label {
-    color: #769656;
-}
-
-.square-dark .square-rank-label {
-    color: #eeeed2;
+	top: 0.35cqw;
+	left: 0.4cqw;
 }
 
 /* ============================================================================
-   PIECE STYLES - CHESS.COM STYLE
+   PIECES
    ============================================================================ */
 
 .chess-piece {
-    /* Icon font glyphs: 1/8 of the board is one square; 0.85 of that reads
-       correctly at any board size. */
-    font-size: 10.6cqw;
-    line-height: 1;
-    transition: transform 0.1s ease;
-    cursor: grab;
-    position: relative;
-    z-index: 1;
-}
-
-.chess-piece:active {
-    cursor: grabbing;
+	font-size: 10.2cqw;
+	line-height: 1;
+	position: relative;
+	z-index: 1;
+	transition: transform 120ms var(--ease-step);
 }
 
 .piece-white .piece-symbol {
-    color: #ffffff;
-    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.3)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.4));
+	color: #ffffff;
+	filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
 }
 
 .piece-black .piece-symbol {
-    color: #000000;
-    filter: drop-shadow(0 2px 2px rgba(255, 255, 255, 0.15)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.5));
-}
-
-.chess-piece:hover {
-    transform: scale(1.05);
-}
-
-.piece-dragging {
-    opacity: 0.5;
+	color: #14181d;
+	filter: drop-shadow(0 1px 1px rgb(255 255 255 / 0.28));
 }
 
 /* ============================================================================
-   POSITION INFO STYLES - CHESS.COM INSPIRED
+   PROMOTION PICKER
    ============================================================================ */
 
-.position-info {
-    background: #ffffff;
-    border-radius: 4px;
-    padding: 20px;
-    color: #333333;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-    margin-bottom: 20px;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-
-.info-section {
-    margin-bottom: 16px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid #e0e0e0;
-}
-
-.info-section:last-child {
-    border-bottom: none;
-    margin-bottom: 0;
-    padding-bottom: 0;
-}
-
-.info-section h3 {
-    font-size: 12px;
-    color: #767676;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 10px;
-    font-weight: 700;
-}
-
-.evaluation {
-    font-size: 28px;
-    font-weight: 700;
-    text-align: center;
-    padding: 12px;
-    border-radius: 4px;
-    font-family: 'Courier New', monospace;
-}
-
-.advantage-white {
-    color: #81b64c;
-    background: rgba(129, 182, 76, 0.1);
-}
-
-.advantage-black {
-    color: #262421;
-    background: rgba(38, 36, 33, 0.1);
-}
-
-.material-count {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-}
-
-.material-white,
-.material-black {
-    flex: 1;
-    background: #f7f7f7;
-    padding: 12px;
-    border-radius: 4px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-
-.material-label {
-    font-size: 12px;
-    color: #767676;
-    font-weight: 600;
-}
-
-.material-value {
-    font-size: 18px;
-    font-weight: 700;
-    color: #262421;
-}
-
-.game-phase {
-    text-align: center;
-    padding: 10px;
-    background: #f7f7f7;
-    border-radius: 4px;
-    font-weight: 600;
-    color: #262421;
-    font-size: 14px;
-}
-
-.game-status {
-    padding: 10px;
-    background: #f7f7f7;
-    border-radius: 4px;
-    text-align: center;
-    font-size: 14px;
-    color: #262421;
-}
-
-.check-indicator {
-    color: #fa412d;
-    font-weight: 700;
-    animation: checkPulse 1s ease-in-out infinite;
-}
-
-@keyframes checkPulse {
-
-    0%,
-    100% {
-        opacity: 1;
-    }
-
-    50% {
-        opacity: 0.6;
-    }
-}
-
-/* ============================================================================
-   MOVE HISTORY STYLES - CHESS.COM STYLE
-   ============================================================================ */
-
-.move-history {
-    background: #ffffff;
-    border-radius: 4px;
-    padding: 20px;
-    color: #333333;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-    margin-bottom: 20px;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-
-.move-history h3 {
-    font-size: 12px;
-    color: #767676;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 12px;
-    font-weight: 700;
-}
-
-.moves-list {
-    max-height: 320px;
-    overflow-y: auto;
-    padding-right: 5px;
-}
-
-.moves-list::-webkit-scrollbar {
-    width: 8px;
-}
-
-.moves-list::-webkit-scrollbar-track {
-    background: #f0f0f0;
-    border-radius: 4px;
-}
-
-.moves-list::-webkit-scrollbar-thumb {
-    background: #c0c0c0;
-    border-radius: 4px;
-}
-
-.moves-list::-webkit-scrollbar-thumb:hover {
-    background: #a0a0a0;
-}
-
-.move-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
-    margin-bottom: 2px;
-    background: transparent;
-    border-radius: 3px;
-    transition: background 0.15s ease;
-    cursor: pointer;
-}
-
-.move-item:hover {
-    background: #f0f0f0;
-}
-
-.move-number {
-    font-size: 12px;
-    color: #767676;
-    min-width: 25px;
-    font-weight: 600;
-}
-
-.move-notation {
-    font-family: 'Courier New', monospace;
-    font-size: 13px;
-    color: #262421;
-    font-weight: 600;
-}
-
-.no-moves {
-    text-align: center;
-    padding: 30px 20px;
-    color: #999999;
-    font-style: italic;
-    font-size: 13px;
-}
-
-/* ============================================================================
-   FEN INPUT STYLES - CHESS.COM INSPIRED
-   ============================================================================ */
-
-.fen-input-container {
-    background: #ffffff;
-    border-radius: 4px;
-    padding: 20px;
-    color: #333333;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-
-.fen-input-container h3 {
-    font-size: 12px;
-    color: #767676;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 12px;
-    font-weight: 700;
-}
-
-.fen-form {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.fen-input {
-    width: 100%;
-    padding: 10px 12px;
-    background: #f7f7f7;
-    border: 2px solid #e0e0e0;
-    border-radius: 4px;
-    color: #262421;
-    font-family: 'Courier New', monospace;
-    font-size: 12px;
-    transition: all 0.2s ease;
-}
-
-.fen-input:focus {
-    outline: none;
-    border-color: #81b64c;
-    background: #ffffff;
-}
-
-.fen-input::placeholder {
-    color: #999999;
-}
-
-.fen-actions {
-    display: flex;
-    gap: 8px;
-}
-
-.btn-load-fen,
-.btn-reset,
-.btn-flip {
-    flex: 1;
-    padding: 10px 16px;
-    background: #81b64c;
-    border: none;
-    border-radius: 4px;
-    color: #ffffff;
-    font-weight: 700;
-    font-size: 13px;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-
-.btn-load-fen:hover,
-.btn-reset:hover,
-.btn-flip:hover {
-    background: #709943;
-    transform: translateY(-1px);
-}
-
-.btn-load-fen:active,
-.btn-reset:active,
-.btn-flip:active {
-    transform: translateY(0);
-}
-
-.btn-reset {
-    background: #bdbdbd;
-}
-
-.btn-reset:hover {
-    background: #9e9e9e;
-}
-
-.fen-error {
-    padding: 10px 12px;
-    background: #fff0f0;
-    border: 1px solid #ffcdd2;
-    border-radius: 4px;
-    color: #c62828;
-    font-size: 12px;
-    margin-top: 5px;
-    font-weight: 600;
-}
-
-/* ============================================================================
-   CHESS GAME LAYOUT - CHESS.COM STYLE
-   ============================================================================ */
-
-.chess-game-container {
-    padding: 40px;
-    min-height: 100vh;
-    background: #312e2b;
-}
-
-.game-main {
-    display: grid;
-    grid-template-columns: auto 350px;
-    gap: 20px;
-    max-width: 1400px;
-    margin: 0 auto;
-}
-
-.board-section {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-}
-
-.board-controls {
-    display: flex;
-    justify-content: center;
-    gap: 10px;
-}
-
-.info-section {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-}
-
-/* ============================================================================
-   ADDITIONAL CHESS.COM ELEMENTS
-   ============================================================================ */
-
-/* Premium/Pro board highlight effect */
-.square-premium-highlight {
-    box-shadow: inset 0 0 20px rgba(129, 182, 76, 0.4);
-}
-
-/* Check square highlight - Chess.com style */
-.square-in-check.square-light {
-    background: linear-gradient(135deg, #eeeed2 0%, #ff6b6b 100%);
-}
-
-.square-in-check.square-dark {
-    background: linear-gradient(135deg, #769656 0%, #cc5555 100%);
-}
-
-/* Arrow overlay for move suggestions (future feature) */
-.move-arrow {
-    position: absolute;
-    pointer-events: none;
-    z-index: 10;
-}
-
-/* Promotion dialog styling */
 .promotion-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.5);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 90;
+	position: fixed;
+	inset: 0;
+	background: rgb(8 9 12 / 0.66);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 90;
 }
 
 .promotion-dialog {
-    position: relative;
-    background: #ffffff;
-    border: 2px solid #769656;
-    border-radius: 4px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    padding: 12px;
-    display: flex;
-    gap: 8px;
-    z-index: 100;
+	position: relative;
+	background: var(--panel);
+	border: 1px solid var(--seam-strong);
+	border-radius: 5px;
+	box-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.55);
+	padding: 10px;
+	display: flex;
+	gap: 6px;
+	z-index: 100;
 }
 
 .promotion-piece {
-    width: 64px;
-    height: 64px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    border-radius: 4px;
-    border: 2px solid transparent;
-    background: #f7f7f7;
-    transition: background 0.15s ease, border-color 0.15s ease;
+	width: 60px;
+	height: 60px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	border-radius: 3px;
+	border: 1px solid transparent;
+	background: var(--raised);
+	font-size: 40px;
+	line-height: 1;
+	transition:
+		border-color 120ms var(--ease-step),
+		background-color 120ms var(--ease-step);
 }
 
 .promotion-piece:hover {
-    background: #e8f5dc;
-    border-color: #81b64c;
-}
-
-/* Captured pieces display - Chess.com style */
-.captured-pieces {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 8px;
-    background: #f7f7f7;
-    border-radius: 4px;
-    min-height: 40px;
-}
-
-.captured-piece-icon {
-    font-size: 20px;
-    opacity: 0.7;
-}
-
-/* Material advantage indicator */
-.material-advantage {
-    display: inline-block;
-    padding: 2px 6px;
-    background: #81b64c;
-    color: #ffffff;
-    border-radius: 3px;
-    font-size: 11px;
-    font-weight: 700;
-    margin-left: 4px;
-}
-
-/* Clock display - Chess.com style */
-.chess-clock {
-    background: #262421;
-    color: #ffffff;
-    padding: 12px 16px;
-    border-radius: 4px;
-    font-family: 'Courier New', monospace;
-    font-size: 24px;
-    font-weight: 700;
-    text-align: center;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.chess-clock.active {
-    background: #81b64c;
-    animation: clockPulse 1s ease-in-out infinite;
-}
-
-@keyframes clockPulse {
-
-    0%,
-    100% {
-        transform: scale(1);
-    }
-
-    50% {
-        transform: scale(1.02);
-    }
+	border-color: var(--board-mark);
+	background: var(--canvas);
 }
 
 /* ============================================================================
-   RESPONSIVE DESIGN
+   SMALLER BOARDS: the chrome around the board is handled by the layout;
+   these rules only keep labels legible as the board shrinks.
    ============================================================================ */
-
-/* Square and piece sizes are now fluid (driven off the board's inline size via
-   container query units), so these breakpoints only tune the chrome. */
-@media (max-width: 1200px) {
-    .game-main {
-        grid-template-columns: 1fr;
-    }
-}
 
 @media (max-width: 768px) {
-    .chess-game-container {
-        padding: 20px;
-    }
+	.legal-move-dot {
+		width: 22%;
+		height: 22%;
+	}
 
-    .square-file-label,
-    .square-rank-label {
-        font-size: 1.4cqw;
-    }
-
-    .legal-move-dot {
-        width: 20%;
-        height: 20%;
-    }
-}
-
-@media (max-width: 480px) {
-    .square-file-label,
-    .square-rank-label {
-        font-size: 1.2cqw;
-    }
-}
-
-/* ============================================================================
-   ALTERNATIVE CHESS.COM BOARD THEMES (Optional)
-   ============================================================================ */
-
-/* Brown board theme */
-.chessboard.theme-brown .square-light {
-    background-color: #f0d9b5;
-}
-
-.chessboard.theme-brown .square-dark {
-    background-color: #b58863;
-}
-
-/* Blue board theme */
-.chessboard.theme-blue .square-light {
-    background-color: #dee3e6;
-}
-
-.chessboard.theme-blue .square-dark {
-    background-color: #8ca2ad;
-}
-/* Gray board theme */
-.chessboard.theme-gray .square-light {
-    background-color: #e8e8e8;
-}
-
-.chessboard.theme-gray .square-dark {
-    background-color: #ababab;
-}
-
-/* Tournament Green (default is already set above) */
-.chessboard.theme-tournament .square-light {
-    background-color: #eeeed2;
-}
-
-.chessboard.theme-tournament .square-dark {
-    background-color: #769656;
+	.promotion-piece {
+		width: 48px;
+		height: 48px;
+		font-size: 32px;
+	}
 }

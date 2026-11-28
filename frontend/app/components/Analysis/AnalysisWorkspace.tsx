@@ -2,69 +2,98 @@
 
 import { Chess } from "chess.js";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useMemo } from "react";
+import { Icon } from "@/app/components/icons";
 import { Chessboard } from "@/app/components/Chessboard/Chessboard";
 import { EvalBar } from "./EvalBar";
 import { BestMoveArrow } from "./BestMoveArrow";
+import { GameAnalysisPanel } from "./GameAnalysisPanel";
 import { MoveNav } from "./MoveNav";
 import { PgnImport } from "./PgnImport";
 import { useAnalysisStore } from "@/app/store/analysisStore";
 import { usePositionAnalysis } from "@/app/hooks/usePositionAnalysis";
-import { Card, CardBody, CardHeader, Spinner } from "@/app/components/ui";
+import { useBackendHealth } from "@/app/hooks/useBackendHealth";
+import { plyLoss } from "@/app/lib/evalMath";
+import {
+	SAMPLE_GAME_META,
+	SAMPLE_GOALS,
+	SAMPLE_PATTERNS,
+} from "@/app/lib/sampleData";
+import {
+	SEVERITY_LABEL,
+	SEVERITY_TEXT_CLASS,
+	SEVERITY_VAR,
+	classifyLoss,
+} from "@/app/lib/severity";
+import {
+	Badge,
+	Panel,
+	PanelBody,
+	PanelHeader,
+	SampleNotice,
+	Spinner,
+} from "@/app/components/ui";
 
-// The eval graph is only meaningful once a game is loaded, so keep it out of
-// the initial analysis bundle and stream it in behind a skeleton.
-const EvalGraph = dynamic(() => import("./EvalGraph").then((m) => m.EvalGraph), {
-	ssr: false,
-	loading: () => (
-		<div className="flex h-24 items-center justify-center">
-			<Spinner size="sm" label="Loading eval graph" />
-		</div>
-	),
-});
+// The eval graph is only meaningful once a game is loaded, so it stays out of
+// the initial bundle and streams in behind its own placeholder.
+const EvalGraph = dynamic(
+	() => import("./EvalGraph").then((m) => m.EvalGraph),
+	{
+		ssr: false,
+		loading: () => (
+			<div className="flex h-26 items-center justify-center rounded-[3px] border border-dashed border-seam">
+				<Spinner size="sm" label="Loading eval graph" />
+			</div>
+		),
+	},
+);
 
-const CLASS_LABELS: Record<string, string> = {
-	BEST: "Best",
-	EXCELLENT: "Excellent",
-	GOOD: "Good",
-	INACCURACY: "Inaccuracy",
-	MISTAKE: "Mistake",
-	BLUNDER: "Blunder",
-};
-
-/** Threshold-based classification for the currently displayed move. */
-function classify(loss: number): string {
-	if (loss < 10) return "BEST";
-	if (loss < 25) return "EXCELLENT";
-	if (loss < 50) return "GOOD";
-	if (loss < 100) return "INACCURACY";
-	if (loss < 250) return "MISTAKE";
-	return "BLUNDER";
+/** White-centric pawns, formatted the way an engine line reads them. */
+function formatPawns(value: number | undefined): string {
+	if (value === undefined) return "—";
+	return `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
 }
 
 export function AnalysisWorkspace() {
-	const { moves, currentPly, fenAtPly, evals, orientation } =
-		useAnalysisStore();
-	const { evalAfter, bestMoveForCurrent, lossForCurrentMove, analyzing } =
-		usePositionAnalysis();
+	const {
+		moves,
+		currentPly,
+		fenAtPly,
+		evals,
+		orientation,
+		goToPly,
+		isSample,
+	} = useAnalysisStore();
+	const {
+		evalAfter,
+		evalBefore,
+		bestMoveForCurrent,
+		lossForCurrentMove,
+		analyzing,
+	} = usePositionAnalysis();
+	const health = useBackendHealth();
 
-	// Graph points: eval after each ply.
-	const points = useMemo(
+	const graphPoints = useMemo(
 		() =>
-			moves.map((san, i) => ({
-				ply: i + 1,
-				san,
-				evalPawns: evals[i + 1]?.evalPawns ?? evals[i]?.evalPawns ?? 0,
-			})),
+			moves.map((san, i) => {
+				const loss = plyLoss(evals, i + 1);
+				return {
+					ply: i + 1,
+					san,
+					evalPawns:
+						evals[i + 1]?.evalPawns ?? evals[i]?.evalPawns ?? 0,
+					...(loss !== null ? { severity: classifyLoss(loss) } : {}),
+				};
+			}),
 		[moves, evals],
 	);
 
-	// SAN of the move leading into the displayed position.
 	const currentSan = currentPly > 0 ? moves[currentPly - 1] : null;
-	const classification = currentPly > 0 ? classify(lossForCurrentMove) : null;
+	const severity = currentPly > 0 ? classifyLoss(lossForCurrentMove) : null;
 
-	// Legal-move dots are off in view mode; board is controlled via `position`.
-	const lastMoveSquares = useMemo(() => {
+	/** Squares of the move that produced the position on screen. */
+	const lastMove = useMemo(() => {
 		if (currentPly === 0) return [];
 		try {
 			const chess = new Chess();
@@ -76,79 +105,260 @@ export function AnalysisWorkspace() {
 		}
 	}, [moves, currentPly]);
 
+	/**
+	 * SAN for the engine's suggestion. chess.js resolves the notation for us on
+	 * a throwaway instance of the position the arrow is drawn in — the position
+	 * after the current ply's moves.
+	 */
+	const bestMoveSan = useMemo(() => {
+		if (!bestMoveForCurrent || currentPly === 0) return null;
+		try {
+			const chess = new Chess();
+			for (let i = 0; i < currentPly; i++) chess.move(moves[i]);
+			const move = chess.move({
+				from: bestMoveForCurrent.slice(0, 2),
+				to: bestMoveForCurrent.slice(2, 4),
+				promotion: bestMoveForCurrent.slice(4, 5) || "q",
+			});
+			return move?.san ?? null;
+		} catch {
+			return null;
+		}
+	}, [bestMoveForCurrent, currentPly, moves]);
+
+	const moveLabel = currentSan
+		? `${Math.ceil(currentPly / 2)}${currentPly % 2 === 1 ? "." : "…"} ${currentSan}`
+		: "Starting position";
+
 	return (
-		<div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-			{/* Board column. On narrow screens the eval bar drops below the board
-			    so the board keeps the full viewport width. The column needs a
-			    definite width for the fluid board to resolve against. */}
-			<div className="flex w-full max-w-[640px] flex-col items-center gap-3 sm:flex-row sm:items-stretch">
-				<EvalBar evalPawns={evalAfter} />
-				<div className="relative w-full min-w-0 max-w-full">
+		<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+			{/* Board stage. The board always gets the width; the rail sits flush
+			    against it and drops above it on narrow screens. */}
+			<div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row lg:sticky lg:top-20">
+				<EvalBar evalPawns={evalAfter} className="sm:hidden lg:block" />
+				<div className="relative w-full min-w-0">
+					<EvalBar
+						evalPawns={evalAfter}
+						className="hidden sm:flex lg:hidden"
+					/>
 					<Chessboard
 						position={fenAtPly}
 						orientation={orientation}
-						highlightedSquares={lastMoveSquares}
+						lastMove={lastMove}
 						showCoordinates
 					/>
-					<BestMoveArrow bestMoveUci={bestMoveForCurrent} orientation={orientation} />
+					<BestMoveArrow
+						bestMoveUci={bestMoveForCurrent}
+						orientation={orientation}
+						bestMoveSan={bestMoveSan}
+					/>
 				</div>
 			</div>
 
-			{/* Side panel */}
-			<div className="space-y-4">
-				<Card>
-					<CardHeader>Import</CardHeader>
-					<CardBody>
-						<PgnImport />
-					</CardBody>
-				</Card>
-
-				<Card>
-					<CardHeader>
-						Review{" "}
-						{analyzing && (
-							<span className="ml-2 text-[10px] font-normal text-[#81b64c]">
-								● engine thinking
-							</span>
+			{/* Panel column: the answer to "what happened here", then the means. */}
+			<div className="flex min-w-0 flex-col gap-4">
+				<Panel>
+					<PanelHeader
+						action={
+							analyzing ? (
+								<span className="flex items-center gap-1.5 text-[11px] text-dim">
+									<Spinner
+										size="sm"
+										label="Engine thinking"
+									/>
+									thinking
+								</span>
+							) : health === "offline" ? (
+								<span className="text-[11px] text-inaccuracy">
+									engine offline
+								</span>
+							) : null
+						}
+					>
+						Review
+					</PanelHeader>
+					<PanelBody className="flex flex-col gap-4">
+						{isSample && (
+							<SampleNotice>{SAMPLE_GAME_META.note}</SampleNotice>
 						)}
-					</CardHeader>
-					<CardBody className="space-y-3">
-						{currentSan && classification ? (
-							<div className="flex items-center justify-between text-sm">
-								<span className="font-mono font-bold text-neutral-800 dark:text-neutral-100">
-									{Math.ceil(currentPly / 2)}
-									{currentPly % 2 === 1 ? "." : "…"} {currentSan}
-								</span>
-								<span
-									className={`rounded px-2 py-0.5 text-xs font-bold ${
-										classification === "BLUNDER"
-											? "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300"
-											: classification === "MISTAKE"
-												? "bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300"
-												: classification === "INACCURACY"
-													? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300"
-													: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300"
-									}`}
-								>
-									{CLASS_LABELS[classification]} · −{lossForCurrentMove}cp
-								</span>
-							</div>
+						{currentSan && severity ? (
+							<>
+								<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+									<p className="font-mono text-sm font-semibold text-ink">
+										{moveLabel}
+									</p>
+									<p
+										className={`font-mono text-xs font-semibold ${SEVERITY_TEXT_CLASS[severity]}`}
+									>
+										{SEVERITY_LABEL[severity]}
+										<span className="ml-1.5 font-normal text-dim">
+											−{lossForCurrentMove} cp
+										</span>
+									</p>
+								</div>
+
+								<dl className="divide-y divide-seam border-y border-seam">
+									{(
+										[
+											[
+												"Before",
+												formatPawns(evalBefore),
+												"text-muted",
+											],
+											[
+												"After",
+												formatPawns(evalAfter),
+												"text-muted",
+											],
+										] as const
+									).map(([label, value, tone]) => (
+										<div
+											key={label}
+											className="flex items-center justify-between py-1.5"
+										>
+											<dt className="text-xs text-dim">
+												{label}
+											</dt>
+											<dd
+												className={`font-mono text-xs ${tone}`}
+											>
+												{value}
+											</dd>
+										</div>
+									))}
+									{bestMoveSan && (
+										<div className="flex items-center justify-between gap-3 py-1.5">
+											<dt className="text-xs text-dim">
+												Engine picked
+											</dt>
+											<dd className="flex items-center gap-2 font-mono text-xs font-semibold text-best">
+												{bestMoveSan}
+												<span className="font-sans text-[10px] font-normal text-dim">
+													drawn on the board
+												</span>
+											</dd>
+										</div>
+									)}
+								</dl>
+							</>
 						) : (
-							<p className="text-xs text-neutral-400">
-								Starting position — press ▶ to step through.
+							<p className="text-sm text-muted">
+								{moves.length === 0
+									? "Load a game to start the review — paste PGN below, or open one from your library."
+									: "Starting position. Step forward to review each move."}
 							</p>
 						)}
-						<EvalGraph points={points} currentPly={currentPly - 1} />
-					</CardBody>
-				</Card>
 
-				<Card>
-					<CardHeader>Navigation</CardHeader>
-					<CardBody>
+						<EvalGraph
+							points={graphPoints}
+							currentPly={Math.max(0, currentPly - 1)}
+							onSelectPly={goToPly}
+						/>
+					</PanelBody>
+				</Panel>
+
+				<GameAnalysisPanel />
+
+				<Panel>
+					<PanelHeader>Moves</PanelHeader>
+					<PanelBody>
 						<MoveNav />
-					</CardBody>
-				</Card>
+					</PanelBody>
+				</Panel>
+
+				<Panel>
+					<PanelHeader>Source</PanelHeader>
+					<PanelBody>
+						<PgnImport />
+					</PanelBody>
+				</Panel>
 			</div>
+
+			{/* What the reviewed game feeds: the patterns behind it and the goals
+			    they become. Below the board, never competing with it. */}
+			{isSample && (
+				<div className="mt-6 grid grid-cols-1 gap-4 border-t border-seam pt-6 lg:grid-cols-2">
+					<Panel>
+						<PanelHeader
+							action={<Badge tone="inaccuracy">Sample</Badge>}
+						>
+							Patterns
+						</PanelHeader>
+						<PanelBody className="px-0 py-0">
+							<ul className="divide-y divide-seam">
+								{SAMPLE_PATTERNS.map((pattern) => (
+									<li key={pattern.id} className="px-4 py-3">
+										<div className="flex items-start gap-2">
+											<span
+												aria-hidden="true"
+												className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+												style={{
+													background:
+														SEVERITY_VAR[
+															pattern.severity ===
+															"high"
+																? "BLUNDER"
+																: pattern.severity ===
+																	  "medium"
+																	? "MISTAKE"
+																	: "BEST"
+														],
+												}}
+											/>
+											<div className="min-w-0">
+												<p className="text-sm font-medium text-ink">
+													{pattern.title}
+												</p>
+												<p className="mt-0.5 text-xs text-muted">
+													{pattern.detail}
+												</p>
+											</div>
+										</div>
+									</li>
+								))}
+							</ul>
+						</PanelBody>
+					</Panel>
+
+					<Panel>
+						<PanelHeader
+							action={
+								<Link href="/progress">
+									<span className="text-xs font-medium text-accent hover:underline">
+										All goals
+									</span>
+								</Link>
+							}
+						>
+							Coaching goals
+						</PanelHeader>
+						<PanelBody className="px-0 py-0">
+							<ul className="divide-y divide-seam">
+								{SAMPLE_GOALS.map((goal) => (
+									<li
+										key={goal.id}
+										className="flex items-start gap-2.5 px-4 py-3"
+									>
+										<Icon
+											name="check"
+											size={14}
+											className="mt-0.5 shrink-0 text-dim"
+										/>
+										<div className="min-w-0">
+											<p className="text-sm text-ink">
+												{goal.title}
+											</p>
+											<p className="mt-0.5 text-xs text-muted">
+												{goal.detail}
+											</p>
+										</div>
+									</li>
+								))}
+							</ul>
+						</PanelBody>
+					</Panel>
+				</div>
+			)}
 		</div>
 	);
 }

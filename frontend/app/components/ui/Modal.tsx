@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { Button } from "./Button";
+import { Icon } from "@/app/components/icons";
 
 export interface ModalProps {
 	open: boolean;
@@ -25,7 +25,7 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
 
 	return (
 		<div
-			className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+			className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
 			onClick={onClose}
 			role="presentation"
 		>
@@ -33,22 +33,23 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
 				role="dialog"
 				aria-modal="true"
 				aria-label={title}
-				className="w-full max-w-md rounded-lg border border-neutral-200 bg-white shadow-xl dark:border-neutral-700 dark:bg-neutral-800"
+				className="w-full max-w-md rounded-[5px] border border-seam-strong bg-panel shadow-[0_24px_60px_-12px_rgb(0_0_0/0.55)]"
 				onClick={(e) => e.stopPropagation()}
 			>
-				<div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3 dark:border-neutral-700">
-					<h2 className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
-						{title}
-					</h2>
-					<Button variant="ghost" size="sm" onClick={onClose} aria-label="Close">
-						✕
-					</Button>
+				<div className="flex items-center justify-between border-b border-seam px-4 py-3">
+					<h2 className="text-sm font-semibold text-ink">{title}</h2>
+					<button
+						type="button"
+						onClick={onClose}
+						aria-label="Close"
+						className="-mr-1 rounded-[3px] p-1 text-dim transition-colors hover:bg-raised hover:text-ink"
+					>
+						<Icon name="close" />
+					</button>
 				</div>
-				<div className="px-4 py-4 text-sm text-neutral-700 dark:text-neutral-300">
-					{children}
-				</div>
+				<div className="px-4 py-4 text-sm text-muted">{children}</div>
 				{footer && (
-					<div className="flex justify-end gap-2 border-t border-neutral-200 px-4 py-3 dark:border-neutral-700">
+					<div className="flex justify-end gap-2 border-t border-seam px-4 py-3">
 						{footer}
 					</div>
 				)}

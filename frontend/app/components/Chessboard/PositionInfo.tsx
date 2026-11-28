@@ -3,8 +3,9 @@
 import { useMemo } from "react";
 import { Chess } from "chess.js";
 import { useChessGame } from "@/app/core/ChessGameContext";
+import { Panel, PanelBody, PanelHeader } from "@/app/components/ui";
 
-/** Standard piece values used for the quick material tally. */
+/** Standard piece values for the quick material tally. */
 const PIECE_VALUES: Record<string, number> = {
 	p: 1,
 	n: 3,
@@ -14,6 +15,8 @@ const PIECE_VALUES: Record<string, number> = {
 	k: 0,
 };
 
+const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+
 export function PositionInfo() {
 	const { fen, orientation } = useChessGame();
 
@@ -21,14 +24,18 @@ export function PositionInfo() {
 		const chess = new Chess(fen);
 		let white = 0;
 		let black = 0;
+		let kingSquare: string | null = null;
 
-		for (const row of chess.board()) {
-			for (const sq of row) {
-				if (!sq) continue;
+		chess.board().forEach((row, rowIdx) => {
+			row.forEach((sq, fileIdx) => {
+				if (!sq) return;
 				if (sq.color === "w") white += PIECE_VALUES[sq.type];
 				else black += PIECE_VALUES[sq.type];
-			}
-		}
+				if (sq.type === "k" && sq.color === chess.turn()) {
+					kingSquare = `${FILES[fileIdx]}${8 - rowIdx}`;
+				}
+			});
+		});
 
 		return {
 			turn: chess.turn(),
@@ -36,64 +43,79 @@ export function PositionInfo() {
 			isCheckmate: chess.isCheckmate(),
 			isStalemate: chess.isStalemate(),
 			isDraw: chess.isDraw(),
+			isThreefold: chess.isThreefoldRepetition(),
+			isInsufficient: chess.isInsufficientMaterial(),
 			material: { white, black },
 			moveNumber: chess.moveNumber(),
+			kingSquare,
 		};
 	}, [fen]);
 
-	const advantage = info.material.white - info.material.black;
-	const formatMaterial = (value: number) =>
-		value > 0 ? `+${value}` : `${value}`;
+	const outcome = info.isCheckmate
+		? `Checkmate — ${info.turn === "w" ? "Black" : "White"} wins`
+		: info.isStalemate
+			? "Stalemate — Draw"
+			: info.isThreefold
+				? "Draw by threefold repetition"
+				: info.isInsufficient
+					? "Draw by insufficient material"
+					: info.isDraw
+						? "Draw"
+						: null;
+
+	const playerIsWhite = orientation === "w";
+	const playerDelta = playerIsWhite
+		? info.material.white - info.material.black
+		: info.material.black - info.material.white;
 
 	return (
-		<div className="position-info">
-			<div className="info-section">
-				<h3>Turn</h3>
-				<div className="game-phase">
-					{info.isCheckmate
-						? `Checkmate — ${info.turn === "w" ? "Black" : "White"} wins`
-						: info.isStalemate
-							? "Stalemate — Draw"
-							: info.isDraw
-								? "Draw"
-								: info.turn === "w"
-									? "White to move"
-									: "Black to move"}
+		<Panel>
+			<PanelHeader>Position</PanelHeader>
+			<PanelBody className="flex flex-col gap-3">
+				<div className="flex items-baseline justify-between gap-3">
+					<span className="text-sm font-medium text-ink">
+						{outcome ??
+							`${info.turn === "w" ? "White" : "Black"} to move`}
+					</span>
+					<span className="font-mono text-xs text-dim">
+						Move {info.moveNumber}
+					</span>
 				</div>
-			</div>
 
-			<div className="info-section">
-				<h3>Material</h3>
-				<div className="material-count">
-					<div className="material-white">
-						<span className="material-label">White</span>
-						<span className="material-value">
-							{formatMaterial(advantage >= 0 ? info.material.white : info.material.white - info.material.black)}
-						</span>
-					</div>
-					<div className="material-black">
-						<span className="material-label">Black</span>
-						<span className="material-value">
-							{formatMaterial(advantage <= 0 ? info.material.black : info.material.black - info.material.white)}
-						</span>
-					</div>
-				</div>
-			</div>
+				{info.inCheck && !outcome && (
+					<p className="border-l border-blunder pl-2 text-xs text-blunder">
+						{info.turn === "w" ? "White" : "Black"} is in check
+						{info.kingSquare ? ` — king on ${info.kingSquare}` : ""}
+					</p>
+				)}
 
-			<div className="info-section">
-				<h3>Status</h3>
-				<div className="game-status">
-					{info.inCheck && (
-						<div className="check-indicator">
-							{info.turn === "w" ? "White" : "Black"} in check!
-						</div>
-					)}
-					{!info.inCheck && (
-						<div>Move {info.moveNumber} — you are playing {orientation === "w" ? "White" : "Black"}</div>
-					)}
-				</div>
-			</div>
-		</div>
+				<dl className="divide-y divide-seam border-y border-seam">
+					<div className="flex items-center justify-between py-1.5">
+						<dt className="text-xs text-dim">Material</dt>
+						<dd className="font-mono text-xs text-muted">
+							{info.material.white} – {info.material.black}
+						</dd>
+					</div>
+					<div className="flex items-center justify-between py-1.5">
+						<dt className="text-xs text-dim">
+							{playerIsWhite ? "White" : "Black"} (you)
+						</dt>
+						<dd
+							className={`font-mono text-xs font-semibold ${
+								playerDelta > 0
+									? "text-best"
+									: playerDelta < 0
+										? "text-blunder"
+										: "text-muted"
+							}`}
+						>
+							{playerDelta > 0 ? "+" : ""}
+							{playerDelta}
+						</dd>
+					</div>
+				</dl>
+			</PanelBody>
+		</Panel>
 	);
 }
 

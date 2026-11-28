@@ -10,14 +10,17 @@ export default function GlobalError({
 	reset: () => void;
 }) {
 	return (
-		<div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 p-6">
-			<h2 className="text-lg font-bold text-neutral-900 dark:text-neutral-100">
-				Something went wrong
-			</h2>
-			<p className="max-w-md text-center text-sm text-neutral-500 dark:text-neutral-400">
-				{error.message || "An unexpected error occurred."}
+		<div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-start justify-center gap-4 px-4">
+			<h1 className="text-xl font-semibold tracking-tight text-ink">
+				Something broke on this screen
+			</h1>
+			<p className="max-w-[60ch] text-sm text-muted">
+				{error.message ||
+					"An unexpected error occurred. Your imported games are unaffected."}
 			</p>
-			<Button onClick={reset}>Try again</Button>
+			<Button variant="primary" onClick={reset}>
+				Try this screen again
+			</Button>
 		</div>
 	);
 }

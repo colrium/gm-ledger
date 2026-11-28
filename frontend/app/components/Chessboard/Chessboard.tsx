@@ -36,6 +36,9 @@ interface ChessboardProps {
 	/** Only allow moves for this color; omit to allow both sides. */
 	playableColor?: PieceColor;
 	showCoordinates?: boolean;
+	/** The two squares of the move just played — tinted with the board mark. */
+	lastMove?: string[];
+	/** Extra tinted squares keyed by notation (e.g. engine suggestions). */
 	highlightedSquares?: string[];
 	/** Extra classes for squares keyed by notation (e.g. engine suggestions). */
 	squareClasses?: Record<string, string>;
@@ -156,6 +159,7 @@ export function Chessboard({
 	disabled = false,
 	playableColor,
 	showCoordinates = true,
+	lastMove = [],
 	highlightedSquares = [],
 	squareClasses = {},
 	onMovePlayed,
@@ -176,6 +180,21 @@ export function Chessboard({
 		const chess = new Chess(fen);
 		return chess.board();
 	}, [fen]);
+
+	/** The king square of the side in check, so the board can mark it. */
+	const checkedKing = useMemo(() => {
+		const chess = new Chess(fen);
+		if (!chess.inCheck()) return null;
+		const king = chess.turn() === "w" ? "K" : "k";
+		for (const row of chess.board()) {
+			for (const sq of row) {
+				if (sq && sq.type === king) return sq.square;
+			}
+		}
+		return null;
+	}, [fen]);
+
+	const lastMoveSet = useMemo(() => new Set(lastMove), [lastMove]);
 
 	const rankOrder = orientation === "w" ? RANKS : [...RANKS].reverse();
 	const fileOrder = orientation === "w" ? FILES : [...FILES].reverse();
@@ -274,6 +293,8 @@ export function Chessboard({
 							isDark ? "square-dark" : "square-light",
 							selectedSquare === notation && "square-selected",
 							isLegalTarget && "square-legal-move",
+							lastMoveSet.has(notation) && "square-last-move",
+							checkedKing === notation && "square-in-check",
 							highlightedSquares.includes(notation) && "square-highlighted",
 							squareClasses[notation],
 						]
@@ -305,10 +326,12 @@ export function Chessboard({
 			)),
 		[
 			board,
+			checkedKing,
 			clearSelection,
 			fileOrder,
 			handleClick,
 			highlightedSquares,
+			lastMoveSet,
 			legalTargetSet,
 			orientation,
 			rankOrder,
@@ -319,7 +342,7 @@ export function Chessboard({
 	);
 
 	return (
-		<div className="mt-4 flex w-full justify-center">
+		<div className="w-full">
 			<div className="chessboard-container">
 				<div className={`chessboard orientation-${orientation} theme-${theme}`}>
 					{grid}

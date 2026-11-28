@@ -26,10 +26,10 @@ cp .env.example .env
 npm install
 npx prisma migrate dev
 
-# 4. Stockfish
-sudo apt install stockfish   # Debian/Ubuntu
-brew install stockfish       # macOS
-# verify: stockfish -> "uci" -> responds "uciok"
+# 4. Stockfish (pinned 17.1, checksum-verified, no root needed)
+npm run engine:install       # -> ~/.local/bin/stockfish, smoke-tested over UCI
+# then set STOCKFISH_PATH in .env to the path the script prints
+# (macOS: brew install stockfish; non-AVX2 x86-64: see the script header)
 
 # 5. Run
 npm run start:dev            # http://localhost:3001/api

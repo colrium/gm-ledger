@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
+import { withoutAccountSecret } from '../common/public-account';
 import type { GameSource, GameResult, Platform, TimeClass } from '@prisma/client';
 
 export interface CreateGameInput {
@@ -67,7 +68,8 @@ export class GamesService {
     if (userId && game.account.userId !== userId) {
       throw new ForbiddenException('Cross-user access is not allowed');
     }
-    return game;
+    // The linked account is part of the payload, but its token is not.
+    return { ...game, account: withoutAccountSecret(game.account) };
   }
 
   /**

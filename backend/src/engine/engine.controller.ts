@@ -31,10 +31,12 @@ export class EngineController {
   }
 
   @ApiBearerAuth('bearer')
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  // Interactive per-position evals: the UI fires one per ply navigation, so
+  // 10/min throttles legitimate use; bulk analysis goes through /analysis/:id/run.
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Post('evaluate')
   @ApiOperation({
-    summary: 'Evaluate a single FEN position (10 req/min)',
+    summary: 'Evaluate a single FEN position (60 req/min)',
     description: 'Scores are from the side-to-move\u2019s perspective.',
   })
   @ApiResponse({ status: 201, description: 'Engine evaluation (cp or mate, best move, PV)' })

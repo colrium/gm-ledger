@@ -29,6 +29,31 @@ function parseNumber(value: string | undefined, fallback: number): number {
     : n;
 }
 
+/**
+ * Prisma connection string. `DATABASE_URL` wins; otherwise fall back to the
+ * split `DATABASE_HOST`/`_PORT`/`_USER`/`_PASSWORD`/`_NAME` vars, then to the
+ * local dev default. Prisma reads `env("DATABASE_URL")` directly, so the
+ * resolved value is passed to the client as `datasourceUrl`.
+ */
+function resolveDatabaseUrl(): string {
+  const explicit = process.env.DATABASE_URL;
+  if (explicit) return explicit;
+
+  const host = process.env.DATABASE_HOST;
+  const name = process.env.DATABASE_NAME;
+  if (host && name) {
+    const user = encodeURIComponent(process.env.DATABASE_USER ?? 'gml');
+    const password = process.env.DATABASE_PASSWORD ?? '';
+    const credentials = password
+      ? `${user}:${encodeURIComponent(password)}@`
+      : `${user}@`;
+    const port = process.env.DATABASE_PORT ?? '5432';
+    return `postgresql://${credentials}${host}:${port}/${name}?schema=public`;
+  }
+
+  return 'postgresql://gml:gml@localhost:5432/gml?schema=public';
+}
+
 /** Typed application config. All `process.env` reads belong here. */
 export const appConfig = registerAs(
   'app',
@@ -38,9 +63,7 @@ export const appConfig = registerAs(
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
-    databaseUrl:
-      process.env.DATABASE_URL ??
-      'postgresql://gml:gml@localhost:5432/gml?schema=public',
+    databaseUrl: resolveDatabaseUrl(),
     stockfishPath: process.env.STOCKFISH_PATH ?? 'stockfish',
     engineDepth: parseNumber(process.env.ENGINE_DEPTH, 18),
     engineHashMb: parseNumber(process.env.ENGINE_HASH_MB, 256),

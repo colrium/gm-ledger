@@ -4,38 +4,56 @@ GML reports per-color accuracy (0–100) for every analyzed game. This note
 records the chosen formula so frontend tooltips and future agents stay
 consistent.
 
-## Chosen formula: exponential decay on average centipawn loss
+## Chosen formula: mean per-move accuracy from win-probability loss
 
-For each color, let `avgCpl` be the mean centipawn loss over that color's
-moves (see `EngineService.analyseSanMoves`):
+For each move, convert the white-centric evaluations before and after the move
+into White's expected score (win percentage):
 
 ```
-accuracy = 103.1668 * exp(-0.04354 * avgCpl) - 3.1669
+win%(cp) = 50 + 50 * (2 / (1 + exp(-0.00368208 * cp)) - 1)
 ```
 
-clamped to `[0, 100]` and rounded to one decimal.
+`cp` is the white-centric score in centipawns, clamped to ±2000 (mate scores
+are stored as ±20 pawns ≈ ±2000). The move's accuracy is the published Lichess
+decay curve applied to the **drop in win percentage points from the mover's
+point of view**:
+
+```
+moveAccuracy = 103.1668 * exp(-0.04354 * |win%(before) - win%(after)|) - 3.1669
+```
+
+clamped to `[0, 100]`. A color's accuracy is the arithmetic mean of its own
+moves' `moveAccuracy`, rounded to one decimal.
+
+Because the two sides' win percentages are complements, the absolute drop is
+the same for both; filtering by move parity attributes each move to the player
+who made it.
 
 ## Why this model
 
-- This is the public "Game Review" style curve popularized by Lichess/
-  chess.com tooling analyses: perfect play → ~100, a 10cp average slip →
-  ~64, 50cp → ~9. It punishes early blunders heavily and is forgiving of
-  sub-10cp inaccuracies, matching player intuition.
-- It needs only centipawn loss per move (no win-percentage model), so it
-  works uniformly for positions with and without mate scores (mate evals are
-  clamped to ±20 pawns before loss computation).
+- It is the same curve and win-probability mapping Lichess uses, so the numbers
+  are comparable with a site players already know.
+- The input is win-probability loss, not centipawn loss. Centipawns are unevenly
+  valuable: going from +1.0 to +5.0 changes little, while +0.2 to −0.8 decides
+  the game. A formula fed raw centipawn loss (as the first version of this
+  module did) rated a 22-ply game with one 4.5-pawn blunder at **1.3%** and a
+  well-played opponent at 42% — both wrong by tens of points.
+- Moves played in already-decided positions can no longer tank a whole game:
+  the win% swing is small once one side is winning.
 
 ## Comparison with site-native accuracy
 
-- **Lichess** uses a win-%-based model (`expected points` deltas), which is
-  more sensitive in decisive positions and less sensitive in dead-drawn ones.
-- **chess.com** uses a similar CPL-decay curve with undisclosed constants.
-- Ours tracks chess.com-style numbers within a few points on quiet games and
-  diverges (lower) in sharp games where mate-score clamping dominates. That
-  is acceptable for v1: trends and cross-game comparison remain meaningful
-  because every game uses the same curve.
+- **Lichess** reports accuracy from the same win-probability model; our
+  per-move curve and mean match its published formula, though Lichess applies
+  its own move classification and averaging details.
+- **chess.com** uses undisclosed constants and weights book moves; exact parity
+  is not a goal.
+- Numbers are comparable across GML games because every game uses this one
+  model. Re-running an analysis recomputes accuracy with the current model;
+  stored aggregates are not migrated.
 
 ## Future work
 
+- Weight opening-book moves or exclude them from accuracy, as chess.com does.
 - Fit constants against a labeled Lichess dataset.
 - Add phase-weighted accuracy (opening/middlegame/endgame splits).

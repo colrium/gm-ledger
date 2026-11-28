@@ -6,17 +6,26 @@ import { StockfishService } from '../engine/stockfish.service';
 const SCHOLARS_MATE = `[Event "integration"]\n[White "a"]\n[Black "b"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0`;
 
 function stockfishAvailable(): boolean {
-  const candidates = [
-    process.env.STOCKFISH_PATH ?? 'stockfish',
-    '/usr/games/stockfish',
-    '/usr/bin/stockfish',
-  ];
-  return candidates.some((c) => c.includes('/') && existsSync(c));
+  const configured = process.env.STOCKFISH_PATH;
+  if (configured) {
+    // An explicit path is a contract: fail loudly rather than skipping when the
+    // binary is missing (e.g. a CI install step that wrote it elsewhere).
+    if (!existsSync(configured)) {
+      throw new Error(
+        `STOCKFISH_PATH is set to "${configured}" but no file exists there`,
+      );
+    }
+    return true;
+  }
+  return ['/usr/games/stockfish', '/usr/bin/stockfish'].some((c) =>
+    existsSync(c),
+  );
 }
 
 /**
  * End-to-end analysis against a real Stockfish binary.
- * Skipped in CI / environments without the binary installed.
+ * Skipped when no binary is found; if STOCKFISH_PATH is set, a missing binary
+ * fails the suite instead of skipping it.
  */
 (stockfishAvailable() ? describe : describe.skip)(
   'Analysis pipeline (integration, requires Stockfish)',
@@ -59,8 +68,20 @@ function stockfishAvailable(): boolean {
         skipCache: true,
       });
       expect(result.moves.length).toBe(7);
-      expect(result.accuracyWhite).toBeGreaterThan(50);
-      expect(result.accuracyBlack).toBeLessThan(result.accuracyWhite);
+      // Engine-stable invariants (verified against Stockfish 17.1; absolute
+      // accuracy thresholds are engine-version-dependent — e.g. 2.Qh5 rates
+      // ~60cp as a real error in 17.1, dropping white's accuracy to ~39).
+      // The mating side must outscore the side that walks into mate. Accuracy
+      // is now the mean of per-move scores, so one blunder among three black
+      // moves lands in the sixties rather than collapsing the game; the
+      // relative gap is the engine-stable invariant, not an absolute bound.
+      expect(result.accuracyWhite).toBeGreaterThan(result.accuracyBlack);
+      expect(result.accuracyWhite - result.accuracyBlack).toBeGreaterThan(20);
+      // 3...Nf6?? allows Qxf7#: blunder, then the mate is the best move.
+      expect(result.moves[5].classification).toBe('BLUNDER');
+      expect(result.moves[6].classification).toBe('BEST');
+      // Final position is mate for white (clamped to ±20 pawns).
+      expect(result.moves[6].evalAfter).toBe(20);
     }, 120_000);
   },
 );

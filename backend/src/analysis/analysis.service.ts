@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { withoutAccountSecret } from '../common/public-account';
 import { EngineService } from '../engine/engine.service';
 import { EngineGateway } from '../engine/engine.gateway';
 import { GamesService } from '../games/games.service';
@@ -16,8 +17,9 @@ export class AnalysisService {
   ) {}
 
   /** Queue a game for analysis (creates a PENDING record). */
-  async enqueue(gameId: string, depth = 16) {
+  async enqueue(gameId: string, depth = 16, userId?: string) {
     const game = await this.games.findOne(gameId);
+    this.assertOwner(game, userId);
     return this.prisma.gameAnalysis.create({
       data: {
         gameId: game.id,
@@ -100,10 +102,26 @@ export class AnalysisService {
       this.gateway.emitComplete(gameId, completed);
       return completed;
     } catch (err) {
-      await this.prisma.gameAnalysis.update({
-        where: { id: analysis.id },
-        data: { status: 'FAILED' },
-      });
+      // A failed run must stand on its own: drop the previous run's move rows
+      // and aggregates, otherwise the row says FAILED while still carrying
+      // numbers from a run that is no longer the current answer.
+      await this.prisma.$transaction([
+        this.prisma.moveAnalysis.deleteMany({
+          where: { analysisId: analysis.id },
+        }),
+        this.prisma.gameAnalysis.update({
+          where: { id: analysis.id },
+          data: {
+            status: 'FAILED',
+            accuracyWhite: null,
+            accuracyBlack: null,
+            blunderCount: 0,
+            mistakeCount: 0,
+            inaccuracyCount: 0,
+            completedAt: null,
+          },
+        }),
+      ]);
       throw err;
     }
   }
@@ -115,7 +133,14 @@ export class AnalysisService {
     });
     if (!analysis) throw new NotFoundException(`No analysis for game ${gameId}`);
     this.assertOwner(analysis.game, userId);
-    return analysis;
+    // Nested game.account is echoed to the client — never with its token.
+    return {
+      ...analysis,
+      game: {
+        ...analysis.game,
+        account: withoutAccountSecret(analysis.game.account),
+      },
+    };
   }
 
   /** Move-level breakdown for charts (eval graph + classification per ply). */

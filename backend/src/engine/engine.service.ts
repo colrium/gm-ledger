@@ -139,16 +139,36 @@ export class EngineService {
   }
 
   /**
-   * Accuracy proxy from centipawn losses (exponential decay), 0–100.
-   * Roughly mirrors popular accuracy formulas.
+   * White's expected score (win percentage, 0–100) for a white-centric pawn
+   * evaluation. Logistic mapping, clamped to ±20 pawns so mate scores stay
+   * finite.
    */
-  private computeAccuracy(moves: MoveEval[], color: 'w' | 'b'): number {
+  winPercent(whitePawns: number): number {
+    const cp = Math.max(-2000, Math.min(2000, whitePawns * 100));
+    return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+  }
+
+  /**
+   * Per-color accuracy (0–100) from the win-probability lost on each move.
+   *
+   * The decay curve is Lichess's published accuracy curve
+   * (`103.1668 * exp(-0.04354 * x) - 3.1669`); its input is a drop in **win
+   * percentage points**, not raw centipawns. Feeding it centipawn loss — as an
+   * earlier version did — turns one 4.5-pawn blunder into a single-digit
+   * accuracy for the whole game. Each move's accuracy is clamped, then the
+   * color's score is the mean of its moves.
+   */
+  computeAccuracy(moves: MoveEval[], color: 'w' | 'b'): number {
     const relevant = moves.filter((_, i) => (i % 2 === 0) === (color === 'w'));
     if (relevant.length === 0) return 100;
-    const avgCpl =
-      relevant.reduce((sum, m) => sum + m.centipawnLoss, 0) / relevant.length;
-    const accuracy = 103.1668 * Math.exp(-0.04354 * avgCpl) - 3.1669;
-    return Math.round(Math.min(100, Math.max(0, accuracy)) * 10) / 10;
+    const sum = relevant.reduce((total, move) => {
+      const before = this.winPercent(move.evalBefore);
+      const after = this.winPercent(move.evalAfter);
+      const lost = Math.abs(before - after);
+      const moveAccuracy = 103.1668 * Math.exp(-0.04354 * lost) - 3.1669;
+      return total + Math.min(100, Math.max(0, moveAccuracy));
+    }, 0);
+    return Math.round((sum / relevant.length) * 10) / 10;
   }
 
   /**

@@ -42,5 +42,9 @@ jobs:
       - run: npm ci
       - run: npx prisma migrate deploy
       - run: npm run build
+      - name: Install Stockfish (pinned 17.1)
+        run: |
+          bash scripts/install-stockfish.sh
+          echo "STOCKFISH_PATH=$HOME/.local/bin/stockfish" >> "$GITHUB_ENV"
       - run: npm test
       - run: npm run lint

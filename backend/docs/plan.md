@@ -42,6 +42,16 @@ Neither is authenticated — sync works for public games only.
 **Acceptance**: fresh clone → `docker compose up` → migrate → seed → `npm run start:dev` works with zero manual fixes; CI is green.
 
 **Notes**:
+- 2026-10-07: acceptance verified against a live Postgres 14 on this machine
+  (system service, not docker): `prisma migrate deploy` reports all 3
+  migrations applied, `prisma db seed` ran (dev user + 2 games + 44 openings),
+  and a booted API served `GET /api/health` → `{status: ok, database: up,
+  engine: up}`. Gotchas for the next agent: (1) the local `.env` must carry a
+  real `DATABASE_URL` (the split `DATABASE_*` vars only feed appConfig; see
+  app.config `resolveDatabaseUrl`), (2) `.env` had `PORT=0` and a sandbox
+  shell exporting `PORT=0` — both fixed/unset; `PORT=3001` now in `.env`,
+  (3) Node on PATH is v12 — use nvm v24 (`~/.nvm/versions/node/v24.21.0`)
+  for tsc/prisma/jest.
 - 2026-10-02: all items done. Migration SQL generated offline via
   `prisma migrate diff --from-empty` (no live Postgres in this env) into
   `prisma/migrations/20261002000000_init/` — apply with `migrate deploy/dev`
@@ -93,6 +103,93 @@ Neither is authenticated — sync works for public games only.
   `src/analysis/analysis.integration.spec.ts` runs Scholar's-mate vs a real
   binary, `describe.skip` when absent (verified: 1 skipped locally).
   build/test/lint pass.
+- 2026-10-07: the integration spec ran against a REAL engine for the first
+  time (previously always skipped): Stockfish 17.1 (avx2 build) downloaded
+  from official releases to `~/.local/bin/stockfish`; `STOCKFISH_PATH` set in
+  local `.env`. Two real bugs surfaced and were fixed:
+  1) `StockfishService` startup race — jobs queued before a worker's UCI
+  handshake were stranded because `pump()` ran once per `evaluate()` and
+  nothing re-pumped when a worker became ready. Fixed: workers poke the pump
+  on handshake completion, `onModuleInit` now gates boot on the handshake
+  (bounded by `whenReady(10_000)` + ready-count warning). Boot takes ~0.5s
+  with a healthy binary.
+  2) `EngineWorker.whenReady()` resolved immediately (0 ms default timer)
+  without the handshake, silently defeating all readiness waits — no-arg
+  calls now wait for the real handshake; only explicit timeouts resolve
+  early (callers re-check `ready`).
+  Spec assertions hardened to engine-stable invariants (white beats black,
+  `Nf6??`→BLUNDER, `Qxf7#`→BEST, mate eval) — absolute accuracy thresholds
+  are engine-version-dependent (SF 17.1 rates 2.Qh5 ≈60cp, white acc ~39).
+  EvalCache verified live against Postgres: first run persisted 15 rows,
+  re-run produced no new rows (all hits). build/test/lint pass; full suite
+  is 39/39 with 0 skipped.
+- 2026-11-27: gotcha found while smoke-testing the goals API: with
+  `STOCKFISH_PATH` pointing at a missing binary, the process logs worker
+  respawn warnings in a loop and never finishes boot, so `/api/health` never
+  answers (the pool handshake gate waits on workers that keep being replaced).
+  For API-only work run with `ENGINE_POOL_SIZE=0` — boot completes in ~1s and
+  health reports `engine: down`. Worth hardening in a future milestone: cap
+  respawns and let boot finish with a degraded engine.
+- 2026-11-27: that gotcha is resolved on this machine — Stockfish 17.1 (the
+  official `stockfish-ubuntu-x86-64-avx2` release asset) is installed at
+  `~/.local/bin/stockfish`, which is already the `STOCKFISH_PATH` in
+  `backend/.env`. Run the API normally (no `ENGINE_POOL_SIZE=0`): `/api/health`
+  reports `engine: up` with `2 worker(s)` about a second after start, and
+  `POST /api/engine/evaluate` serves real evals (start position depth 14 →
+  `cp 36`, `e2e4`; a back-rank mate position → `mate 1`, `a1a8`).
+  `analysis.integration.spec.ts` now runs instead of skipping. Note the binary
+  is per-machine, not in the repo — CI still skips the integration spec; if it
+  is missing, Ubuntu's `stockfish` package (16) also works, just with slightly
+  different eval numbers than the 17.1 figures above.
+- 2026-11-27: `GET/POST/PATCH/DELETE /api/goals` re-verified against a live
+  compose Postgres + API (empty list → create → list → foreign-user 403,
+  no-token 401 → delete → empty). No code changes this pass.
+- 2026-11-28: supersedes the per-machine caveat above — the engine install is
+  now reproducible. `scripts/install-stockfish.sh` (`npm run engine:install`)
+  downloads the pinned official 17.1 `stockfish-ubuntu-x86-64-avx2` asset,
+  verifies the archive's SHA-256, installs it to
+  `${STOCKFISH_INSTALL_DIR:-~/.local/bin}/stockfish`, and smoke-tests `uci`
+  for `id name Stockfish 17.1`. It is idempotent by that probe (an installed
+  binary reporting 17.1 is kept, so re-runs do not download; anything else is
+  replaced, which self-heals a stale install), refuses AVX2 builds on CPUs
+  without AVX2, and requires `STOCKFISH_ASSET_SHA256` whenever
+  `STOCKFISH_ASSET` is overridden. It needs curl + coreutils `sha256sum`
+  (macOS uses `brew install stockfish` instead).
+  `.github/workflows/backend-ci.yml` runs the same script and exports
+  `STOCKFISH_PATH`, so `analysis.integration.spec.ts` now executes in CI
+  instead of skipping. The spec's gate also gained a guard: when
+  `STOCKFISH_PATH` is set but missing, it throws instead of silently skipping,
+  so a misplaced install fails the build. Verified locally: fresh install into
+  a temp dir, idempotent re-run (no download), `npm run engine:install` path,
+  and the integration spec passing against the installed binary.
+- 2026-11-28: `GET /api/analysis/:gameId` and `GET /api/games/:id` echoed
+  `game.account.lichessToken` to the browser: both used
+  `include: { account: true }`, and the frontend's new stored-analysis
+  hydration calls the analysis route on every workspace load. Responses now
+  pass the account through `common/public-account.ts` (`withoutAccountSecret`),
+  and `POST /api/platforms/link` — which returns the upserted row, token
+  included when one was already stored — is redacted the same way.
+  `setToken`/`clearToken` already stripped it by hand. Regression specs:
+  `games.service.spec.ts`, `analysis.service.spec.ts` assert the token is
+  absent and ownership still 403s. Full suite 43/43.
+- 2026-11-28: closing the analysis loop exposed two server-side gaps and an
+  import to verify against real data. (1) A failed re-run used to leave the
+  previous run's `MoveAnalysis` rows and aggregate columns on a row that now
+  said `FAILED`; the catch path now deletes the rows and nulls the aggregates
+  in one transaction. (2) `AnalysisService.enqueue` created a PENDING row
+  without an ownership check; it now asserts the account owner like
+  `run`/`findOne`. (3) The November 2026 chess.com archive for
+  `mutugi-riungu` (199 games) was imported through the real
+  `POST /api/platforms/sync` route by moving the account cursor to 2026-10-31,
+  then one imported game was analysed end-to-end and its stored aggregates
+  checked against its move rows. That check found a fourth, larger defect:
+  `computeAccuracy` fed **centipawn** loss into the Lichess constants, which
+  expect a drop in win-percentage points. The imported game's winner scored
+  42.1% and the loser 1.3%; going +1.0 → −3.0 in a single move collapsed the
+  whole game. Accuracy is now the mean of per-move scores derived from the
+  win-probability drop (`docs/accuracy.md` rewritten, engine spec covers the
+  quiet-move and blunder cases). Details in `frontend/docs/plan.md` →
+  "Next actions — 2026-11-28".
 
 ---
 
@@ -230,3 +327,92 @@ Neither is authenticated — sync works for public games only.
   operation, and bearer security on every guarded route — 4/4 green.
   README points at `/api/docs` and the API table is v0.2. build/test/lint
   pass (33 passed, 1 integration skipped).
+
+---
+
+## Milestone 7 — Bot play (one intermediate bot)
+
+Play a real game against the engine, at a human level, with the same board
+that already exists. **Scope for v1 is exactly one bot** — a mid-strength
+"club player". The catalog is built for many labelled bots, but only one
+entry ships; adding the rest later must not need an API or UI rewrite.
+
+- [ ] `BOTS` catalog in `src/bots/bot-catalog.ts`: stable `id`, display `label`,
+      `rating` (UCI_Elo), one-line `description`, `movetimeMs`/`depth`. v1 has
+      one entry (intermediate, ~1500). Exposed as `GET /api/bots` so the
+      frontend never hardcodes the list.
+- [ ] `BotService.nextMove(fen, botId)` → legal reply for the side to move,
+      using `StockfishService` in **play** mode: `UCI_LimitStrength true` +
+      `UCI_Elo <rating>`, shallow depth / small movetime, and a little
+      randomness (MultiPV ≥ 3, pick among near-equal moves) so two games are
+      not identical.
+- [ ] Play-mode options must not leak into analysis evals: either isolate the
+      play worker(s) or reset the options per job. A spec asserts a bot move
+      followed by `POST /api/engine/evaluate` still returns full-strength
+      numbers.
+- [ ] `POST /api/bots/move` (bearer auth, throttled ~60/min, Swagger docs):
+      `{fen, botId}` → `{uci, san, rating, depth}`. 400 for an illegal/terminal
+      FEN, 404 for an unknown bot. Reject a bot move when the game is already
+      over (chess.js) instead of returning a null move.
+- [ ] Bot games are saveable through the existing `POST /api/games` path
+      (`source: LOCAL`) so a finished bot game can be analysed and appears in
+      the library like an imported one. No new schema.
+- [ ] Specs: catalog shape and id/label uniqueness, every returned move legal
+      in the given FEN (chess.js) for both colours, terminal position → 400,
+      unknown bot → 404, play-mode option leakage guard.
+
+**Acceptance**: `POST /api/bots/move` returns a legal, deliberately-imperfect
+reply within ~1s; a fully played bot game can be saved and analysed with the
+existing pipeline at full strength.
+
+**Notes** (2026-11-28): plan only, not started. Strength is `UCI_Elo`, not a
+skill level fudge, so each future bot is a catalog row (`label` + `rating`)
+and nothing else. Keep the play path on its own engine workers if the pool is
+small: a bot `go depth 8` must never sit behind or in front of a full-game
+analysis job. `lichess`-style "take back" is a frontend concern — the API stays
+stateless and takes a FEN.
+
+---
+
+## Milestone 8 — Puzzle solving
+
+A tactics trainer fed by the Lichess puzzle set, with attempts persisted per
+user so the coaching layer can recommend puzzles by weakness.
+
+- [ ] Schema: `Puzzle` (id = Lichess puzzle id, `fen`, `moves` UCI list,
+      `rating`, `themes String[]`, `gameUrl`, `openingTags String[]`) and
+      `PuzzleAttempt` (`userId`, `puzzleId`, `solved`, `retries`, `durationMs`,
+      `createdAt`, indexes on `[userId, createdAt]` and `[puzzleId]`) + migration.
+- [ ] `scripts/import-puzzles.ts` (`npm run puzzles:import`): stream the Lichess
+      puzzle CSV (`.csv.zst`, CC0) and upsert a **bounded slice** — v1 rating
+      band ~1000–1800 with a row cap (e.g. 20k) — so the DB stays small and the
+      import stays minutes-long. `--file` for a downloaded CSV, `--limit`,
+      `--min-rating`/`--max-rating`; idempotent by puzzle id. The data file is
+      not committed; the script documents its download URL.
+- [ ] `GET /api/puzzles/next?theme=&minRating=&maxRating=`: a puzzle the user has
+      not solved recently, preferring the requested theme; deterministic enough
+      to test, random enough to not repeat.
+- [ ] `POST /api/puzzles/:id/attempt`: the client sends the UCI move it played
+      (and `durationMs`). The **server** replays the stored solution with
+      chess.js and answers `{correct, reply?, solved, retries}` — a wrong move
+      is never accepted, and the client never decides correctness.
+- [ ] `GET /api/puzzles/stats`: solved count, current/best streak, puzzle
+      rating (simple Elo against the puzzle's rating, documented), per-theme
+      accuracy.
+- [ ] Suggestions integration: map a detected weakness (blunder-square cluster,
+      weak phase, worst opening) to a puzzle theme so `/progress` can deep-link
+      a themed puzzle set.
+- [ ] Specs: solution-line replay (correct, wrong, alternate mate/second
+      solution move), attempt persistence + user scoping (403 across users),
+      `next()` skipping solved ids, importer row parsing incl. malformed rows.
+
+**Acceptance**: after `npm run puzzles:import`, a signed-in user gets a puzzle,
+only solution moves are accepted, attempts persist, stats and streak move, and
+a weak-theme deep link serves that theme.
+
+**Notes** (2026-11-28): plan only, not started. The Lichess `Moves` column's
+first move is the **opponent's setup move** — the board opens after it, so the
+user's first move is index 1. Licence is CC0, but the full set is hundreds of
+MB; never import it whole and never commit it. Theme names are Lichess's
+(`fork`, `pin`, `hangingPiece`, …); keep them verbatim so future imports stay
+compatible.

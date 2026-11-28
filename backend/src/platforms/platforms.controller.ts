@@ -20,6 +20,7 @@ import {
 import { PlatformsService } from './platforms.service';
 import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
+import { withoutAccountSecret } from '../common/public-account';
 
 class LinkAccountDto {
   @ApiProperty({ description: 'Must equal the token owner id' })
@@ -77,13 +78,14 @@ export class PlatformsController {
   @ApiResponse({ status: 201, description: 'PlatformAccount row' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
-  link(@Body() dto: LinkAccountDto, @Req() req: AuthenticatedRequest) {
+  async link(@Body() dto: LinkAccountDto, @Req() req: AuthenticatedRequest) {
     assertSelf(dto.userId, req);
-    return this.platformsService.linkAccount(
+    const account = await this.platformsService.linkAccount(
       dto.userId,
       dto.platform,
       dto.username,
     );
+    return withoutAccountSecret(account);
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

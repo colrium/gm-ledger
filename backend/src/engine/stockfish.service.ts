@@ -75,6 +75,9 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
           },
         );
         this.workers.push(worker);
+        // The UCI handshake is async; re-pump once ready so jobs queued
+        // before readyok are not stranded (pump() runs once per evaluate()).
+        void worker.whenReady().then(() => this.pump());
       } catch (err) {
         this.logger.error(
           `Failed to start Stockfish worker ${i}: ${(err as Error).message}`,
@@ -85,6 +88,19 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(
         'No Stockfish workers started — analysis requests will fail. ' +
           'Install stockfish or set STOCKFISH_PATH.',
+      );
+    }
+    // Gate boot on each worker's UCI handshake (uciok + readyok) so the pool
+    // is genuinely ready to serve the very first request; a dead/broken
+    // binary degrades to a warning instead of hanging boot.
+    await Promise.allSettled(
+      this.workers.map((w) => w.whenReady(10_000)),
+    );
+    const readyCount = this.workers.filter((w) => w.ready).length;
+    if (readyCount < this.workers.length) {
+      this.logger.warn(
+        `Only ${readyCount}/${this.workers.length} Stockfish workers ready — ` +
+          'check STOCKFISH_PATH and binary permissions.',
       );
     }
   }
@@ -122,7 +138,13 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
     if (this.queue.length === 0 || this.stopped) return;
 
     const worker = this.workers.find((w) => !w.busy && w.ready);
-    if (!worker) return; // all busy (or still handshaking); retry on completion
+    if (!worker) {
+      // Workers exist but are still handshaking (or all busy). Poking the
+      // handshake waiter guarantees a pump retry the moment a worker turns
+      // ready; `analyse().finally(pump)` covers busy→idle transitions.
+      this.workers.find((w) => !w.busy)?.whenReady().then(() => this.pump());
+      return;
+    }
 
     const job = this.queue.shift()!;
     const depth = job.request.depth ?? this.depth;
@@ -226,10 +248,27 @@ class EngineWorker {
     return proc;
   }
 
-  whenReady(): Promise<void> {
+  /**
+   * Resolves once the UCI handshake finishes. With `timeoutMs` the promise
+   * also resolves (without marking the worker ready) after that many ms —
+   * callers must re-check `ready`. Without it, waits for the real handshake.
+   */
+  whenReady(timeoutMs?: number): Promise<void> {
     if (this.ready) return Promise.resolve();
     return new Promise((resolve) => {
-      this.readyWaiters.push(resolve);
+      const waiter = () => {
+        if (timer) clearTimeout(timer);
+        resolve();
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => {
+          this.readyWaiters = this.readyWaiters.filter((w) => w !== waiter);
+          resolve();
+        }, timeoutMs);
+        timer.unref?.();
+      }
+      this.readyWaiters.push(waiter);
     });
   }
 

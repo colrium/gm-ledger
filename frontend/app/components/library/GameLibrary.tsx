@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/app/components/icons";
 import { api, type GameSummary } from "@/app/lib/api";
 import { startBatchAnalysis } from "@/app/lib/analysisApi";
@@ -95,6 +95,7 @@ export function GameLibrary() {
 	const [batch, setBatch] = useState<{ queued: number } | null>(null);
 	const [batchError, setBatchError] = useState<string | null>(null);
 	const [queueing, setQueueing] = useState(false);
+	const loadInFlight = useRef<Promise<void> | null>(null);
 
 	const [speedFilter, setSpeedFilter] = useState<SpeedFilter>("all");
 	const [query, setQuery] = useState("");
@@ -109,8 +110,17 @@ export function GameLibrary() {
 		setVisible(100);
 	}, [loadedFor, speedFilter, query, sort.key, sort.dir]);
 
-	const accountLabel = (a: (typeof accounts)[number]) =>
-		`${a.platform === "CHESS_COM" ? "chess.com" : "Lichess"} · ${a.username}`;
+	const accountKey = useMemo(
+		() =>
+			accounts
+				.map(
+					(a) =>
+						`${a.platform === "CHESS_COM" ? "chess.com" : "Lichess"} · ${a.username}`,
+				)
+				.sort()
+				.join(" + "),
+		[accounts],
+	);
 
 	/**
 	 * A fresh browser has an empty local cache even while the server knows the
@@ -141,31 +151,42 @@ export function GameLibrary() {
 	 * Read every linked account, not just the first: connecting a second
 	 * platform must not hide the games imported through it.
 	 */
-	const load = async () => {
+	const load = useCallback(async () => {
 		if (accounts.length === 0) return;
-		setLoading(true);
-		setError(null);
+		if (loadInFlight.current) return loadInFlight.current;
+
+		const request = (async () => {
+			setLoading(true);
+			setError(null);
+			try {
+				const pages = await Promise.all(
+					accounts.map((a) => api.listGames(a.accountId ?? a.username)),
+				);
+				const seen = new Set<string>();
+				const list = pages.flat().filter((g) => {
+					if (seen.has(g.id)) return false;
+					seen.add(g.id);
+					return true;
+				});
+				setGames(list);
+				setLoadedFor(accountKey);
+			} catch (err) {
+				setError(
+					`${(err as Error).message}. Is the backend running, or has this account synced yet?`,
+				);
+				setGames([]);
+			} finally {
+				setLoading(false);
+			}
+		})();
+
+		loadInFlight.current = request;
 		try {
-			const pages = await Promise.all(
-				accounts.map((a) => api.listGames(a.accountId ?? a.username)),
-			);
-			const seen = new Set<string>();
-			const list = pages.flat().filter((g) => {
-				if (seen.has(g.id)) return false;
-				seen.add(g.id);
-				return true;
-			});
-			setGames(list);
-			setLoadedFor(accounts.map(accountLabel).join(" + "));
-		} catch (err) {
-			setError(
-				`${(err as Error).message}. Is the backend running, or has this account synced yet?`,
-			);
-			setGames([]);
+			await request;
 		} finally {
-			setLoading(false);
+			if (loadInFlight.current === request) loadInFlight.current = null;
 		}
-	};
+	}, [accountKey, accounts]);
 
 	/** Games the batch button can start: no completed run and nothing in flight. */
 	const unanalysed = useMemo(
@@ -181,34 +202,14 @@ export function GameLibrary() {
 		[games],
 	);
 
-	const hasInFlight = (games ?? []).some(
-		(g) => g.analysisStatus === "PENDING" || g.analysisStatus === "RUNNING",
-	);
-
 	/**
 	 * Show the archive as soon as the links are known, including the list just
 	 * hydrated from the server, instead of waiting for a "Load games" click.
 	 */
 	useEffect(() => {
-		if (accounts.length === 0 || loadedFor) return;
+		if (!accountKey || loadedFor === accountKey) return;
 		void load();
-		// `load` closes over the current accounts; the labels are the trigger.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [accounts.map(accountLabel).join(" + "), loadedFor]);
-
-	/**
-	 * While the queue is working through a batch, refresh so queued → running →
-	 * analyzed is visible without pressing Refresh after every game.
-	 */
-	useEffect(() => {
-		if (!hasInFlight) return;
-		const timer = setInterval(() => {
-			void load();
-		}, 5_000);
-		return () => clearInterval(timer);
-		// `load` closes over the current account; the boolean is the real trigger.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [hasInFlight]);
+	}, [accountKey, load, loadedFor]);
 
 	const analyseRecent = async () => {
 		if (unanalysed.length === 0) return;
@@ -220,7 +221,7 @@ export function GameLibrary() {
 				unanalysed.map((g) => g.id),
 			);
 			setBatch(result);
-			void load();
+			await load();
 		} catch (err) {
 			setBatchError((err as Error).message);
 		} finally {
@@ -561,7 +562,7 @@ export function GameLibrary() {
 								<div className="px-4 pt-4">
 									<Message kind="info">
 										Queued {batch.queued} game(s) for analysis. The queue runs
-										one at a time; this list refreshes as each finishes.
+										one at a time; refresh this list to see updated statuses.
 									</Message>
 								</div>
 							)}

@@ -40,6 +40,8 @@ model User {
   passwordHash String?
   email     String?  @unique
   name      String?
+  /// Puzzle trainer rating (win-only Elo against the puzzle's rating).
+  puzzleRating Int   @default(1200)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -47,6 +49,7 @@ model User {
   analyses       GameAnalysis[]
   progressSnapshots ProgressSnapshot[]
   coachingGoals  CoachingGoal[]
+  puzzleAttempts PuzzleAttempt[]
 }
 
 model Game {
@@ -161,6 +164,42 @@ model Opening {
   fenAfter String?
 
   @@unique([eco, name])
+}
+
+/// A Lichess puzzle. `id` is the Lichess puzzle id.
+model Puzzle {
+  id          String   @id
+  /// Position *before* the opponent's setup move.
+  fen         String
+  /// Full solution as space-separated UCI; index 0 is the setup move.
+  moves       String
+  rating      Int
+  themes      String[]
+  gameUrl     String?
+  openingTags String[]
+  createdAt   DateTime @default(now())
+
+  attempts PuzzleAttempt[]
+
+  @@index([rating])
+}
+
+model PuzzleAttempt {
+  id         String   @id @default(cuid())
+  userId     String
+  puzzleId   String
+  /// True only for the attempt that finished the puzzle.
+  solved     Boolean
+  /// Wrong tries in the same attempt window before this row.
+  retries    Int      @default(0)
+  durationMs Int?
+  createdAt  DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  puzzle Puzzle @relation(fields: [puzzleId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([puzzleId])
 }
 
 /// Cached engine evaluation for a position (FEN + depth).

@@ -7,6 +7,7 @@ import {
 	PatternCards,
 	SuggestionFeed,
 } from "@/app/components/progress/CoachingGoals";
+import { PuzzleDrillCard } from "@/app/components/progress/PuzzleDrillCard";
 import { useGoalsStore } from "@/app/store/goalsStore";
 import { useAnalysisStore } from "@/app/store/analysisStore";
 import { useAccountStore } from "@/app/store/accountStore";
@@ -102,6 +103,8 @@ export default function ProgressPage() {
 			<ProgressDashboard />
 
 			<PatternCards patterns={patterns} sample={!hasLinkedAccount} />
+
+			<PuzzleDrillCard />
 
 			{goalsLoading && (
 				<p className="flex items-center gap-2 text-xs text-dim">

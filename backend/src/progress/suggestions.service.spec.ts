@@ -36,6 +36,7 @@ describe('SuggestionsService rules (no DB)', () => {
       ),
     });
     expect(out.some((s) => s.kind === 'phase' && s.title.includes('endgame'))).toBe(true);
+    expect(out.find((s) => s.kind === 'phase')?.puzzleTheme).toBe('endgame');
   });
 
   it('flags clustered blunder squares', () => {
@@ -44,6 +45,7 @@ describe('SuggestionsService rules (no DB)', () => {
       blunderSquares: [{ square: 'f7', count: 3 }],
     });
     expect(out.some((s) => s.kind === 'blunder-square')).toBe(true);
+    expect(out.find((s) => s.kind === 'blunder-square')?.puzzleTheme).toBe('hangingPiece');
   });
 
   it('flags weak openings with enough games', () => {
@@ -54,6 +56,7 @@ describe('SuggestionsService rules (no DB)', () => {
       ],
     });
     expect(out.some((s) => s.kind === 'opening')).toBe(true);
+    expect(out.find((s) => s.kind === 'opening')?.puzzleTheme).toBe('opening');
   });
 
   it('ignores openings with too few games', () => {
@@ -64,6 +67,22 @@ describe('SuggestionsService rules (no DB)', () => {
       ],
     });
     expect(out.some((s) => s.kind === 'opening')).toBe(false);
+  });
+
+  it('flags low accuracy with a one-move puzzle theme', () => {
+    const out = suggest({
+      ...base,
+      openings: [
+        { name: 'Sicilian', games: 5, wins: 3, draws: 0, losses: 2, winRate: 60, avgAccuracy: 60 },
+      ],
+    });
+    const accuracy = out.find((s) => s.kind === 'accuracy');
+    expect(accuracy?.puzzleTheme).toBe('oneMove');
+  });
+
+  it('leaves info suggestions without a puzzle theme', () => {
+    const out = suggest(base);
+    expect(out[0].puzzleTheme).toBeUndefined();
   });
 
   it('falls back to a volume suggestion when everything looks fine', () => {

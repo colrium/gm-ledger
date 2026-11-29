@@ -43,6 +43,13 @@ interface ChessboardProps {
 	/** Extra classes for squares keyed by notation (e.g. engine suggestions). */
 	squareClasses?: Record<string, string>;
 	onMovePlayed?: (san: string) => void;
+	/**
+	 * Controlled play: a legal click is reported instead of applied to the
+	 * context. Return true when the caller handled it (it owns the position and
+	 * legality, e.g. the puzzle solver asking the server). Used with
+	 * `position`, which is otherwise view-only.
+	 */
+	onMoveAttempt?: (from: Square, to: Square) => boolean;
 }
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
@@ -163,6 +170,7 @@ export function Chessboard({
 	highlightedSquares = [],
 	squareClasses = {},
 	onMovePlayed,
+	onMoveAttempt,
 }: ChessboardProps) {
 	const ctx = useContext(ChessGameContext);
 	const fen = position ?? ctx?.fen ?? STARTING_FEN;
@@ -202,22 +210,31 @@ export function Chessboard({
 	const squareNotation = (file: string, rank: number): Square =>
 		`${file}${rank}` as Square;
 
-	const handleSquareClick = useCallback(			(square: Square) => {
-				if (disabled || position !== undefined || pendingPromotion) return;
+		const handleSquareClick = useCallback(			(square: Square) => {
+				if (disabled || pendingPromotion) return;
+				// View-only unless the caller asked for controlled play.
+				if (position !== undefined && !onMoveAttempt) return;
 
 				// Complete a move if a piece is selected and the target is legal.
 				if (selectedSquare) {
 					const target = legalTargets.find((m) => m.to === square);
 					if (target) {
+						if (onMoveAttempt) {
+							if (onMoveAttempt(selectedSquare, square)) {
+								setSelectedSquare(null);
+								setLegalTargets([]);
+							}
+							return;
+						}
 						const move = makeMove?.(selectedSquare, square);
 						if (move) {
-						setSelectedSquare(null);
-						setLegalTargets([]);
-						onMovePlayed?.(move.san);
+							setSelectedSquare(null);
+							setLegalTargets([]);
+							onMovePlayed?.(move.san);
+						}
+						return;
 					}
-					return;
 				}
-			}
 
 			// (Re)select a piece of the side allowed to move.
 			const chess = new Chess(fen);
@@ -253,6 +270,7 @@ export function Chessboard({
 			fen,
 			legalTargets,
 			makeMove,
+			onMoveAttempt,
 			onMovePlayed,
 			playableColor,
 			pendingPromotion,

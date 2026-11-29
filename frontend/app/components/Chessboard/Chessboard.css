@@ -66,6 +66,15 @@
 	filter: brightness(1.12);
 }
 
+/* Puzzle trainer: a wrong move flashes the destination square. */
+.chessboard-square.square-wrong::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: color-mix(in srgb, var(--danger) 55%, transparent);
+	pointer-events: none;
+}
+
 /* Selected square: the accent, unmistakable but never a solid block. */
 .square-selected {
 	box-shadow:

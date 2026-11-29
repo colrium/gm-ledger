@@ -7,6 +7,11 @@ export interface Suggestion {
   detail: string;
   priority: number; // lower = more important
   kind: string;
+  /**
+   * Lichess puzzle theme that drills this weakness (verbatim theme name, so
+   * `GET /api/puzzles/next?theme=` accepts it). Absent for `info` suggestions.
+   */
+  puzzleTheme?: string;
 }
 
 /**
@@ -72,6 +77,8 @@ export class SuggestionsService {
         detail: `Averaging ${worstPhase.avgCentipawnLoss} centipawns lost per ${worstPhase.phase} move across ${worstPhase.moves} moves — review ${worstPhase.phase} mistakes first.`,
         priority: 1,
         kind: 'phase',
+        // The three phase names are also Lichess puzzle themes.
+        puzzleTheme: worstPhase.phase,
       });
     }
 
@@ -82,6 +89,7 @@ export class SuggestionsService {
         detail: `${topSquare.count} blunders landed on ${topSquare.square}. Drill tactics motifs around that square and double-check moves landing there.`,
         priority: 2,
         kind: 'blunder-square',
+        puzzleTheme: 'hangingPiece',
       });
     }
 
@@ -94,6 +102,7 @@ export class SuggestionsService {
         detail: `${weakOpening.wins}W–${weakOpening.losses}L across ${weakOpening.games} games (${weakOpening.winRate}% win rate). Study the key plans and typical tactics for this line.`,
         priority: 3,
         kind: 'opening',
+        puzzleTheme: 'opening',
       });
     }
 
@@ -109,6 +118,7 @@ export class SuggestionsService {
         detail: `Average accuracy of ${Math.round(avg * 10) / 10}% points to one-move oversights. Before each move, ask: what changed, and what is my opponent threatening?`,
         priority: 4,
         kind: 'accuracy',
+        puzzleTheme: 'oneMove',
       });
     }
 

@@ -12,6 +12,117 @@
 	max-width: 100%;
 }
 
+/* Player panels share the board's measure, so identity and game context stay
+   visually attached to the colour they describe. The caller's orientation
+   decides which colour appears above or below the board. */
+.board-player-panel {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	width: 100%;
+	max-width: min(720px, 100%);
+	min-height: 3.4rem;
+	margin: 0.35rem auto;
+	padding: 0.45rem 0.55rem;
+	border: 1px solid var(--seam);
+	border-radius: 3px;
+	background: var(--raised);
+}
+
+.board-player-identity {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+	flex: 1 1 9rem;
+}
+
+.board-player-avatar {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2rem;
+	height: 2rem;
+	flex: 0 0 auto;
+	border: 1px solid var(--seam-strong);
+	border-radius: 50%;
+	background: var(--inset);
+	color: var(--muted);
+	font-size: 0.7rem;
+	font-weight: 700;
+	object-fit: cover;
+}
+
+.board-player-gameplay {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.board-captured-pieces {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.05rem;
+	max-width: 7.5rem;
+	overflow: hidden;
+}
+
+.board-captured-piece {
+	font-size: 1rem;
+	line-height: 1;
+}
+
+.board-captured-w {
+	color: #fff;
+	filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+}
+
+.board-captured-b {
+	color: #14181d;
+	filter: drop-shadow(0 1px 1px rgb(255 255 255 / 0.28));
+}
+
+.board-player-clock {
+	padding-left: 0.35rem;
+	border-left: 1px solid var(--seam);
+	font-family: var(--font-geist-mono), ui-monospace, monospace;
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--ink);
+}
+
+.board-game-facts {
+	display: none;
+	max-width: 42%;
+	margin: 0;
+	overflow: hidden;
+	color: var(--dim);
+	font-size: 0.7rem;
+	line-height: 1.25;
+	text-align: right;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+	.board-game-facts {
+		display: block;
+	}
+}
+
+@media (max-width: 420px) {
+	.board-player-panel {
+		gap: 0.45rem;
+		padding-inline: 0.4rem;
+	}
+
+	.board-captured-pieces {
+		max-width: 4.5rem;
+	}
+}
+
 .chessboard {
 	display: grid;
 	grid-template-rows: repeat(8, 1fr);

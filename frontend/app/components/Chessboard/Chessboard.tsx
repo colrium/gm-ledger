@@ -50,6 +50,31 @@ interface ChessboardProps {
 	 * `position`, which is otherwise view-only.
 	 */
 	onMoveAttempt?: (from: Square, to: Square) => boolean;
+	/** Optional player and game metadata rendered above and below the board. */
+	playerDetails?: BoardPlayerDetails;
+}
+
+export interface BoardPlayer {
+	name: string;
+	rating?: number | null;
+	avatarUrl?: string | null;
+	/** A preformatted clock value, supplied by the game mode when available. */
+	clock?: string | null;
+	label?: string | null;
+}
+
+export interface BoardGameDetails {
+	opening?: string | null;
+	playedAt?: string | null;
+	timeControl?: string | null;
+	result?: string | null;
+}
+
+export interface BoardPlayerDetails {
+	white: BoardPlayer;
+	black: BoardPlayer;
+	/** Shared game facts appear beside the player at the bottom of the board. */
+	game?: BoardGameDetails;
 }
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
@@ -63,6 +88,120 @@ const PIECE_NAMES: Record<PieceType, string> = {
 	q: "queen",
 	k: "king",
 };
+
+const PIECE_VALUES: Record<PieceType, number> = {
+	p: 1,
+	n: 3,
+	b: 3,
+	r: 5,
+	q: 9,
+	k: 0,
+};
+
+const PIECE_ICON_CLASS: Record<PieceType, string> = {
+	p: "icon-pawn",
+	n: "icon-knight",
+	b: "icon-bishop",
+	r: "icon-rook",
+	q: "icon-queen",
+	k: "icon-king",
+};
+
+const STARTING_PIECES: Record<PieceType, number> = {
+	p: 8,
+	n: 2,
+	b: 2,
+	r: 2,
+	q: 1,
+	k: 1,
+};
+
+function initials(name: string): string {
+	const letters = name
+		.trim()
+		.split(/\s+/)
+		.map((part) => part[0])
+		.filter(Boolean)
+		.slice(0, 2)
+		.join("");
+	return letters.toUpperCase() || "?";
+}
+
+function gameFacts(details: BoardGameDetails | undefined): string[] {
+	if (!details) return [];
+	return [
+		details.opening?.trim() || null,
+		details.timeControl?.trim() || null,
+		details.playedAt?.trim() || null,
+		details.result?.trim() || null,
+	].filter((value): value is string => Boolean(value));
+}
+
+function PlayerPanel({
+	colour,
+	player,
+	material,
+	captured,
+	game,
+}: {
+	colour: PieceColor;
+	player: BoardPlayer;
+	material: number;
+	captured: PieceType[];
+	game?: BoardGameDetails;
+}) {
+	const facts = gameFacts(game);
+	const colourName = colour === "w" ? "White" : "Black";
+
+	return (
+		<section className="board-player-panel" aria-label={`${colourName} player details`}>
+			<div className="board-player-identity">
+				{player.avatarUrl ? (
+					<img
+						src={player.avatarUrl}
+						alt=""
+						className="board-player-avatar"
+					/>
+				) : (
+					<span className="board-player-avatar" aria-hidden="true">
+						{initials(player.name)}
+					</span>
+				)}
+				<div className="min-w-0">
+					<p className="truncate text-sm font-medium text-ink">{player.name}</p>
+					<p className="text-[11px] text-dim">
+						{player.label ?? colourName}
+						{typeof player.rating === "number" ? ` · ${player.rating}` : ""}
+					</p>
+				</div>
+			</div>
+
+			<div className="board-player-gameplay">
+				<span className="font-mono text-[11px] text-dim" title="Material on board">
+					{material} pts
+				</span>
+				{captured.length > 0 && (
+					<span className="board-captured-pieces" aria-label={`Captured ${colour === "w" ? "black" : "white"} pieces`}>
+						{captured.map((piece, index) => (
+							<span
+								key={`${piece}-${index}`}
+								aria-hidden="true"
+								className={`piece-icon default-theme ${PIECE_ICON_CLASS[piece]} board-captured-piece board-captured-${colour === "w" ? "b" : "w"}`}
+							/>
+						))}
+					</span>
+				)}
+				{player.clock && <span className="board-player-clock">{player.clock}</span>}
+			</div>
+
+			{facts.length > 0 && (
+				<p className="board-game-facts" title={facts.join(" · ")}>
+					{facts.join(" · ")}
+				</p>
+			)}
+		</section>
+	);
+}
 
 interface SquareProps {
 	notation: Square;
@@ -171,6 +310,7 @@ export function Chessboard({
 	squareClasses = {},
 	onMovePlayed,
 	onMoveAttempt,
+	playerDetails,
 }: ChessboardProps) {
 	const ctx = useContext(ChessGameContext);
 	const fen = position ?? ctx?.fen ?? STARTING_FEN;
@@ -188,6 +328,33 @@ export function Chessboard({
 		const chess = new Chess(fen);
 		return chess.board();
 	}, [fen]);
+
+	const material = useMemo(() => {
+		const points: Record<PieceColor, number> = { w: 0, b: 0 };
+		const present: Record<PieceColor, Record<PieceType, number>> = {
+			w: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 },
+			b: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 },
+		};
+		for (const row of board) {
+			for (const piece of row) {
+				if (!piece) continue;
+				points[piece.color] += PIECE_VALUES[piece.type];
+				present[piece.color][piece.type]++;
+			}
+		}
+		const captured = (colour: PieceColor): PieceType[] => {
+			const opponent: PieceColor = colour === "w" ? "b" : "w";
+			return (Object.keys(STARTING_PIECES) as PieceType[]).flatMap((type) =>
+				Array.from({
+					length: Math.max(0, STARTING_PIECES[type] - present[opponent][type]),
+				}, () => type),
+			);
+		};
+		return {
+			w: { points: points.w, captured: captured("w") },
+			b: { points: points.b, captured: captured("b") },
+		};
+	}, [board]);
 
 	/** The king square of the side in check, so the board can mark it. */
 	const checkedKing = useMemo(() => {
@@ -359,8 +526,21 @@ export function Chessboard({
 		],
 	);
 
+	const topColour: PieceColor = orientation === "w" ? "b" : "w";
+	const bottomColour: PieceColor = orientation;
+	const playerFor = (colour: PieceColor) =>
+		colour === "w" ? playerDetails?.white : playerDetails?.black;
+
 	return (
 		<div className="w-full">
+			{playerDetails && playerFor(topColour) && (
+				<PlayerPanel
+					colour={topColour}
+					player={playerFor(topColour)!}
+					material={material[topColour].points}
+					captured={material[topColour].captured}
+				/>
+			)}
 			<div className="chessboard-container">
 				<div className={`chessboard orientation-${orientation} theme-${theme}`}>
 					{grid}
@@ -373,6 +553,15 @@ export function Chessboard({
 					/>
 				)}
 			</div>
+			{playerDetails && playerFor(bottomColour) && (
+				<PlayerPanel
+					colour={bottomColour}
+					player={playerFor(bottomColour)!}
+					material={material[bottomColour].points}
+					captured={material[bottomColour].captured}
+					game={playerDetails.game}
+				/>
+			)}
 		</div>
 	);
 }

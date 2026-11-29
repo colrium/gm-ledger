@@ -107,6 +107,27 @@ export function BotGame() {
 		[bots, botId],
 	);
 	const botColor: Color = playerColor === "w" ? "b" : "w";
+	const boardPlayers = useMemo(
+		() => ({
+			white:
+				playerColor === "w"
+					? { name: "You", label: "White" }
+					: {
+							name: bot?.label ?? "Bot",
+							rating: bot?.rating,
+							label: "White",
+						},
+			black:
+				playerColor === "b"
+					? { name: "You", label: "Black" }
+					: {
+							name: bot?.label ?? "Bot",
+							rating: bot?.rating,
+							label: "Black",
+						},
+		}),
+		[bot?.label, bot?.rating, playerColor],
+	);
 
 	/**
 	 * Side to move from the FEN. Game-over state comes from the context, not a
@@ -344,6 +365,7 @@ export function BotGame() {
 				<Chessboard
 					orientation={orientation}
 					showCoordinates
+					playerDetails={boardPlayers}
 					disabled={!canPlay}
 					playableColor={playerColor}
 					lastMove={lastMove ? [lastMove.from, lastMove.to] : []}

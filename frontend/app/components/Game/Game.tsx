@@ -14,7 +14,14 @@ export function ChessGame() {
 	return (
 		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
 			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
-				<Chessboard orientation={orientation} showCoordinates />
+				<Chessboard
+					orientation={orientation}
+					showCoordinates
+					playerDetails={{
+						white: { name: "White player", label: "White" },
+						black: { name: "Black player", label: "Black" },
+					}}
+				/>
 				<div className="flex flex-wrap items-center gap-2">
 					<Button onClick={flipOrientation} size="sm">
 						<Icon name="flip" size={14} />

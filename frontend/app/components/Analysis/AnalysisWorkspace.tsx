@@ -5,7 +5,10 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo } from "react";
 import { Icon } from "@/app/components/icons";
-import { Chessboard } from "@/app/components/Chessboard/Chessboard";
+import {
+	Chessboard,
+	type BoardPlayerDetails,
+} from "@/app/components/Chessboard/Chessboard";
 import { EvalBar } from "./EvalBar";
 import { BestMoveArrow } from "./BestMoveArrow";
 import { GameAnalysisPanel } from "./GameAnalysisPanel";
@@ -58,6 +61,17 @@ function formatPawns(value: number | undefined): string {
 	return `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
 }
 
+function formatPlayedAt(value: string | null | undefined): string | null {
+	if (!value) return null;
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return null;
+	return date.toLocaleDateString(undefined, {
+		month: "short",
+		day: "numeric",
+		year: "numeric",
+	});
+}
+
 export function AnalysisWorkspace() {
 	const {
 		moves,
@@ -96,6 +110,42 @@ export function AnalysisWorkspace() {
 	const currentSan = currentPly > 0 ? moves[currentPly - 1] : null;
 	const severity = currentPly > 0 ? classifyLoss(lossForCurrentMove) : null;
 	const currentExplanation = evals[currentPly]?.explanation;
+	const boardPlayers = useMemo<BoardPlayerDetails>(() => {
+		if (!gameDetails) {
+			return {
+				white: { name: SAMPLE_GAME_META.white, label: "White" },
+				black: { name: SAMPLE_GAME_META.black, label: "Black" },
+				game: {
+					opening: SAMPLE_GAME_META.opening,
+					playedAt: SAMPLE_GAME_META.detail,
+				},
+			};
+		}
+		const timeControl = [
+			gameDetails.timeControl,
+			gameDetails.timeClass?.toLowerCase(),
+		]
+			.filter(Boolean)
+			.join(" · ");
+		return {
+			white: {
+				name: gameDetails.whiteUsername?.trim() || "White player",
+				rating: gameDetails.whiteRating,
+				label: gameDetails.account?.username === gameDetails.whiteUsername ? "You" : "White",
+			},
+			black: {
+				name: gameDetails.blackUsername?.trim() || "Black player",
+				rating: gameDetails.blackRating,
+				label: gameDetails.account?.username === gameDetails.blackUsername ? "You" : "Black",
+			},
+			game: {
+				opening: gameDetails.openingName,
+				playedAt: formatPlayedAt(gameDetails.playedAt),
+				timeControl: timeControl || null,
+				result: gameDetails.result ?? null,
+			},
+		};
+	}, [gameDetails]);
 
 	/**
 	 * Only the analysed move rows carry a classification. A key moment is an
@@ -204,6 +254,7 @@ export function AnalysisWorkspace() {
 						orientation={orientation}
 						lastMove={lastMove}
 						showCoordinates
+						playerDetails={boardPlayers}
 					/>
 					<BestMoveArrow
 						bestMoveUci={bestMoveForCurrent}

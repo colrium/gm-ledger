@@ -98,7 +98,7 @@
 	box-shadow: inset 0 0 0 100px var(--board-mark-soft);
 }
 
-/* In check: the danger colour, as a wash plus a ring — no pulsing. */
+/* In check: the danger colour, as a wash plus a ring: no pulsing. */
 .square-in-check {
 	box-shadow:
 		inset 0 0 0 2px var(--blunder),
@@ -127,7 +127,7 @@
 }
 
 /* ============================================================================
-   COORDINATES — outside the playing surface, in the seam
+   COORDINATES: outside the playing surface, in the seam
    ============================================================================ */
 
 .square-file-label,

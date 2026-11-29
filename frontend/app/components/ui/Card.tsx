@@ -1,7 +1,7 @@
 import React from "react";
 
 /**
- * Panel — the one container in this product. Flat ground, a 1px seam, no
+ * Panel: the one container in this product. Flat ground, a 1px seam, no
  * shadow and no radius large enough to read as a "card". Cards are avoided
  * as page structure; panels hold regions of one surface.
  */
@@ -51,7 +51,7 @@ export function PanelBody({
 	return <div className={`p-4 ${className}`}>{children}</div>;
 }
 
-/** Page heading. No kicker above it — the heading carries its own weight. */
+/** Page heading. No kicker above it: the heading carries its own weight. */
 export function PageTitle({
 	title,
 	description,

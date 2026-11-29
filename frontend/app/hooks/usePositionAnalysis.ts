@@ -48,7 +48,7 @@ export function usePositionAnalysis() {
 					setEval(ply, {
 						fen,
 						evalPawns: toWhitePawns(result, fen),
-						// The engine's suggestion for the side to move HERE —
+						// The engine's suggestion for the side to move HERE -
 						// i.e. the best move in the position BEFORE the move
 						// at this ply. Required by the best-move arrow.
 						bestMove: result.bestMove,

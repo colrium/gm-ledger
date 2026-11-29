@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { Chess } from "chess.js";
 
 /**
- * Stored-analysis end-to-end test — seed → run → reload → hydrated graph.
+ * Stored-analysis end-to-end test: seed → run → reload → hydrated graph.
  *
  * The backend contract is mocked at the network boundary so the test needs no
  * Nest server or Stockfish binary, but everything above the wire is the real
@@ -14,7 +14,7 @@ const GAME_ID = "seed-game";
 const LINE = ["e4", "e5", "Nf3", "Nc6"];
 const PGN = "[Event \"e2e\"]\n[White \"seed\"]\n[Black \"seed\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 *";
 
-/** FENs after 0..4 plies, from chess.js — the same positions the app replays. */
+/** FENs after 0..4 plies, from chess.js: the same positions the app replays. */
 function fensAfterPlies(): string[] {
 	const chess = new Chess();
 	const fens = [chess.fen()];

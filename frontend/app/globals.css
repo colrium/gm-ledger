@@ -40,7 +40,7 @@
 	--accent-soft: rgb(76 141 255 / 0.14);
 	--accent-line: rgb(76 141 255 / 0.42);
 
-	/* Severity ramp — identical hue steps in both themes. */
+	/* Severity ramp: identical hue steps in both themes. */
 	--best: #3fb27f;
 	--excellent: #7cb342;
 	--good: #b9a73b;
@@ -61,7 +61,7 @@
 	--board-coord: #2f3542;
 
 	/* Eval rail. The rail is a data encoding, so its two shares are their own
-	   steps rather than the board's — borrowing the squares put white at 1.02:1
+	   steps rather than the board's: borrowing the squares put white at 1.02:1
 	   against the light canvas and left the division unreadable in both themes.
 	   These read against the canvas they sit on, and against each other. */
 	--eval-white: #e7eaef;
@@ -248,7 +248,7 @@
 }
 
 @layer components {
-	/* Small tracked caps label every region. Not a kicker above a heading —
+	/* Small tracked caps label every region. Not a kicker above a heading -
 	   it stands alone at the top of a panel. */
 	.panel-label {
 		font-size: 11px;

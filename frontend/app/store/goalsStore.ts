@@ -47,7 +47,7 @@ const toItem = (goal: CoachingGoal): CoachingGoalItem => ({
 /**
  * Goals live in the backend (`CoachingGoal`), scoped to the signed-in user's
  * token, so they survive a reload and follow the account across devices. When
- * signed out there is nothing to persist against — the list stays empty and
+ * signed out there is nothing to persist against: the list stays empty and
  * mutations report why.
  */
 export const useGoalsStore = create<GoalsState>()((set, get) => ({

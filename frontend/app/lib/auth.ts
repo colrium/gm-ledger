@@ -2,7 +2,7 @@
  * Client for the backend auth endpoints (username + password → bearer token).
  *
  * The token is persisted in localStorage (`gml-auth`) so analysis and
- * library pages survive reloads. All state lives on the window — there is no
+ * library pages survive reloads. All state lives on the window: there is no
  * server-side session, so callers must treat `userId`/`token` as client-only.
  */
 
@@ -95,7 +95,7 @@ export function authHeaders(): Record<string, string> {
 	return session ? { Authorization: `Bearer ${session.token}` } : {};
 }
 
-/** `gml.<userId>.<expiry>.<sig>` — extract the userId from a token. */
+/** `gml.<userId>.<expiry>.<sig>`: extract the userId from a token. */
 export function userIdFromToken(token: string): string | null {
 	const parts = token.split(".");
 	return parts.length === 4 && parts[0] === "gml" ? (parts[1] ?? null) : null;

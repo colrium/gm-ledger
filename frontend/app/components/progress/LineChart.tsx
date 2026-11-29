@@ -10,7 +10,7 @@ export interface TrendPoint {
  * a baseline, three reference rules and end labels, so a reader can judge slope
  * and level without a tooltip. The last value is called out because that is the
  * number the player came for. A single point is drawn on its own (centred, no
- * slope) — one played day is real data, not a missing chart.
+ * slope): one played day is real data, not a missing chart.
  */
 export function LineChart({
 	series,
@@ -30,7 +30,7 @@ export function LineChart({
 	if (points.length === 0) {
 		return (
 			<p className="py-10 text-center text-xs text-dim">
-				Not enough data yet — sync games and analyze a few first.
+				Not enough data yet: sync games and analyze a few first.
 			</p>
 		);
 	}

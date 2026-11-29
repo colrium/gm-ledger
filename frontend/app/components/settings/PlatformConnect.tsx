@@ -27,7 +27,7 @@ const PLATFORMS: { id: PlatformName; label: string; hint: string }[] = [
 /**
  * Connect a platform, then manage what is connected. Removing an account is a
  * destructive act, so it is the only control on its row and it carries the
- * danger treatment — it never sits beside a primary action.
+ * danger treatment: it never sits beside a primary action.
  */
 export function PlatformConnect() {
 	const accounts = useLinkedAccounts();
@@ -113,7 +113,7 @@ export function PlatformConnect() {
 				kind: "ok",
 				text:
 					gamesDeleted > 0
-						? `${account.username} disconnected — ${gamesDeleted} imported games removed.`
+						? `${account.username} disconnected: ${gamesDeleted} imported games removed.`
 						: `${account.username} disconnected.`,
 			});
 		} catch (err) {
@@ -149,7 +149,7 @@ export function PlatformConnect() {
 			await refresh();
 			setMessage({
 				kind: "ok",
-				text: `${a.username}: Lichess token saved — private games can be imported.`,
+				text: `${a.username}: Lichess token saved: private games can be imported.`,
 			});
 		} catch (err) {
 			setMessage({ kind: "err", text: (err as Error).message });
@@ -263,8 +263,8 @@ export function PlatformConnect() {
 						</div>
 						{!userId && (
 							<p className="text-xs text-dim">
-								Sign in from the top bar to link an account —
-								imports are stored against your user.
+								Sign in from the top bar to link an account. Imports are stored
+								against your user.
 							</p>
 						)}
 						<p className="text-xs text-dim">

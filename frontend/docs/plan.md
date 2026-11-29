@@ -1,4 +1,4 @@
-# GML Frontend — Milestone Plan
+# GML Frontend: Milestone Plan
 
 Ordered milestones for the Next.js app. Agents implement **one milestone per
 handoff**, check items off, and leave notes in each milestone's Notes section.
@@ -9,7 +9,7 @@ Legend: `[ ]` todo · `[x]` done (verified) · `[-]` struck through (explain why
 
 ---
 
-## Milestone 0 — chess.js migration & solid board foundation ✅ *done in initial setup*
+## Milestone 0: chess.js migration & solid board foundation ✅ *done in initial setup*
 
 - [x] Install `chess.js`; remove `react-chessboard` dependency
 - [x] Delete hand-rolled chess logic (`app/core` Board/Square/FenParser/PositionEvaluator/pieces)
@@ -23,11 +23,11 @@ Legend: `[ ]` todo · `[x]` done (verified) · `[-]` struck through (explain why
 
 **Notes**: All legality (incl. checkmates, en passant, castling) is delegated to
 chess.js. Rendering parses the FEN via a throwaway `Chess` instance in
-`Chessboard` — fine for now; Milestone 2 replaces with incremental updates.
+`Chessboard`: fine for now; Milestone 2 replaces with incremental updates.
 
 ---
 
-## Milestone 1 — App shell, routing & design system ✅ *2026-10-02*
+## Milestone 1: App shell, routing & design system ✅ *2026-10-02*
 
 - [x] Set up route groups: `/` (dashboard), `/play`, `/analyze`, `/progress`, `/settings`
 - [x] Global layout: sidebar nav + top bar with connection status (backend health ping)
@@ -35,7 +35,7 @@ chess.js. Rendering parses the FEN via a throwaway `Chess` instance in
 - [x] Shared UI primitives: `Button`, `Card`, `Panel`, `Tabs`, `Modal`, `Spinner`
 - [x] Error + loading boundaries (`error.tsx`, `loading.tsx`) for each route
 - [x] Accessibility pass on board: keyboard navigation of squares, ARIA labels for pieces
-- [-] ESLint rule additions: enforce `"use client"` correctness, no direct `new Chess()` outside context (custom rule or lint boundary) — *struck: react-hooks v6 flat-config rules already catch client/server misuse, and a custom no-new-Chess rule needs an internal plugin scaffold; deferred to M5 where test tooling lands. Convention documented in AGENTS.md instead.*
+- [-] ESLint rule additions: enforce `"use client"` correctness, no direct `new Chess()` outside context (custom rule or lint boundary): *struck: react-hooks v6 flat-config rules already catch client/server misuse, and a custom no-new-Chess rule needs an internal plugin scaffold; deferred to M5 where test tooling lands. Convention documented in AGENTS.md instead.*
 
 **Acceptance**: navigating the shell feels like an app, not a single page; theme
 switches live; board is keyboard-operable.
@@ -50,7 +50,7 @@ switches live; board is keyboard-operable.
 
 ---
 
-## Milestone 2 — Analysis workspace (board-centric) ✅ *2026-10-02*
+## Milestone 2: Analysis workspace (board-centric) ✅ *2026-10-02*
 
 - [x] PGN import screen: paste PGN / upload file / load from backend by gameId
 - [x] Move list with clickable SAN pairs; jumping to any ply (chess.js `Chess` replay from start)
@@ -58,25 +58,25 @@ switches live; board is keyboard-operable.
 - [x] Eval graph (SVG sparkline of `MoveAnalysis.evalAfter` per ply) with blunder markers
 - [x] Best-move arrow overlay from engine `bestMove` UCI at current ply
 - [x] Playback controls: ⏮ ◀ ▶ ⏭ + keyboard arrows; auto-play with speed control
-- [x] Socket integration: render `analyze:progress`/`analyze:complete` — the client-triggered `analyze:request` was removed on 2026-11-29; runs start via `POST /api/analysis/:gameId/run` so they go through the queue, and the socket handshake now carries the bearer token.
+- [x] Socket integration: render `analyze:progress`/`analyze:complete`: the client-triggered `analyze:request` was removed on 2026-11-29; runs start via `POST /api/analysis/:gameId/run` so they go through the queue, and the socket handshake now carries the bearer token.
 - [x] Flip board, hide/show coordinates, theme picker persisted to localStorage
 
 **Acceptance**: a user can paste a PGN, watch analysis stream in, step through
 moves with eval bar/graph and best-move arrows.
 
 **Notes** (2026-10-02):
-- Deviations: "load from backend by gameId" deferred until M3 games library exists (needs an API client + auth context — noted there). Socket events are wired for *progress display* only; per-position evals use `POST /api/engine/evaluate` (REST) because the WS gateway analyzes full PGNs, not single FENs. Auto-play speed control folded into playback controls (⏮◀▶⏭ + arrows); no separate speed widget yet.
+- Deviations: "load from backend by gameId" deferred until M3 games library exists (needs an API client + auth context: noted there). Socket events are wired for *progress display* only; per-position evals use `POST /api/engine/evaluate` (REST) because the WS gateway analyzes full PGNs, not single FENs. Auto-play speed control folded into playback controls (⏮◀▶⏭ + arrows); no separate speed widget yet.
 - Architecture: `useAnalysisStore` (zustand, `app/store/analysisStore.ts`) holds moves/currentPly/eval cache; `fenAtPly()` replays via chess.js. `usePositionAnalysis` fetches evals for positions around the current ply with a ply→eval cache so stepping is instant after first view.
-- `Chessboard` gained a controlled `position` prop (view-only mode, ignores context) — play mode unchanged at `/play`.
+- `Chessboard` gained a controlled `position` prop (view-only mode, ignores context): play mode unchanged at `/play`.
 - `BestMoveArrow`/`EvalBar`/`EvalGraph`/`MoveNav`/`PgnImport` live in `app/components/Analysis/`.
 - Gotcha: eval arrows need the engine's best move for the position *before* the current ply; we read `bestMove` from the backend evaluate response (last info line).
-- 2026-11-28: stored analysis is now used, closing the "load from backend by gameId" gap from the M2 deviations. `fetchStoredAnalysis`/`runAnalysis` (`app/lib/analysisApi.ts`) call `GET /api/analysis/:gameId` and `POST /api/analysis/:gameId/run`; `/analyze?gameId=` loads the game and its stored analysis together, and `evalRecordFromAnalysis` (`app/lib/evalMath.ts`) hydrates the existing `evals` map from the persisted rows — so the eval graph, per-move severity dots, before/after numbers and best-move arrow all render from the server with no per-click engine calls. `GameAnalysisPanel` (right rail, only for library games) runs/re-runs analysis and shows stored accuracy + blunder/mistake/inaccuracy counts. Live `usePositionAnalysis` remains as the fallback for games/PGNs with no stored analysis. Note the backend's `POST /run` is synchronous and returns the aggregate row without `moves`, so the   client re-reads `GET /api/analysis/:gameId` afterwards; the request gets a 10-minute timeout (depth 16 over a full game).
-- 2026-11-28 (follow-up): run state is now read from the stored row instead of assumed. `applyStoredAnalysis` (`app/lib/applyStoredAnalysis.ts`) is the single place that writes a fetched row into the store and hydrates `evals` **only** when `status === "COMPLETED"` — a `FAILED` row can still carry the previous run's move rows (the backend deletes them only inside the success transaction), and a `PENDING`/`RUNNING` row has none, so hydrating either one drew a finished analysis that did not exist. `analyze/page.tsx` and `GameAnalysisPanel` both go through it. The panel now has explicit queued/running and failed branches (no accuracy numbers in either), polls an in-flight row every 4s for up to ~10 min so "running" resolves itself, and refreshes the stored state after a failed run so the old summary is not left on screen. Tests: `app/lib/applyStoredAnalysis.test.ts` (3 cases).
+- 2026-11-28: stored analysis is now used, closing the "load from backend by gameId" gap from the M2 deviations. `fetchStoredAnalysis`/`runAnalysis` (`app/lib/analysisApi.ts`) call `GET /api/analysis/:gameId` and `POST /api/analysis/:gameId/run`; `/analyze?gameId=` loads the game and its stored analysis together, and `evalRecordFromAnalysis` (`app/lib/evalMath.ts`) hydrates the existing `evals` map from the persisted rows: so the eval graph, per-move severity dots, before/after numbers and best-move arrow all render from the server with no per-click engine calls. `GameAnalysisPanel` (right rail, only for library games) runs/re-runs analysis and shows stored accuracy + blunder/mistake/inaccuracy counts. Live `usePositionAnalysis` remains as the fallback for games/PGNs with no stored analysis. Note the backend's `POST /run` is synchronous and returns the aggregate row without `moves`, so the   client re-reads `GET /api/analysis/:gameId` afterwards; the request gets a 10-minute timeout (depth 16 over a full game).
+- 2026-11-28 (follow-up): run state is now read from the stored row instead of assumed. `applyStoredAnalysis` (`app/lib/applyStoredAnalysis.ts`) is the single place that writes a fetched row into the store and hydrates `evals` **only** when `status === "COMPLETED"`: a `FAILED` row can still carry the previous run's move rows (the backend deletes them only inside the success transaction), and a `PENDING`/`RUNNING` row has none, so hydrating either one drew a finished analysis that did not exist. `analyze/page.tsx` and `GameAnalysisPanel` both go through it. The panel now has explicit queued/running and failed branches (no accuracy numbers in either), polls an in-flight row every 4s for up to ~10 min so "running" resolves itself, and refreshes the stored state after a failed run so the old summary is not left on screen. Tests: `app/lib/applyStoredAnalysis.test.ts` (3 cases).
 - 2026-11-29 (game details): `/analyze?gameId=` now keeps the full `GET /api/games/:id` row in `useAnalysisStore.gameDetails` (`GameDetail` in `app/lib/api.ts`, previously typed as `{id, pgn}`) and renders `GameDetailsPanel` above Review: White/Black names (the linked account's player is marked "you") and ratings, platform plus the linked account, result, time control/class/rated, opening, played date, origin, end reason, and a link back to the original game (chess.com stores the URL in `externalId`, Lichess stores the id so the URL is built). Gotcha: adapters produce a **white-centric** result, but the import path stores `toUserPerspective(...)` (`platforms.service.ts`), so `Game.result` is already relative to the linked account and must not be inverted again; the panel only derives the account's colour for the "you" marker. `loadMoves` clears the details, so a pasted PGN never inherits the previous game's metadata; the panel is hidden in that case and shows the labelled Anderssen–Kieseritzky study metadata for the sample. Tests: `GameDetailsPanel.test.tsx` (7 cases).
 
 ---
 
-## Milestone 3 — Platform connections & game library ✅ *2026-10-02*
+## Milestone 3: Platform connections & game library ✅ *2026-10-02*
 
 - [x] Settings → platform connection forms (chess.com / Lichess username), calls `POST /api/platforms/link` + `/sync`
 - [x] Import progress UX (optimistic list, sync result summary)
@@ -89,30 +89,30 @@ opens any of them in the analysis workspace.
 
 **Notes** (2026-10-02):
 - `PlatformConnect` (settings) handles link + first sync + re-sync; `GameLibrary` at `/library` (added to nav) filters by speed/text and links `Analyze →` to `/analyze?gameId=…`.
-- `analyze` page consumes `gameId` via `useSearchParams` (wrapped in Suspense) and loads the PGN from `GET /api/games/:id` — falls back silently to manual import when the backend is down.
+- `analyze` page consumes `gameId` via `useSearchParams` (wrapped in Suspense) and loads the PGN from `GET /api/games/:id`: falls back silently to manual import when the backend is down.
 - `useAccountStore` (zustand + persist) holds linked accounts under a `dev-user` id until backend auth lands (backend M5); then swap in the real user id.
-- Deviations: result filter UI ships but shows UNKNOWN until backend M3 lands user-perspective results (noted as their milestone item); URL-synced filter state simplified to plain component state — swap to `nuqs`-style searchParams sync if deep-linking filters becomes needed.
+- Deviations: result filter UI ships but shows UNKNOWN until backend M3 lands user-perspective results (noted as their milestone item); URL-synced filter state simplified to plain component state: swap to `nuqs`-style searchParams sync if deep-linking filters becomes needed.
 - Gotcha: `api.listGames` expects the backend `GET /api/games?accountId=…` to return an array; adjust mapping there if its response shape changes.
-- 2026-11-27: the `dev-user` deferral above is closed — `useAccountStore` now binds to the signed-in backend user (see the dated note in Milestone 4).
+- 2026-11-27: the `dev-user` deferral above is closed: `useAccountStore` now binds to the signed-in backend user (see the dated note in Milestone 4).
 
 ---
 
-## Milestone 4 — Progress dashboard & coaching insights ✅ *2026-10-02*
+## Milestone 4: Progress dashboard & coaching insights ✅ *2026-10-02*
 
 - [x] Progress page: rating timeline chart, accuracy trend, win-rate donut
 - [x] Pattern cards from backend: top blunder squares/phases, worst openings, time-trouble stats
 - [x] Coaching goal list (create/complete) backed by `CoachingGoal`
-- [x] Suggestion feed: prioritized improvement suggestions — reads `GET /api/progress/suggestions` (backend rules) since 2026-11-29; the local session heuristic is gone.
+- [x] Suggestion feed: prioritized improvement suggestions: reads `GET /api/progress/suggestions` (backend rules) since 2026-11-29; the local session heuristic is gone.
 - [x] Empty states + onboarding checklist for new users (connect account → import → first analysis)
 
 **Acceptance**: a returning user sees whether they're improving and what to fix next.
 
 **Notes** (2026-10-02):
-- Deviations: charts are dependency-free inline SVG (`LineChart` in ProgressDashboard) — a win-rate *donut* simplified to a summary stat card; pattern cards render from backend data once backend M4's detection service lands (empty state now); goals persist via localStorage (`goalsStore`) instead of the `CoachingGoal` table until backend auth (M5) — swap the store methods for API calls then.
+- Deviations: charts are dependency-free inline SVG (`LineChart` in ProgressDashboard): a win-rate *donut* simplified to a summary stat card; pattern cards render from backend data once backend M4's detection service lands (empty state now); goals persist via localStorage (`goalsStore`) instead of the `CoachingGoal` table until backend auth (M5): swap the store methods for API calls then.
 - Suggestion feed runs a local heuristic engine over the session's eval cache (blunder rate → tactics nudge, review habit) and supports "Set as goal" adoption.
 - Onboarding empty states: progress page prompts to connect an account; library empty state links to settings.
 - Gotcha: `progressApi` tolerates an offline backend (returns null) so the dashboard always renders; the eslint-disable on the effect dep in ProgressDashboard is intentional (load-once-on-link).
-- 2026-11-27 — deferred auth integration finished (this note closed the M3 `dev-user`
+- 2026-11-27: deferred auth integration finished (this note closed the M3 `dev-user`
   and M4 `localStorage` goals deferrals):
   - `accountStore` holds `userId` (null when signed out) + `accountsOwner`, and
     `setUser()` is called from `AppShell` on mount and after the login modal. A
@@ -123,7 +123,7 @@ opens any of them in the analysis workspace.
   - `goalsStore` is server-backed: `load()` / `addGoal()` / `removeGoal()` call
     `goalsApi` (`GET /api/goals?userId=`, `POST /api/goals`, `DELETE /api/goals/:id?userId=`)
     with the bearer token from `lib/auth.ts`; the `userId` comes from the token, never
-    from props. The list is no longer persisted — the backend is the source of truth —
+    from props. The list is no longer persisted: the backend is the source of truth -
     and `load()` is guarded by `loadedFor` so the dashboard and progress page share one
     fetch. Adoption is tracked by storing the suggestion id in the goal's `target`
     column, so "Goal set" survives a reload with no local state.
@@ -135,10 +135,10 @@ opens any of them in the analysis workspace.
     list empty afterwards). The *create-from-UI* path was not clicked through because
     adopting a suggestion needs an analyzed game in the session store; the create call
     was exercised with the exact payload the store sends.
-  - Gotcha: the API only boots far enough to listen when an engine is available — with
+  - Gotcha: the API only boots far enough to listen when an engine is available: with
     `STOCKFISH_PATH` missing it loops on worker respawn and never answers `/api/health`.
     For frontend-only work run it with `ENGINE_POOL_SIZE=0` (engine reports `down`).
-- 2026-11-29 — the pattern/suggestion gap closed:
+- 2026-11-29: the pattern/suggestion gap closed:
   - `progressApi` gained `patterns()` / `suggestions()`; `/progress` loads both per
     signed-in user, and `lib/coaching.ts` maps the report into the existing cards and
     suggestion rows (pure mapper, 7 vitest cases).
@@ -149,11 +149,11 @@ opens any of them in the analysis workspace.
     patterns and suggestions (a cached, read-only payload). Goal seeding moved to the
     backend's snapshot write path, so there is no `seeded` flag and no forced goal reload.
   - Verified in the browser on `/progress` as `dev`: `/api/progress/patterns` and
-    `/api/progress/suggestions` both 200, and the backend's own "Solid baseline — keep the
+    `/api/progress/suggestions` both 200, and the backend's own "Solid baseline: keep the
     volume up" suggestion rendered. That account's report has no pattern cards (2 clean
     games, 17.1 cp average opening loss), so a populated card set was not seen live; the
     mapping is covered by unit tests.
-- 2026-11-29 — from advice to practice, and honest dashboard numbers:
+- 2026-11-29: from advice to practice, and honest dashboard numbers:
   - Each suggestion now keeps the backend's `puzzleTheme` and renders a "Drill this" link
     to `/puzzles?theme=…` beside "Set as goal" (`SuggestionFeed`, 2 component tests);
     info suggestions still show neither action.
@@ -162,7 +162,7 @@ opens any of them in the analysis workspace.
     soon as real data exists. Browser check: the `dev` account's dashboard now shows
     "2 games / 94.3%" with no Sample banner (it previously showed 63 synthetic games).
     A single snapshot is still "not enough data" for the trend charts, by design.
-  - 2026-11-29 — snapshots became per-day (backfilled from `playedAt`) and the backend no
+  - 2026-11-29: snapshots became per-day (backfilled from `playedAt`) and the backend no
     longer writes a row for a day with no games (the cron and `POST /snapshot` skip it and
     clear a zero-game row an older pass left). So a chart point always corresponds to a
     day that was played, and `/progress` for `dev` now reads 1 row (`2026-11-28`, 2 games,
@@ -171,14 +171,14 @@ opens any of them in the analysis workspace.
     played day sees their number rather than "Not enough data yet"; only a series with no
     numeric point at all keeps that empty state. Component test: `LineChart.test.tsx`
     (single point renders, null-only series keeps the message).
-  - 2026-11-29 — library shows what was imported:
+  - 2026-11-29: library shows what was imported:
     - `api.listGames` followed only the first page (`take=50`) and the table rendered
       `filtered.slice(0, 100)`, so a synced archive larger than 50 games looked truncated.
       It now walks the backend's `nextCursor` pages (200 per request) and the table shows
       100 rows with a "Showing 100 of N" + "Show more" footer (+200 per click).
     - The library loads on mount instead of waiting for "Load games", and hydrates the
       linked-account cache from the server when it is empty (`toLinkedAccounts`, shared with
-      Settings) — a fresh browser used to show "No linked account yet" over a full archive
+      Settings): a fresh browser used to show "No linked account yet" over a full archive
       even though the server had the link.
     - Verified in the browser as a fresh user with 101 imported chess.com games: the
       library auto-loaded, header `GAMES · CHESS.COM · CHESSKID`, `101 of 101`, 100 rows,
@@ -186,7 +186,7 @@ opens any of them in the analysis workspace.
 
 ---
 
-## Milestone 5 — Polish, testing & hardening ✅ *2026-10-02*
+## Milestone 5: Polish, testing & hardening ✅ *2026-10-02*
 
 - [x] Vitest + React Testing Library setup
 - [x] Component tests: Chessboard move flows (incl. promotion, checkmate banner)
@@ -207,21 +207,21 @@ opens any of them in the analysis workspace.
   E2E: 20 passing (6 routes × click-to-move, promotion, checkmate, overflow) across desktop + Pixel 7 projects.
 - **Playwright uses `channel: "chrome"`** (system Google Chrome) because the Playwright
   browser CDN is unreachable from this machine. No `playwright install` needed locally.
-- **Bug fixed — `ChessProvider` ignored `initialFen` for move generation.** It rendered
+- **Bug fixed: `ChessProvider` ignored `initialFen` for move generation.** It rendered
   `initialFen` but kept `new Chess()` (start position) internally, so `makeMove` silently
   failed for any non-start position. Now `new Chess(initialFen)`. Caught by the promotion test.
-- **Bug fixed — the GLM piece icon font was lost in the M0 chess.js migration.** `globals.css`
+- **Bug fixed: the GLM piece icon font was lost in the M0 chess.js migration.** `globals.css`
   had been reduced to Tailwind + the dark variant, so `PieceComponent` rendered empty spans
   and the board had *no visible pieces at all*. Restored the `@font-face` (base64 data URI),
   `--icon-*` codepoints, `@font-palette-values` and `.icon-*::before` rules from git history
   (commit `3603167`). `PieceComponent` now also passes the `default-theme` class that activates
-  the font-palette — it had been dropped when the component was rewritten.
+  the font-palette: it had been dropped when the component was rewritten.
   **If pieces ever render blank again, check this first.**
-- **Bug fixed — the board collapsed to 0px on `/analyze`.** `lg:grid-cols-[auto_320px]` gave the
+- **Bug fixed: the board collapsed to 0px on `/analyze`.** `lg:grid-cols-[auto_320px]` gave the
   board column an `auto` track, which cannot resolve a `width: 100%` board. Changed to
   `lg:grid-cols-[minmax(0,1fr)_320px]` and gave the board column + inner wrapper definite widths.
 - Performance: the 64 squares are now a memoized `<Square>` component; the grid is `useMemo`'d
-  and the click handler is passed through a ref (synced in an effect — writing it during render
+  and the click handler is passed through a ref (synced in an effect: writing it during render
   trips the `react-hooks/refs` lint rule). Only changed squares re-render. Incremental FEN-diff
   rendering was not needed: the per-square memo already isolates the two squares a move touches.
 - Bundle: `EvalGraph` and `LineChart` are `next/dynamic` (with `ssr: false` + Spinner fallbacks)
@@ -229,7 +229,7 @@ opens any of them in the analysis workspace.
   `ProgressDashboard` into its own module so it can be split.
 - Responsive audit: the board is fluid (`width: 100%`, `max-width: 640px`, `aspect-ratio: 1`,
   `container-type: inline-size`) with piece glyphs sized in `cqw`, replacing the old fixed 80px
-  squares and the three fixed-size media queries (which fought the fluid board — the `@media
+  squares and the three fixed-size media queries (which fought the fluid board: the `@media
   (max-width: 480px)` block pinned squares to 40px). The sidebar collapses to a horizontal
   scroller below `md`, and the eval bar becomes a horizontal strip above the board below `sm`
   (geometry lives in the new `EvalBar.css`, driven by `--eval-white-share`; it follows the app's
@@ -239,7 +239,7 @@ opens any of them in the analysis workspace.
 
 ---
 
-## Milestone 6 — Play against the bot
+## Milestone 6: Play against the bot
 
 `/play` gains a second mode: the existing hotseat board, or a game against one
 **intermediate** bot. v1 ships a single bot on purpose; the picker renders from
@@ -260,7 +260,7 @@ not UI work.
       disabled while the bot is thinking.
 - [x] Orientation follows the player's colour and does not flip to the bot.
 - [x] "Save & analyse" posts the finished game through the existing
-      `POST /api/games` (`source: MANUAL` — the backend enum has no `LOCAL`, see
+      `POST /api/games` (`source: MANUAL`: the backend enum has no `LOCAL`, see
       Notes) and links to `/analyze?gameId=…`; prompts to sign in when signed out.
 - [x] Degraded path: backend down or an engine error → inline message with a
       retry, never a silently frozen board.
@@ -274,7 +274,7 @@ workspace.
 
 **Notes** (2026-11-28): plan only, not started. Keep the picker a select even
 with one option, so the second and third bots are data. Do not add
-client-side move generation or a WASM engine — the bot move comes from the
+client-side move generation or a WASM engine: the bot move comes from the
 backend so analysis and play share one engine. The save/analyse step rides on
 the existing stored-analysis hydration; no new analysis code.
 
@@ -329,13 +329,13 @@ UI payload (`source: MANUAL`, local `externalId`, PGN, usernames, `playedAt`,
 - **Checks**: `tsc` 0, `eslint` 0, vitest **39/39**, `next build` green (7 routes).
 - **Environment gotchas for the next agent**: system `node` is v18, which (a)
   breaks vitest 5 on `node:util`'s `styleText` and (b) crashes the backend with
-  `crypto is not defined` in `@nestjs/schedule` — put
+  `crypto is not defined` in `@nestjs/schedule`: put
   `~/.nvm/versions/node/v24.21.0/bin` on `PATH`. `next dev` (Turbopack) panics
   with `Permission denied (os error 13)` on this filesystem; `npm run dev:webpack`
   works. `backend/.env` has `PORT=0` and `CORS_ORIGIN` lists only
   `localhost:3000/3002`, so start it with `PORT=3001` and open the UI at
   `http://localhost:3000` (an origin not in that list shows as "offline").
-- **Not checked**: the bot flow was not clicked through in a browser — the running
+- **Not checked**: the bot flow was not clicked through in a browser: the running
 preview shows the signed-out degraded state (catalog 401 → "Sign in from the top
 bar to play the bot.") with a usable board. Turn logic is covered by component
 tests; HTTP contracts by the live probe.
@@ -346,7 +346,7 @@ reads the live chess.js instance and returns checkmate / stalemate /
 insufficient material / threefold repetition / fifty-move rule / draw, or
 `null` while the game runs; `BotGame` sends that and gives `resignation`
 precedence. A FEN-only helper was tried first and is wrong: repetition and the
-fifty-move rule need the move history, which a FEN does not carry — the same
+fifty-move rule need the move history, which a FEN does not carry: the same
 gap made `BotGame`'s old `new Chess(fen).isGameOver()` blind to a repetition.
 `ChessGameContext` therefore now exposes `gameOver` and `getEndReason()`, both
 from the live instance. Tests in `BotGame.test.tsx` (12): save after a
@@ -377,7 +377,7 @@ game).
   On persists `on`, and a move on `/play` applies with `AudioContext` present
   and no new console errors (the sound itself was not listened to).
 
-## Milestone 6b — Accounts & platform connections
+## Milestone 6b: Accounts & platform connections
 
 Feature list for the parts of the app that gate everything else. Login was the
 blocker: without it Settings' connect form is `disabled`, so chess.com/Lichess
@@ -389,8 +389,8 @@ connection could not be exercised from the UI at all.
 - [x] **Debug: Settings → connect chess.com in the browser** (2026-11-29).
       Connected `hikaru` from the form: "Imported 50 games (0 already
       stored)", a 50-game row, and the warning about first-import duration.
-      The library hand-off was broken for a second account — it read
-      `accounts[0]` — and now merges every linked account (52 games shown).
+      The library hand-off was broken for a second account: it read
+      `accounts[0]`: and now merges every linked account (52 games shown).
       The probe account was disconnected afterwards (cascade count shown).
 - [x] **Debug: Settings → connect Lichess** (2026-11-29). `DrNykterstein`
       imported 50 public games from the form; each Lichess row has a token
@@ -418,7 +418,7 @@ import one game → 401 without a token), with `auth.test.ts` (4) and
 "connect is disabled" follow-up; none of them is a missing adapter.
 
 **Notes** (2026-11-28, server-backed accounts): Settings is now
-server-backed — `PlatformConnect` hydrates from `GET /api/platforms` and
+server-backed: `PlatformConnect` hydrates from `GET /api/platforms` and
 Disconnect goes through `DELETE /api/platforms/:id` behind an inline
 confirmation that names the games it removes. Covered by
 `PlatformConnect.test.tsx` (2: a server-only account appears; disconnect
@@ -429,12 +429,12 @@ the 30s client timeout.
 
 ---
 
-## Milestone 7 — Solve puzzles
+## Milestone 7: Solve puzzles
 
 A tactics trainer at `/puzzles`, fed by imported Lichess puzzles and backed by
 server-judged attempts (see backend Milestone 8).
 
-- [x] `/puzzles` route + nav entry; the board opens in solve mode — the side to
+- [x] `/puzzles` route + nav entry; the board opens in solve mode: the side to
       move is the player, after the puzzle's setup move.
 - [x] Solve loop: only the player's moves are sent to
       `POST /api/puzzles/:id/attempt`; a correct move applies the server's
@@ -449,7 +449,7 @@ server-judged attempts (see backend Milestone 8).
 - [x] `/progress` card: "Weakest theme → solve puzzles" deep-links
       `/puzzles?theme=…`. *Deviation: the weakest theme comes from the
       player's own `GET /api/puzzles/stats` theme accuracy, not from the
-      coaching pattern data — backend M8 now returns a `puzzleTheme` on each
+      coaching pattern data: backend M8 now returns a `puzzleTheme` on each
       suggestion, but the card keeps the stats ranking because a coached theme
       is not guaranteed to exist in the imported slice.*
 - [x] Empty/offline states: no puzzles imported → explains
@@ -461,7 +461,7 @@ server-judged attempts (see backend Milestone 8).
 stats/streak update, and the `/progress` weak-theme link opens that theme.
 
 **Notes** (2026-11-28): plan only, not started. The frontend never judges a
-solution — it posts one UCI move and renders what the server returns. Reuse
+solution: it posts one UCI move and renders what the server returns. Reuse
 `Chessboard` in its controlled `position` mode (as `/analyze` does) instead of
 the context-driven playboard, so a wrong move can be rolled back without
 touching game history.
@@ -475,12 +475,12 @@ touching game history.
   solver passes `position={fen}` + `onMoveAttempt`, so a wrong move is refused
   by the server before the board ever advances (no undo/rollback needed).
   Promotions auto-queen in the solver (puzzles do not use the promotion dialog);
-  everything else — legal-target dots, check marking, orientation — is the
+  everything else: legal-target dots, check marking, orientation: is the
   existing board.
 - **Solve loop.** Each click is turned into UCI with a throwaway `Chess` (legal
   hints only), posted with the current FEN and `durationMs`; the server decides.
   Wrong → destination square flashes (`square-wrong`, red overlay in
-  `Chessboard.css`), message "Not the move — try again", position untouched.
+  `Chessboard.css`), message "Not the move: try again", position untouched.
   Correct → the move is applied locally and, when the server returns a reply,
   the board jumps to `reply.fen` and shows the opponent's SAN. Final correct
   move → solution panel (`san` list from the server), retries, rating/streak
@@ -506,7 +506,7 @@ touching game history.
   imported set is 5,000 puzzles (rating 1000–1800) on this machine.
 
 **Review** (2026-11-28, after M6/M6b/M7): final batch re-run after the last
-edits — backend `tsc` 0, jest **93/93** (19 suites), `lint` 0, `nest build` 0;
+edits: backend `tsc` 0, jest **93/93** (19 suites), `lint` 0, `nest build` 0;
 frontend `tsc` 0, `eslint app` 0, vitest **59/59**, `next build` green with 8
 routes. Defects found in the review and fixed:
 - *End reason*: `Save & analyse` labelled every non-resigned bot game
@@ -530,7 +530,7 @@ modal or `/puzzles`; verification is component tests + live API probes.
 
 ---
 
-## Milestone 8 — Weakness coaching on Progress
+## Milestone 8: Weakness coaching on Progress
 
 The dashboard already had charts, patterns, suggestions and goals. This
 milestone turns the backend's new weakness profile into the page's main
@@ -542,7 +542,7 @@ coaching surface and fixes the numbers that were wrong on the way in.
 - [x] Weakness cards: one row per detected weakness with its severity, the
       measured evidence, why it costs games, one practice step, a link to a game
       that shows it, the themed puzzle drill, and "Set as goal". `PatternCards`
-      renders the backend's `weaknesses` payload directly — no client-side
+      renders the backend's `weaknesses` payload directly: no client-side
       thresholds or re-detection (2026-11-29 follow-up, below).
 - [x] Goals: complete (PATCH `COMPLETED`) as well as remove; the list only shows
       ACTIVE goals, and rows carry the suggestion detail.
@@ -588,7 +588,7 @@ against. Checks: `tsc` 0, eslint 0, vitest **11/11** for the two touched files.
 id as the suggestion id, so the Suggestions feed was restating the three cards
 (same title, Drill, Set as goal). `toUncoveredSuggestions(suggestions,
 weaknesses)` now drops suggestions whose id a card covers and the page renders
-`SuggestionFeed` only when something is left — e.g. `info:first-games`. When a
+`SuggestionFeed` only when something is left: e.g. `info:first-games`. When a
 profile is fully covered the panel is hidden instead of showing an empty list;
 the signed-out sample path is unchanged (no weaknesses, so no filtering, and its
 empty state still renders). Covered by a `coaching.test.ts` case that keeps the
@@ -597,27 +597,27 @@ eslint 0, vitest green for the touched files and the full suite.
 
 ---
 
-## Next actions — 2026-11-28 (post-M5 review)
+## Next actions: 2026-11-28 (post-M5 review)
 
 Cross-app queue, in the review's own ranked order. This list is the review as
-written — it supersedes the reconstructed list that briefly stood here (see the
+written: it supersedes the reconstructed list that briefly stood here (see the
 reconciliation note below). An item is ticked only when its check passed.
 
-- [x] 1. Strip `lichessToken` from `GET /api/analysis/:gameId` and `GET /api/games/:id` (S) — both used `include: { account: true }`, so hydration shipped the user's Lichess OAuth token to the browser on every workspace load. Both now return the account through `withoutAccountSecret` (the `platforms.service.ts` rule), with service tests and an over-the-wire probe.
-- [x] 2. Make run state honest: PENDING/RUNNING/FAILED/stale, and don't let a failed re-run shadow the last good result (M) — **half done**. A failed re-run no longer leaves the previous run's evals on screen (client) or its move rows in the row (server), but a stored `RUNNING` analysis still presents as "never analysed", and nothing ages out a run whose process died. → `isStaleRun` ages PENDING/RUNNING older than 15 minutes to FAILED on read, and `start()` clears the previous run's numbers **and move rows** in one transaction, so a queued row never serves an older review.
-- [x] 3. Classify with position context (S) — `classifyMove(centipawnLoss, _evalBefore, _evalAfter)` still ignores both eval arguments, so +9.0 → +6.0 scores as a BLUNDER and accuracies skew in already-decided games. → `classifyMove(cpl, evalBefore, evalAfter, mover)` caps at INACCURACY while the mover was and still is decided (±4 pawns), except mate scores.
+- [x] 1. Strip `lichessToken` from `GET /api/analysis/:gameId` and `GET /api/games/:id` (S): both used `include: { account: true }`, so hydration shipped the user's Lichess OAuth token to the browser on every workspace load. Both now return the account through `withoutAccountSecret` (the `platforms.service.ts` rule), with service tests and an over-the-wire probe.
+- [x] 2. Make run state honest: PENDING/RUNNING/FAILED/stale, and don't let a failed re-run shadow the last good result (M): **half done**. A failed re-run no longer leaves the previous run's evals on screen (client) or its move rows in the row (server), but a stored `RUNNING` analysis still presents as "never analysed", and nothing ages out a run whose process died. → `isStaleRun` ages PENDING/RUNNING older than 15 minutes to FAILED on read, and `start()` clears the previous run's numbers **and move rows** in one transaction, so a queued row never serves an older review.
+- [x] 3. Classify with position context (S): `classifyMove(centipawnLoss, _evalBefore, _evalAfter)` still ignores both eval arguments, so +9.0 → +6.0 scores as a BLUNDER and accuracies skew in already-decided games. → `classifyMove(cpl, evalBefore, evalAfter, mover)` caps at INACCURACY while the mover was and still is decided (±4 pawns), except mate scores.
 - [x] 4. Turn `/run` into a job: 202 + status poll/stream instead of a 10-minute POST (M). → `POST :gameId/run` and `POST /batch` answer 202 and enqueue; clients poll `GET` and listen on the socket.
-- [x] 5. Subscribe to `game:{gameId}` and render real progress (S) — the backend emits `analyze:progress`/`analyze:complete`, but `app/utils/socket.ts` still has no caller. → `GameAnalysisPanel` subscribes, shows `done/total`, refreshes on complete; the gateway gained `analyze:unsubscribe`.
-- [x] 6. Cancel an abandoned run (M) — `AnalysisQueueService` runs `concurrency = 1` with no abort path, so navigating away still burns minutes and blocks other games. → explicit Cancel button + `POST :gameId/cancel` with a per-key `AbortController`; the engine stops at the next ply boundary and the row stores `CANCELLED`.
-- [x] 7. Show analysis state in the library, plus "analyse recent N" (M) — the library carries no analysis fields. → `GET /api/games` returns `hasAnalysis`/`analysisStatus`/accuracies, the table shows badges, "Analyse recent N" queues a batch, and 5s polling follows an in-flight run.
-- [x] 8. Rename `MoveAnalysis.uci` or add the played move (M, migration) — the column holds the engine's best move while reading as "the move played", and no played-move UCI is stored. → `bestMove` (`@map("uci")`, no DDL rename) plus `playedUci`; migration `20261129000000_move_pv_engine_version`.
-- [x] 9. Key `EvalCache` and record engine version (and depth) on `GameAnalysis` (M) — `@@unique([fen, depth])` lets a Stockfish upgrade mix old and new scores inside one game. → `engineVersion` on both, `@@unique([fen, depth, engineVersion])`, name read from Stockfish's `id name`.
-- [x] 10. Surface the PV/engine line per move (M) — the PV is computed and cached, then dropped at persist time. → `pv` is persisted and rendered as SAN under "Engine line".
-- [x] 11. Eval-cache eviction/TTL (S) — every analysis adds ~2 rows per ply forever with no cap. → nightly `pruneEvalCache`, `EVAL_CACHE_TTL_DAYS` (90).
-- [x] 12. "Next mistake" navigation (S) — the graph has severity dots, but jumping between blunders is manual. → Previous/Next mistake buttons in `MoveNav`, disabled when there is none.
-- [x] 13. One end-to-end test: seed a game → run → reload → graph hydrated (M) — still absent; the manual run recorded below is not a test. → `e2e/analysis.spec.ts` (seed → 202 run → reload → hydrated marker, exactly one POST) passes in the desktop project.
-- [x] 14. Reuse each ply's `evalAfter` as the next ply's `evalBefore` (S) — the loop still evaluates `fens[ply]` and `fens[ply + 1]` per ply, so the same position is analysed twice. → each `evalAfter` is carried forward: n+1 lookups instead of 2n.
-- [x] 15. Stop collapsing 401/500 into "no analysis" in `fetchStoredAnalysis` (S) — it returns null for every non-OK response, so an outage renders exactly like an unanalysed game. → returns `{kind:"found"|"none"|"error"}`; both callers render "could not load" for an error.
+- [x] 5. Subscribe to `game:{gameId}` and render real progress (S): the backend emits `analyze:progress`/`analyze:complete`, but `app/utils/socket.ts` still has no caller. → `GameAnalysisPanel` subscribes, shows `done/total`, refreshes on complete; the gateway gained `analyze:unsubscribe`.
+- [x] 6. Cancel an abandoned run (M): `AnalysisQueueService` runs `concurrency = 1` with no abort path, so navigating away still burns minutes and blocks other games. → explicit Cancel button + `POST :gameId/cancel` with a per-key `AbortController`; the engine stops at the next ply boundary and the row stores `CANCELLED`.
+- [x] 7. Show analysis state in the library, plus "analyse recent N" (M): the library carries no analysis fields. → `GET /api/games` returns `hasAnalysis`/`analysisStatus`/accuracies, the table shows badges, "Analyse recent N" queues a batch, and 5s polling follows an in-flight run.
+- [x] 8. Rename `MoveAnalysis.uci` or add the played move (M, migration): the column holds the engine's best move while reading as "the move played", and no played-move UCI is stored. → `bestMove` (`@map("uci")`, no DDL rename) plus `playedUci`; migration `20261129000000_move_pv_engine_version`.
+- [x] 9. Key `EvalCache` and record engine version (and depth) on `GameAnalysis` (M): `@@unique([fen, depth])` lets a Stockfish upgrade mix old and new scores inside one game. → `engineVersion` on both, `@@unique([fen, depth, engineVersion])`, name read from Stockfish's `id name`.
+- [x] 10. Surface the PV/engine line per move (M): the PV is computed and cached, then dropped at persist time. → `pv` is persisted and rendered as SAN under "Engine line".
+- [x] 11. Eval-cache eviction/TTL (S): every analysis adds ~2 rows per ply forever with no cap. → nightly `pruneEvalCache`, `EVAL_CACHE_TTL_DAYS` (90).
+- [x] 12. "Next mistake" navigation (S): the graph has severity dots, but jumping between blunders is manual. → Previous/Next mistake buttons in `MoveNav`, disabled when there is none.
+- [x] 13. One end-to-end test: seed a game → run → reload → graph hydrated (M): still absent; the manual run recorded below is not a test. → `e2e/analysis.spec.ts` (seed → 202 run → reload → hydrated marker, exactly one POST) passes in the desktop project.
+- [x] 14. Reuse each ply's `evalAfter` as the next ply's `evalBefore` (S): the loop still evaluates `fens[ply]` and `fens[ply + 1]` per ply, so the same position is analysed twice. → each `evalAfter` is carried forward: n+1 lookups instead of 2n.
+- [x] 15. Stop collapsing 401/500 into "no analysis" in `fetchStoredAnalysis` (S): it returns null for every non-OK response, so an outage renders exactly like an unanalysed game. → returns `{kind:"found"|"none"|"error"}`; both callers render "could not load" for an error.
 
 **Review** (2026-11-29, after the queue): all 15 items are closed. Verified by
 backend `tsc`, `jest` 122/122, eslint; frontend `tsc`, `vitest` 66/66,
@@ -633,7 +633,7 @@ mistake buttons. Not viewed: mobile layout, and a real private-game Lichess
 import (needs a real token).
 
 Two deviations are intentional: (1) cancellation is a button, not "navigating
-away cancels" — runs are background jobs now, and a page change should not
+away cancels": runs are background jobs now, and a page change should not
 kill one; the abort also lands at the next ply boundary, so a deep search
 finishes the position it is in. (2) The library merges every linked account
 instead of `accounts[0]`; without that the second platform's import was
@@ -660,7 +660,7 @@ and must not be counted against it.
   (11...cxb5), and `SAMPLE_BEST_MOVE_SAN` only carried entries for plies 21 and
   30, so the opening screen had no suggestion to draw and the component returned
   null. The geometry was never at fault: stepping back to ply 21 in the browser
-  rendered `M 5.5 2.5 L 5.5 4.24 Q 5.5 4.5 5.24 4.5 L 4.78 4.5` — a right angle
+  rendered `M 5.5 2.5 L 5.5 4.24 Q 5.5 4.5 5.24 4.5 L 4.78 4.5`: a right angle
   from f6 to e4, stroke `--best`. Added the demo ply's suggestion (12.Nc3, legal
   there, resolved by chess.js) so a knight arrow is drawn where the workspace
   lands. Any ply the workspace can open on needs its own entry.
@@ -670,8 +670,8 @@ and must not be counted against it.
   overridden on the command line. Fixed to `gml:gml` (and the split
   `DATABASE_USER`/`DATABASE_PASSWORD` fallbacks, which shadow it only when
   `DATABASE_URL` is absent).
-- **Arrow position.** The arrow used `prevEval.bestMove` — the suggestion for
-  the position *before* the move just played — but drew it on the board *after*
+- **Arrow position.** The arrow used `prevEval.bestMove`: the suggestion for
+  the position *before* the move just played: but drew it on the board *after*
   the move, so it could start on a square the piece had left. It now reads
   `evals[currentPly].bestMove` and resolves SAN by replaying `currentPly` moves.
   Every stored `MoveAnalysis.uci` was checked legal in its own `fenBefore` over a
@@ -684,7 +684,7 @@ and must not be counted against it.
   row no longer carries an older run's numbers. `enqueue` now asserts ownership.
 - **Import.** Linked `CHESS_COM / mutugi-riungu` through `POST
   /api/platforms/link`, moved the account cursor to 2026-10-31T23:59:59Z and ran
-  `POST /api/platforms/sync` with `max: 500`: **199 imported, 0 skipped** — the
+  `POST /api/platforms/sync` with `max: 500`: **199 imported, 0 skipped**: the
   whole November 2026 archive. Compared every stored row with the raw payload:
   0 result mismatches (WIN 98 / LOSS 91 / DRAW 10 from the player's side), 0
   time-class mismatches (199 RAPID), 0 date mismatches. 40 games have no
@@ -721,7 +721,7 @@ and must not be counted against it.
 
 ---
 
-## Milestone 9 — Live analysis progress & move explanations
+## Milestone 9: Live analysis progress & move explanations
 
 The review panel asked the user to wait with a spinner, then showed only a
 verdict. This milestone makes waiting legible and makes the verdict explainable.

@@ -53,7 +53,7 @@ export function PuzzleDrillCard() {
 					</p>
 					<p className="text-xs text-muted">
 						{weakest
-							? `${Math.round(weakest.accuracy * 100)}% solved over ${weakest.attempted} attempts — drill it in the puzzle trainer.`
+							? `${Math.round(weakest.accuracy * 100)}% solved over ${weakest.attempted} attempts: drill it in the puzzle trainer.`
 							: signedIn
 								? "Solve server-judged puzzles; repeated themes become your weak-theme drill."
 								: "Sign in to get puzzles picked for your weakest theme."}

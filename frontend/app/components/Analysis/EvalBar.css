@@ -46,7 +46,7 @@
 /* The number rides the division, so the reader never hunts for it. It sits on
    the rail's centre line and overhangs both edges, reading as a marker on the
    seam rather than a caption beside it. It travels on the same easing as the
-   shares — the contract's signature moment is the marker moving with the move,
+   shares: the contract's signature moment is the marker moving with the move,
    and a number that snaps while the bar glides is not that. */
 .eval-bar-label {
 	display: none;

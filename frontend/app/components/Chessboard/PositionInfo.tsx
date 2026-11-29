@@ -52,9 +52,9 @@ export function PositionInfo() {
 	}, [fen]);
 
 	const outcome = info.isCheckmate
-		? `Checkmate — ${info.turn === "w" ? "Black" : "White"} wins`
+		? `Checkmate: ${info.turn === "w" ? "Black" : "White"} wins`
 		: info.isStalemate
-			? "Stalemate — Draw"
+			? "Stalemate: Draw"
 			: info.isThreefold
 				? "Draw by threefold repetition"
 				: info.isInsufficient
@@ -85,7 +85,7 @@ export function PositionInfo() {
 				{info.inCheck && !outcome && (
 					<p className="border-l border-blunder pl-2 text-xs text-blunder">
 						{info.turn === "w" ? "White" : "Black"} is in check
-						{info.kingSquare ? ` — king on ${info.kingSquare}` : ""}
+						{info.kingSquare ? `: king on ${info.kingSquare}` : ""}
 					</p>
 				)}
 

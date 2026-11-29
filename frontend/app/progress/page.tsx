@@ -91,7 +91,7 @@ export default function ProgressPage() {
 	const current = loaded && userId && loaded.userId === userId ? loaded : null;
 	const coachError =
 		userId !== null && failedFor === userId
-			? "Coaching data could not be loaded — is the backend running?"
+			? "Coaching data could not be loaded: is the backend running?"
 			: null;
 	const coachLoading = signedIn && !current && !coachError;
 
@@ -165,7 +165,7 @@ export default function ProgressPage() {
 
 			{!signedIn && (
 				<Message kind="info">
-					Sign in from the top bar to save goals — they are
+					Sign in from the top bar to save goals: they are
 					stored against your account.
 				</Message>
 			)}

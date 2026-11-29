@@ -85,6 +85,6 @@ describe("Chessboard", () => {
 			),
 		});
 
-		expect(screen.getByText(/Checkmate — Black wins/i)).toBeInTheDocument();
+		expect(screen.getByText(/Checkmate: Black wins/i)).toBeInTheDocument();
 	});
 });

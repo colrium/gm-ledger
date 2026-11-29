@@ -44,7 +44,7 @@ function AnalyzeInner() {
 				if (stored.kind === "found") applyStoredAnalysis(stored.analysis);
 				else if (stored.kind === "error") setAnalysisError(stored.message);
 			} catch {
-				// Backend unavailable — stay on the manual import flow.
+				// Backend unavailable: stay on the manual import flow.
 			}
 		})();
 		return () => {

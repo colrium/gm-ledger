@@ -15,7 +15,7 @@ import {
 } from "@/app/store/analysisStore";
 
 /**
- * The study game's SAN moves. Parsed through chess.js like any other PGN —
+ * The study game's SAN moves. Parsed through chess.js like any other PGN -
  * no move is hand-written here, and the rules engine stays the only one.
  */
 export function sampleMoves(): string[] {
@@ -50,7 +50,7 @@ export function sampleEvals(): Record<number, AnalysisEval> {
 				if (move)
 					bestMove = `${move.from}${move.to}${move.promotion ?? ""}`;
 			} catch {
-				// Not legal in this position — leave the arrow off rather than
+				// Not legal in this position: leave the arrow off rather than
 				// pointing the player at a move that cannot be played.
 			}
 		}

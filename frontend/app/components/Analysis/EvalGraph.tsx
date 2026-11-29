@@ -19,7 +19,7 @@ const MAX_PAWNS = 6;
 /**
  * Evaluation graph: the game's whole arc at a glance, drawn in the accent, with
  * every mistake and blunder marked at the ply it happened. Clicking a marker
- * jumps to that move — the graph is a control, not an illustration.
+ * jumps to that move: the graph is a control, not an illustration.
  */
 export function EvalGraph({
 	points,
@@ -113,7 +113,7 @@ export function EvalGraph({
 							key={p.ply}
 							type="button"
 							onClick={() => onSelectPly?.(i + 1)}
-							title={`${Math.floor(p.ply / 2) + 1}${p.ply % 2 === 1 ? "." : "…"} ${p.san} — ${p.severity.toLowerCase()}`}
+							title={`${Math.floor(p.ply / 2) + 1}${p.ply % 2 === 1 ? "." : "…"} ${p.san}: ${p.severity.toLowerCase()}`}
 							aria-label={`Jump to ${p.san}, ${p.severity.toLowerCase()}`}
 							className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-canvas transition-transform hover:scale-125"
 							style={{

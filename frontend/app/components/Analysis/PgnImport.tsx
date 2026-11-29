@@ -28,7 +28,7 @@ export function PgnImport() {
 			loadMoves(moves);
 		} catch (err) {
 			setError(
-				`Could not read that PGN — ${(err as Error).message}. Paste the movetext and try again.`,
+				`Could not read that PGN: ${(err as Error).message}. Paste the movetext and try again.`,
 			);
 			setLoaded(null);
 		}

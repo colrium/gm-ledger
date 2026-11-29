@@ -32,7 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	const pathname = usePathname();
 	const health = useBackendHealth();
 	const [theme, setTheme] = useTheme();
-	// Read once on mount — the login modal updates it via onSession.
+	// Read once on mount: the login modal updates it via onSession.
 	const [session, setSession] = useState<AuthSession | null>(null);
 	const [loginOpen, setLoginOpen] = useState(false);
 	const setUser = useAccountStore((s) => s.setUser);
@@ -51,7 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	const healthState = {
 		checking: { label: "Checking engine", color: "var(--dim)" },
 		online: { label: "Engine online", color: "var(--best)" },
-		offline: { label: "Offline — local only", color: "var(--inaccuracy)" },
+		offline: { label: "Offline: local only", color: "var(--inaccuracy)" },
 	}[health];
 
 	return (
@@ -121,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 			</aside>
 
 			{/* The working column: status bar over content. The status bar belongs
-			    above the content, not beside the rail — a row child without a
+			    above the content, not beside the rail: a row child without a
 			    basis would steal a full measure of width from every screen. */}
 			<div className="flex min-w-0 flex-1 flex-col">
 				{/* Status bar: where you are, and whether the engine is reachable. */}

@@ -9,7 +9,7 @@ import { useAnalysisStore } from "@/app/store/analysisStore";
 /**
  * The move list and playback transport. Every control is a standard web
  * button, and the list is a real table of cells: move number, white's move,
- * black's move — with a severity dot on every measured move, and arrow-key
+ * black's move: with a severity dot on every measured move, and arrow-key
  * stepping bound at the window so study stays in flow.
  */
 export function MoveNav() {

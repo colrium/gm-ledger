@@ -24,7 +24,7 @@ interface ChessGameState {
 	orientation: "w" | "b";
 	lastMove: { from: Square; to: Square } | null;
 	/**
-	 * True when chess.js reports game over — including draws that need the
+	 * True when chess.js reports game over: including draws that need the
 	 * move history (threefold, fifty-move), which a FEN parse cannot see.
 	 */
 	gameOver: boolean;

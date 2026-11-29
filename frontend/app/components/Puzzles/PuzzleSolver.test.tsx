@@ -103,7 +103,7 @@ describe("PuzzleSolver", () => {
 			}),
 		);
 		expect(
-			await screen.findByText("Not the move — try again."),
+			await screen.findByText("Not the move: try again."),
 		).toBeInTheDocument();
 		// The pawn is still on a2: the position never advanced.
 		expect(
@@ -127,7 +127,7 @@ describe("PuzzleSolver", () => {
 
 		await play(user, "e2", "e4");
 
-		expect(await screen.findByText("Correct — keep going.")).toBeInTheDocument();
+		expect(await screen.findByText("Correct: keep going.")).toBeInTheDocument();
 		expect(
 			document.querySelector('[data-square="e5"]')?.getAttribute("aria-label"),
 		).toBe("Black pawn on e5");
@@ -164,7 +164,7 @@ describe("PuzzleSolver", () => {
 	it("explains an empty puzzle set instead of showing a board", async () => {
 		const { PuzzleApiError } = await import("@/app/lib/puzzlesApi");
 		mocks.next.mockRejectedValue(
-			new PuzzleApiError("No puzzles available — run `npm run puzzles:import`"),
+			new PuzzleApiError("No puzzles available: run `npm run puzzles:import`"),
 		);
 
 		render(<PuzzleSolver />);

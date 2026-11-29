@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-	title: "GML — Grand Master Ledger",
+	title: "GML: Grand Master Ledger",
 	description:
 		"Import your chess.com or Lichess games, read the engine's verdict on every move, and keep a ledger of what to fix next.",
 };

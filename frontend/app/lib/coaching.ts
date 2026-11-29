@@ -1,6 +1,6 @@
 /**
  * The coaching endpoint returns a report and a ranked weakness profile. These
- * mappers only reshape that payload for the page — detection and thresholds
+ * mappers only reshape that payload for the page: detection and thresholds
  * live in the backend (`weaknesses.ts`), so the UI cannot drift from it.
  */
 

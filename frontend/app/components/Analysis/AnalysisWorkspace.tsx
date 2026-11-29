@@ -54,7 +54,7 @@ const EvalGraph = dynamic(
 
 /** White-centric pawns, formatted the way an engine line reads them. */
 function formatPawns(value: number | undefined): string {
-	if (value === undefined) return "—";
+	if (value === undefined) return "Not available";
 	return `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
 }
 
@@ -138,7 +138,7 @@ export function AnalysisWorkspace() {
 
 	/**
 	 * SAN for the engine's suggestion. chess.js resolves the notation for us on
-	 * a throwaway instance of the position the arrow is drawn in — the position
+	 * a throwaway instance of the position the arrow is drawn in: the position
 	 * after the current ply's moves.
 	 */
 	const bestMoveSan = useMemo(() => {
@@ -324,7 +324,7 @@ export function AnalysisWorkspace() {
 										) : (
 											<p className="text-sm text-muted">
 												{moves.length === 0
-													? "Load a game to start the review — paste PGN below, or open one from your library."
+													? "Load a game to start the review: paste PGN below, or open one from your library."
 													: "Starting position. Step forward to review each move."}
 											</p>
 										)}

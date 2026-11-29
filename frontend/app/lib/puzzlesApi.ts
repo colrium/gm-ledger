@@ -1,5 +1,5 @@
 /**
- * Client for the puzzle trainer endpoints. The server judges every move — the
+ * Client for the puzzle trainer endpoints. The server judges every move: the
  * client only renders what it answers, so a wrong move can never "solve" a
  * puzzle locally.
  */

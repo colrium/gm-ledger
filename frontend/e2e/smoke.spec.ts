@@ -16,14 +16,14 @@ const PROMOTION_LINE = [
 	"f4", "a5", "f5", "b6", "f6", "Na6", "fxe7", "b5", "g4", "f5", "exd8",
 ];
 
-/** Fool's mate — 4 plies, ends the game with checkmate. */
+/** Fool's mate: 4 plies, ends the game with checkmate. */
 const FOOLS_MATE = ["f3", "e5", "g4", "Qh4#"];
 
 /**
  * Click through a SAN line on the board.
  *
- * A promoting move still gets both clicks — that is what queues the promotion
- * and opens the dialog — but we stop there so the caller can choose a piece.
+ * A promoting move still gets both clicks: that is what queues the promotion
+ * and opens the dialog: but we stop there so the caller can choose a piece.
  */
 async function playLine(page: Page, sans: string[]) {
 	const chess = new Chess();
@@ -76,7 +76,7 @@ test.describe("play flow", () => {
 		const dialog = page.getByRole("dialog", { name: /choose promotion piece/i });
 		await expect(dialog).toBeVisible();
 
-		// The pawn has not moved yet — the move is queued, not applied.
+		// The pawn has not moved yet: the move is queued, not applied.
 		await expect(
 			page.getByRole("button", { name: /white pawn on e7/i }),
 		).toBeVisible();
@@ -93,7 +93,7 @@ test.describe("play flow", () => {
 		await page.goto("/play");
 		await playLine(page, FOOLS_MATE);
 
-		await expect(page.getByText(/Checkmate — Black wins/i)).toBeVisible();
+		await expect(page.getByText(/Checkmate: Black wins/i)).toBeVisible();
 	});
 });
 

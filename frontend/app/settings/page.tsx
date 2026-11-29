@@ -123,7 +123,7 @@ export default function SettingsPage() {
 							<dt className="text-xs text-dim">Engine service</dt>
 							<dd className="text-xs text-muted">
 								{health === "online"
-									? "Reachable — Stockfish analysis will run."
+									? "Reachable: Stockfish analysis will run."
 									: health === "checking"
 										? "Checking…"
 										: "Unreachable. Boards, PGN import and position loading all still work."}

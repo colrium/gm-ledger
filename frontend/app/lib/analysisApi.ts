@@ -72,7 +72,7 @@ export interface StoredAnalysis extends AnalysisSummary {
  *
  * "none" is a real answer: the game exists and has never been analysed
  * (HTTP 404). Auth failures, rate limits, server errors and an unreachable
- * backend are "error" — collapsing those into null made an outage look
+ * backend are "error": collapsing those into null made an outage look
  * exactly like an unanalysed game.
  */
 export type StoredAnalysisResult =
@@ -84,7 +84,7 @@ function storedAnalysisErrorMessage(status: number): string {
 	if (status === 401) return "Sign in to load stored analysis.";
 	if (status === 403) return "That game belongs to a different account.";
 	if (status === 429) {
-		return "Too many requests — wait a minute and try again.";
+		return "Too many requests: wait a minute and try again.";
 	}
 	return `Could not load stored analysis (HTTP ${status}).`;
 }
@@ -129,7 +129,7 @@ function analysisErrorMessage(status: number): string {
 	if (status === 403) return "That game belongs to a different account.";
 	if (status === 404) return "That game is no longer in your library.";
 	if (status === 429) {
-		return "Too many analysis requests — wait a minute and try again.";
+		return "Too many analysis requests: wait a minute and try again.";
 	}
 	return `Analysis failed (HTTP ${status}).`;
 }
@@ -137,7 +137,7 @@ function analysisErrorMessage(status: number): string {
 /**
  * Queue (or re-queue) Stockfish over a stored game.
  *
- * The server answers 202 with the PENDING row immediately — the run is a
+ * The server answers 202 with the PENDING row immediately: the run is a
  * background job. Callers follow it by polling `fetchStoredAnalysis` or by
  * listening on the `game:{gameId}` socket room, never by holding a request
  * open for a whole-game search.

@@ -43,7 +43,7 @@ export const SEVERITY_TEXT_CLASS: Record<Severity, string> = {
 
 /**
  * A pattern's impact is not a centipawn loss, so it borrows the ramp rather
- * than being classified by it — but it borrows it in exactly one place, so the
+ * than being classified by it: but it borrows it in exactly one place, so the
  * same pattern reads the same on the workspace and on Progress. `--muted` is
  * deliberately absent: grey is not on the severity ramp and must not stand in
  * for "this is not costing you anything".

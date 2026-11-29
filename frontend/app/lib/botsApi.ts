@@ -48,10 +48,10 @@ function botErrorMessage(status: number): string {
 		return "The bot cannot move in this position.";
 	}
 	if (status === 404) {
-		return "That bot is no longer available — reload the list.";
+		return "That bot is no longer available: reload the list.";
 	}
 	if (status === 429) {
-		return "Slow down — the bot is limited to 60 moves a minute.";
+		return "Slow down: the bot is limited to 60 moves a minute.";
 	}
 	if (status === 503) {
 		return "The engine is unavailable right now. Retry in a moment.";
@@ -85,7 +85,7 @@ export async function requestBotMove(
 		body: JSON.stringify({ fen, botId }),
 		signal: AbortSignal.timeout(30_000),
 	}).catch(() => {
-		throw new BotApiError("Could not reach the backend — the bot did not move.");
+		throw new BotApiError("Could not reach the backend: the bot did not move.");
 	});
 	if (!res.ok) throw new BotApiError(botErrorMessage(res.status), res.status);
 	return (await res.json()) as BotMove;

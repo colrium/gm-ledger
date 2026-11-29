@@ -1,4 +1,4 @@
-# GML Backend — AGENTS.md
+# GML Backend: AGENTS.md
 
 Conventions and rules for coding agents working in `backend/`.
 Read the root [`AGENTS.md`](../AGENTS.md) first for repo-wide workflow.
@@ -8,7 +8,7 @@ Read the root [`AGENTS.md`](../AGENTS.md) first for repo-wide workflow.
 - **NestJS 11** (modules per domain feature), TypeScript strict-ish.
 - **Prisma + PostgreSQL** for persistence (`prisma/schema.prisma`).
 - **Socket.IO** gateway for streaming analysis progress.
-- **Stockfish** via UCI — managed by `StockfishService` worker pool.
+- **Stockfish** via UCI, managed by the `StockfishService` worker pool.
 - **chess.js** for PGN parsing/validating and SAN handling.
 - Swagger via `@nestjs/swagger` (available at `/api/docs`).
 
@@ -18,9 +18,9 @@ Read the root [`AGENTS.md`](../AGENTS.md) first for repo-wide workflow.
    and FEN with chess.js; never hand-roll board logic.
 2. **Stockfish is spawned as a UCI subprocess** by `StockfishService`
    (`src/engine/stockfish.service.ts`). Never shell out to Stockfish in
-   controllers, never spawn unbounded processes — go through the pool.
+   controllers. Never spawn unbounded processes; go through the pool.
 3. Prisma schema changes require a migration:
-   `npx prisma migrate dev --name <change>` — and never edit an applied
+   `npx prisma migrate dev --name <change>`. Never edit an applied
    migration file.
 4. Feature folders follow Nest conventions:
    `<feature>.module.ts`, `<feature>.service.ts`, `<feature>.controller.ts`,
@@ -28,6 +28,9 @@ Read the root [`AGENTS.md`](../AGENTS.md) first for repo-wide workflow.
 5. Validate all external input with `class-validator` DTOs; the global
    `ValidationPipe` whitelists and forbids unknown properties.
 6. Keep the `api` global prefix; all controllers register under it.
+7. Avoid em dashes and unnecessary explanatory dashes in UI copy, comments,
+   documentation, and agent responses. Prefer direct sentences or conventional
+   punctuation that preserves the intended meaning.
 
 ## Architecture map
 

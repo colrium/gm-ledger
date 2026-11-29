@@ -20,7 +20,7 @@ import { useGoalsStore } from "@/app/store/goalsStore";
 /**
  * The dashboard is a work surface, not a poster: it says what is loaded, what
  * is next, and exactly how far through setup this account is. Every line of it
- * is real state — nothing here is decorated, and nothing here is invented.
+ * is real state: nothing here is decorated, and nothing here is invented.
  */
 export default function DashboardPage() {
 	const moves = useAnalysisStore((s) => s.moves);
@@ -45,7 +45,7 @@ export default function DashboardPage() {
 			detail:
 				accounts.length > 0
 					? `${accounts.length} linked. Games import from there.`
-					: "GML reads your public archive by username — no password.",
+					: "GML reads your public archive by username: no password.",
 			href: "/settings",
 		},
 		{
@@ -105,7 +105,7 @@ export default function DashboardPage() {
 								<div className="flex flex-col gap-3">
 									{isSample && (
 										<SampleNotice>
-											The study game is synthetic — a real
+											The study game is synthetic: a real
 											game with illustrative evaluations.
 											Paste a PGN to replace it with your
 											own.
@@ -160,7 +160,7 @@ export default function DashboardPage() {
 								<div className="flex flex-col gap-3">
 									<p className="text-sm text-muted">
 										No game loaded. Paste a PGN and it is on
-										the board immediately — the fastest way
+										the board immediately: the fastest way
 										into GML.
 									</p>
 									<PgnImport />

@@ -61,7 +61,7 @@ function ColourButton({
 }
 
 /**
- * `/play?mode=bot` — one game against the backend bot.
+ * `/play?mode=bot`: one game against the backend bot.
  *
  * The client owns the game (chess.js in `ChessGameContext`); the backend only
  * answers "given this FEN, what do you play". Every reply is applied as SAN
@@ -276,13 +276,13 @@ export function BotGame() {
 		const account = accounts[0];
 		if (!account) {
 			setSaveError(
-				"Link a chess.com or Lichess account in Settings first — saved games are stored against one of your accounts.",
+				"Link a chess.com or Lichess account in Settings first: saved games are stored against one of your accounts.",
 			);
 			return;
 		}
 
 		// The context's chess.js instance owns history, so this distinguishes
-		// checkmate from every draw — a bare FEN cannot see a repetition.
+		// checkmate from every draw: a bare FEN cannot see a repetition.
 		const endReason = resigned ? "resignation" : getEndReason();
 		if (!endReason) {
 			setSaveError("The game is not finished yet.");

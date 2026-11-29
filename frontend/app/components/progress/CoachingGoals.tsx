@@ -180,7 +180,7 @@ export function SuggestionFeed({
 		return (
 			<EmptyState
 				title="Nothing to work on yet"
-				body="Suggestions come from your analyzed games. Import a few and run analysis — yours will appear here."
+				body="Suggestions come from your analyzed games. Import a few and run analysis: yours will appear here."
 			/>
 		);
 	}

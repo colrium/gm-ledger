@@ -30,7 +30,9 @@ type RunProgress = {
 };
 
 function formatAccuracy(value: number | null): string {
-	return value === null || value === undefined ? "—" : `${value.toFixed(1)}%`;
+	return value === null || value === undefined
+		? "Not available"
+		: `${value.toFixed(1)}%`;
 }
 
 /**
@@ -65,7 +67,11 @@ function RunProgressBar({
 			<div className="flex items-baseline justify-between gap-3">
 				<span className="text-xs font-medium text-ink">{label}</span>
 				<span className="font-mono text-[11px] text-dim">
-					{phase === "queued" ? "waiting" : pct === null ? "—" : `${pct}%`}
+					{phase === "queued"
+						? "waiting"
+						: pct === null
+							? "Not available"
+							: `${pct}%`}
 				</span>
 			</div>
 			<div
@@ -99,7 +105,7 @@ function RunProgressBar({
  *
  * The start request goes over the authenticated socket when one is connected;
  * HTTP remains the fallback, and both enter the same server queue. Progress is
- * advisory — the stored row is always the source of truth — so a dropped
+ * advisory. The stored row is always the source of truth, so a dropped
  * socket or progress event cannot leave a finished run looking active.
  *
  * Every branch reads the stored status, so a queued, running or failed analysis
@@ -121,7 +127,7 @@ export function GameAnalysisPanel() {
 	/**
 	 * A run started by another tab (or one whose response never made it back)
 	 * exists only as a row on the server. Poll it, so "running" becomes the real
-	 * result — or the failure — instead of sitting there forever.
+	 * result or failure instead of sitting there forever.
 	 */
 	useEffect(() => {
 		if (!sourceGameId || !inProgress || loading) return;
@@ -133,7 +139,7 @@ export function GameAnalysisPanel() {
 				clearInterval(timer);
 				if (!cancelled) {
 					setError(
-						"Analysis is still marked as running — it may have been interrupted. Run it again for a fresh result.",
+						"Analysis is still marked as running: it may have been interrupted. Run it again for a fresh result.",
 					);
 				}
 				return;
@@ -397,7 +403,7 @@ export function GameAnalysisPanel() {
 					<>
 						<p className="text-sm text-muted">
 							{analysis.completedAt
-								? "The last run failed. Results from the previous completed run are still stored but are not shown — re-run to refresh them."
+								? "The last run failed. Results from the previous completed run are still stored but are not shown: re-run to refresh them."
 								: "The last run failed before it produced any results. Try again to re-run it."}
 						</p>
 						<div>
@@ -410,7 +416,7 @@ export function GameAnalysisPanel() {
 					<>
 						<p className="text-sm text-muted">
 							Run Stockfish over this game once and every move keeps its
-							score — the eval graph, the severity dots, the numbers here
+							score: the eval graph, the severity dots, the numbers here
 							and a short engine note per move survive a reload.
 						</p>
 						<div>

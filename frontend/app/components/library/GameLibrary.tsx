@@ -81,8 +81,8 @@ function Segmented<T extends string>({
 
 /**
  * Game library: the imported archive as a sortable table, with filters that
- * scope exactly what the table shows. Every state — unlinked, unloaded,
- * loading, failed, filtered to nothing — is written out.
+ * scope exactly what the table shows. Every state is written out: unlinked,
+ * unloaded, loading, failed, or filtered to nothing.
  */
 export function GameLibrary() {
 	const accounts = useLinkedAccounts();
@@ -186,8 +186,8 @@ export function GameLibrary() {
 	);
 
 	/**
-	 * Show the archive as soon as the links are known — including the list just
-	 * hydrated from the server — instead of waiting for a "Load games" click.
+	 * Show the archive as soon as the links are known, including the list just
+	 * hydrated from the server, instead of waiting for a "Load games" click.
 	 */
 	useEffect(() => {
 		if (accounts.length === 0 || loadedFor) return;
@@ -328,7 +328,7 @@ export function GameLibrary() {
 				<>
 					<EmptyState
 						title="No linked account yet"
-						body="GML reads your games from chess.com or Lichess. Connect a public username to import them — no password, ever."
+						body="GML reads your games from chess.com or Lichess. Connect a public username to import them: no password, ever."
 						action={
 							<Link href="/settings">
 								<Button size="sm" variant="primary">
@@ -445,7 +445,7 @@ export function GameLibrary() {
 												</td>
 												<td className="max-w-40 px-3 py-2 text-xs text-muted">
 													<span className="block truncate">
-														{endReasonLabel(g.endReason) ?? "—"}
+												{endReasonLabel(g.endReason) ?? "Not available"}
 													</span>
 												</td>
 												<td className="max-w-56 px-3 py-2">
@@ -583,7 +583,7 @@ export function GameLibrary() {
 										title="Games have not been loaded"
 										body={`Load the archive for ${accounts
 											.map((a) => a.username)
-											.join(" and ")}. Loading reads the games you already imported — it does not re-sync from the platform.`}
+											.join(" and ")}. Loading reads the games you already imported: it does not re-sync from the platform.`}
 									/>
 								</div>
 							) : filtered.length === 0 ? (
@@ -673,7 +673,7 @@ export function GameLibrary() {
 																		year: "2-digit",
 																	},
 																)
-															: "—"}
+															: "Not available"}
 													</td>
 													<td className="max-w-64 px-3 py-2">
 														<span className="block truncate text-ink">
@@ -695,11 +695,11 @@ export function GameLibrary() {
 															g.result,
 														)}`}
 													>
-														{resultLabel(g.result) ?? "—"}
+												{resultLabel(g.result) ?? "Not available"}
 													</td>
 													<td className="max-w-40 px-3 py-2 text-xs text-muted">
 														<span className="block truncate">
-															{endReasonLabel(g.endReason) ?? "—"}
+															{endReasonLabel(g.endReason) ?? "Not available"}
 														</span>
 													</td>
 													<td className="max-w-56 px-3 py-2">
@@ -710,7 +710,7 @@ export function GameLibrary() {
 													</td>
 													<td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted">
 														{g.timeClass?.toLowerCase() ??
-															"—"}
+															"Not available"}
 													</td>
 													<td className="whitespace-nowrap px-3 py-2">
 														{analysisCell(g)}

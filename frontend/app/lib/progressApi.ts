@@ -109,7 +109,7 @@ export interface ApiSuggestion {
 	puzzleTheme?: string;
 }
 
-/** `GET /api/progress/coaching` — one cached, read-only dashboard payload. */
+/** `GET /api/progress/coaching`: one cached, read-only dashboard payload. */
 export interface CoachingPayload {
 	patterns: PatternReport;
 	weaknesses: Weakness[];

@@ -1,4 +1,4 @@
-# AGENTS.md — GML root
+# AGENTS.md: GML root
 
 Instructions for coding agents working anywhere in this repository.
 
@@ -28,16 +28,19 @@ Two apps live in this repo:
 4. Never commit `.env` files or secrets. Templates live in `.env.example`.
 5. Keep changes minimal and focused; run the app's typecheck/build/tests
    before declaring a task done.
+6. Avoid em dashes and unnecessary explanatory dashes in UI copy, code
+   comments, documentation, and agent responses. Use direct sentences, commas,
+   colons, or parentheses when they communicate the idea more clearly.
 
 ## Documentation system (per app)
 
 Each app directory contains:
 
-- `AGENTS.md` — conventions + agent-specific rules for that app.
-- `README.md` — human-facing setup & architecture docs.
-- `docs/plan.md` — **milestone plan**: an ordered list of milestones, each with
+- `AGENTS.md`: conventions + agent-specific rules for that app.
+- `README.md`: human-facing setup & architecture docs.
+- `docs/plan.md`: **milestone plan**, an ordered list of milestones, each with
   a task checklist. This is the unit of work handed off to agents.
-- `docs/instructions.md` — the standing instructions an agent reads *first*
+- `docs/instructions.md`: the standing instructions an agent reads *first*
   when picking up a milestone.
 
 ## Milestone workflow (how handoff works)
@@ -49,7 +52,7 @@ Each app directory contains:
 4. Append implementation notes to the milestone's **Notes** section: what was
    done, deviations, gotchas for the next agent.
 5. If a checklist item turned out to be wrong or unnecessary, don't silently
-   delete it — strike it through with a note explaining why.
+   delete it; strike it through with a note explaining why.
 6. Never mark an item complete without the relevant check passing
    (typecheck/build/tests as applicable).
 7. Update this file's sibling docs only when the milestone requires it.

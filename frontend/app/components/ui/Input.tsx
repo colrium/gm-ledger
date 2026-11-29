@@ -13,7 +13,7 @@ export function Input({
 	);
 }
 
-/** Monospace text area for PGN and FEN — long data, so the mono face is honest. */
+/** Monospace text area for PGN and FEN: long data, so the mono face is honest. */
 export function TextArea({
 	className = "",
 	...rest

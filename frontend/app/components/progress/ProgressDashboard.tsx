@@ -31,7 +31,7 @@ const LineChart = dynamic(() => import("./LineChart").then((m) => m.LineChart), 
 	loading: () => <Spinner size="sm" label="Loading chart" />,
 });
 
-/** One stat row separated by seams — never three separate cards. */
+/** One stat row separated by seams: never three separate cards. */
 function StatStrip({
 	stats,
 }: {
@@ -150,14 +150,14 @@ export function ProgressDashboard() {
 								label: "Games (30d)",
 								value: liveSummary?.gamesPlayed != null
 									? String(liveSummary.gamesPlayed)
-									: "—",
+									: "Not available",
 							},
 							{
 								label: "Average accuracy",
 								value:
 									liveSummary?.averageAccuracy != null
 										? `${liveSummary.averageAccuracy.toFixed(1)}%`
-										: "—",
+										: "Not available",
 								tone: "var(--best)",
 							},
 							{
@@ -165,7 +165,7 @@ export function ProgressDashboard() {
 								value:
 									liveSummary?.winRate != null
 										? `${liveSummary.winRate.toFixed(0)}%`
-										: "—",
+										: "Not available",
 							},
 						]}
 					/>

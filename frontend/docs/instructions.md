@@ -1,20 +1,20 @@
-# GML Frontend — Agent Handoff Instructions
+# GML Frontend: Agent Handoff Instructions
 
 You are picking up a milestone for the **GML frontend** (Next.js app).
 Read this file top-to-bottom before writing code.
 
 ## 0. Read in order
 
-1. [`../AGENTS.md`](../AGENTS.md) — root workflow + rules
-2. [`../AGENTS.md`](../AGENTS.md) → *Hard rules* section — chess.js + icon-font rules
-3. [`./plan.md`](./plan.md) — find your assigned milestone (first unchecked, unless told otherwise)
+1. [`../AGENTS.md`](../AGENTS.md): root workflow + rules
+2. [`../AGENTS.md`](../AGENTS.md) → *Hard rules* section: chess.js + icon-font rules
+3. [`./plan.md`](./plan.md): find your assigned milestone (first unchecked, unless told otherwise)
 4. The milestone's **Notes** from previous agents (bottom of each milestone)
 
 ## 1. Non-negotiables
 
 - **All chess rules come from `chess.js`.** Never write move validation, check
   detection, FEN/PGN parsing, or board logic yourself. If the current
-  `ChessGameContext` API is missing something you need, extend the context —
+  `ChessGameContext` API is missing something you need, extend the context -
   do not create parallel chess logic in a component.
 - **Pieces are rendered with the GLM piece icon font** via
   `app/components/Chessboard/PieceComponent.tsx`. Never introduce SVG/PNG
@@ -31,7 +31,7 @@ Read this file top-to-bottom before writing code.
 ```bash
 cd frontend
 npm install
-npm run dev        # http://localhost:3000 — verify before you start coding
+npm run dev        # http://localhost:3000: verify before you start coding
 ```
 
 Backend not required for Milestones 0–1. From Milestone 2 onward run the
@@ -42,7 +42,7 @@ backend (see `backend/README.md`) and set `NEXT_PUBLIC_BACKEND_URL`.
 1. Work only on the milestone you were assigned; note anything you notice for
    other milestones in the Notes section instead of expanding scope.
 2. Check off each item `[x]` only after verifying it in the running app.
-3. If an item is wrong or obsolete, strike it `[-]` and explain in Notes —
+3. If an item is wrong or obsolete, strike it `[-]` and explain in Notes -
    do not silently delete checklist items.
 4. Before finishing, run and fix:
 

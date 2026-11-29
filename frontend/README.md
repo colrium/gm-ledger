@@ -1,6 +1,6 @@
 # GML Frontend
 
-Next.js web app for **GML — Grand Master Ledger**, a chess analysis &
+Next.js web app for **GML: Grand Master Ledger**, a chess analysis &
 coaching platform. This app renders the board, replays/analyses games, and
 visualizes improvement over time.
 
@@ -66,7 +66,7 @@ app/
 
 `npm run dev` uses Turbopack, which panics with
 `TurbopackInternalError: Invalid argument (os error 22)` when the project
-lives on a filesystem that lacks full POSIX semantics — notably NTFS/exFAT
+lives on a filesystem that lacks full POSIX semantics: notably NTFS/exFAT
 drives mounted through FUSE (check with `findmnt -T . -o FSTYPE`; `fuseblk`
 is the tell). `next build` and `next dev --webpack` both work fine.
 

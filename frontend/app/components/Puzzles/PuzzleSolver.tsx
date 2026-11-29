@@ -44,7 +44,7 @@ const BANDS: { id: string; label: string; min?: number; max?: number }[] = [
 ];
 
 /**
- * `/puzzles` — a tactics trainer backed by server-judged attempts.
+ * `/puzzles`: a tactics trainer backed by server-judged attempts.
  *
  * The board is controlled by this component (`position` + `onMoveAttempt`) so a
  * wrong move can be refused without ever advancing the position. Correctness
@@ -166,7 +166,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 
 			if (!result.correct) {
 				flashWrong(to);
-				setMessage("Not the move — try again.");
+				setMessage("Not the move: try again.");
 				return;
 			}
 
@@ -190,7 +190,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 				});
 				refreshStats();
 			} else {
-				setMessage("Correct — keep going.");
+				setMessage("Correct: keep going.");
 			}
 		} catch (err) {
 			setMessage(
@@ -215,7 +215,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 		? "Solved."
 		: submitting
 			? "Checking…"
-			: "Your move — find the best continuation.";
+			: "Your move: find the best continuation.";
 
 	return (
 		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">

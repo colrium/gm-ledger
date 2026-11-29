@@ -39,7 +39,7 @@ export const useAccountStore = create<AccountState>()(
 			accounts: [],
 			setUser: (userId) => {
 				const { accountsOwner } = get();
-				// Only a *different* signed-in user invalidates the cache — signing
+				// Only a *different* signed-in user invalidates the cache: signing
 				// out keeps it so signing back in shows the same linked accounts.
 				if (userId && accountsOwner && accountsOwner !== userId) {
 					set({ userId, accountsOwner: userId, accounts: [] });

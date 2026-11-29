@@ -12,7 +12,7 @@ const TONES: Record<Tone, string> = {
 };
 
 /**
- * Badge — a status chip, never a floating pill for its own sake. `SAMPLE` and
+ * Badge: a status chip, never a floating pill for its own sake. `SAMPLE` and
  * severity labels use it; nothing decorative does.
  */
 export function Badge({

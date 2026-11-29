@@ -36,7 +36,7 @@ interface ChessboardProps {
 	/** Only allow moves for this color; omit to allow both sides. */
 	playableColor?: PieceColor;
 	showCoordinates?: boolean;
-	/** The two squares of the move just played — tinted with the board mark. */
+	/** The two squares of the move just played: tinted with the board mark. */
 	lastMove?: string[];
 	/** Extra tinted squares keyed by notation (e.g. engine suggestions). */
 	highlightedSquares?: string[];

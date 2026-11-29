@@ -29,7 +29,7 @@ export function MoveHistory({ onMoveClick }: { onMoveClick?: (ply: number) => vo
 			<PanelBody>
 				{rows.length === 0 ? (
 					<p className="py-4 text-center text-xs text-dim">
-						No moves yet — click a piece to begin.
+						No moves yet: click a piece to begin.
 					</p>
 				) : (
 					<div className="grid grid-cols-[1.75rem_1fr_1fr] gap-x-0.5" ref={lastRef}>

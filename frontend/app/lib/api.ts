@@ -94,7 +94,7 @@ export interface PlatformAccountSummary {
 	hasToken?: boolean;
 }
 
-/** `GameSource` on the backend — there is no `LOCAL`; a game played in the
+/** `GameSource` on the backend: there is no `LOCAL`; a game played in the
  *  app is `MANUAL`. */
 export type GameSource = "IMPORTED" | "MANUAL" | "LIVE";
 
@@ -148,9 +148,9 @@ async function request<T>(
 		});
 	} catch (err) {
 		if (err instanceof Error && err.name === "TimeoutError") {
-			throw new Error("The backend took too long to respond — try again.");
+			throw new Error("The backend took too long to respond: try again.");
 		}
-		throw new Error("Can't reach the backend — check that it is running.");
+		throw new Error("Can't reach the backend: check that it is running.");
 	}
 	if (!res.ok) {
 		const body = await res.text().catch(() => "");
@@ -160,7 +160,7 @@ async function request<T>(
 }
 
 export const api = {
-	/** Server truth for Settings — replaces the localStorage cache. */
+	/** Server truth for Settings: replaces the localStorage cache. */
 	listAccounts: (userId: string) =>
 		request<PlatformAccountSummary[]>(
 			`/api/platforms?userId=${encodeURIComponent(userId)}`,

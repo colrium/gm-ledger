@@ -1,5 +1,5 @@
 /**
- * SYNTHETIC SAMPLE DATA — not a real record.
+ * SYNTHETIC SAMPLE DATA: not a real record.
  *
  * These figures exist so the progress surface can be judged at full fidelity
  * before a player has connected an account. They are invented, they describe
@@ -73,7 +73,7 @@ export const SAMPLE_PATTERNS: SamplePattern[] = [
 	{
 		id: "sample-knight-endings",
 		title: "Knight endings are your strongest phase",
-		detail: "With only knights and pawns left you convert 71% of the positions the engine calls winning. This is working — keep reviewing them.",
+		detail: "With only knights and pawns left you convert 71% of the positions the engine calls winning. This is working: keep reviewing them.",
 		severity: "low",
 	},
 ];
@@ -107,15 +107,15 @@ export const SAMPLE_GOALS: SampleGoal[] = [
    THE STUDY GAME
    The workspace needs a game on the board to demonstrate anything: the eval
    rail, the graph, the severity marks and the engine's arrow all read from
-   stored evaluations. This is a real game — Anderssen–Kieseritzky, London
-   1851, the Immortal Game — stopped after 16.Nc3.
+   stored evaluations. This is a real game: Anderssen–Kieseritzky, London
+   1851, the Immortal Game: stopped after 16.Nc3.
 
    It stops there deliberately. The rest of that game is 17.Nd5, the sacrifice
    every chess book calls brilliant, and any shallow evaluation will score it
    as the worst move on the board. Showing that here would put a false verdict
    on a famous move, which is the one thing this product must never do. What
-   comes before it contains a real error — 11...cxb5, grabbing a pawn with the
-   c-pawn instead of taking on e4 — and that is what the sample demonstrates.
+   comes before it contains a real error: 11...cxb5, grabbing a pawn with the
+   c-pawn instead of taking on e4: and that is what the sample demonstrates.
 
    The evaluations below are ILLUSTRATIVE, not engine output. They exist so the
    instrument can be judged with a plausible curve; every surface that shows
@@ -130,7 +130,7 @@ export const SAMPLE_GAME_PGN =
 /**
  * Illustrative evaluations, white-centric pawns, indexed by ply
  * (0 = starting position, 1 = after 1.e4). Exactly one move in this stretch
- * loses meaningfully — 11...cxb5 at ply 22 — so the graph has one marker, and
+ * loses meaningfully: 11...cxb5 at ply 22: so the graph has one marker, and
  * the marker is on a real error.
  */
 export const SAMPLE_EVAL_PAWNS: number[] = [
@@ -142,7 +142,7 @@ export const SAMPLE_EVAL_PAWNS: number[] = [
 /**
  * The move the engine would have played at the position after `ply`, in SAN.
  * Keyed by the ply the arrow is drawn from: at ply 21 the suggestion appears
- * against 11...cxb5, at ply 22 — the ply the workspace opens on — it is White's
+ * against 11...cxb5, at ply 22: the ply the workspace opens on: it is White's
  * continuation after the error, and at ply 30 against 16.Nc3. chess.js resolves
  * each of these to a real legal move; an entry that no longer resolves is
  * skipped rather than drawn.

@@ -3,7 +3,6 @@ import { AuthModule } from '../auth/auth.module';
 import { EngineController } from './engine.controller';
 import { EngineService } from './engine.service';
 import { StockfishService } from './stockfish.service';
-import { EngineGateway } from './engine.gateway';
 import { EvalCacheMaintenanceService } from './eval-cache-maintenance.service';
 
 @Module({
@@ -12,9 +11,8 @@ import { EvalCacheMaintenanceService } from './eval-cache-maintenance.service';
   providers: [
     StockfishService,
     EngineService,
-    EngineGateway,
     EvalCacheMaintenanceService,
   ],
-  exports: [EngineService, StockfishService, EngineGateway],
+  exports: [EngineService, StockfishService],
 })
 export class EngineModule {}

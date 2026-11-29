@@ -1,6 +1,9 @@
+import { ForbiddenException } from '@nestjs/common';
 import { EngineGateway } from './engine.gateway';
 import type { AuthService } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { AnalysisStarter } from '../analysis/analysis-starter';
+import { AnalysisEventsService } from '../analysis/analysis-events.service';
 
 type FakeClient = {
   handshake: { auth: Record<string, unknown>; headers: Record<string, string> };
@@ -31,11 +34,16 @@ function setup() {
     user: { findUnique: jest.fn().mockResolvedValue({ id: 'user_1' }) },
     game: { findFirst: jest.fn().mockResolvedValue({ id: 'game_1' }) },
   };
+  const analysis = {
+    start: jest.fn().mockResolvedValue({ status: 'PENDING' }),
+  };
   const gateway = new EngineGateway(
     auth as unknown as AuthService,
     prisma as unknown as PrismaService,
+    analysis as unknown as AnalysisStarter,
+    new AnalysisEventsService(),
   );
-  return { gateway, auth, prisma };
+  return { gateway, auth, prisma, analysis };
 }
 
 type Middleware = (
@@ -157,13 +165,67 @@ describe('EngineGateway subscriptions', () => {
     expect(socket.leave).toHaveBeenCalledWith('game:game_1');
   });
 
-  it('exposes no client-triggered analysis handler (no queue bypass)', () => {
-    const proto = EngineGateway.prototype as unknown as Record<string, unknown>;
-    expect(proto.handleAnalyzeRequest).toBeUndefined();
-    expect(
-      ['analyze:request', 'analyze:run'].some((name) =>
-        Object.getOwnPropertyNames(proto).some((key) => key.includes(name)),
-      ),
-    ).toBe(false);
+  it('starts a run for the authenticated owner over the socket', async () => {
+    const { gateway, analysis } = setup();
+    const socket = client('valid');
+    await handshake(gateway)(socket, jest.fn());
+
+    const ack = await gateway.handleStart(socket as never, {
+      gameId: 'game_1',
+      depth: 18,
+    });
+
+    expect(analysis.start).toHaveBeenCalledWith('game_1', 18, 'user_1');
+    expect(ack).toEqual({ ok: true, gameId: 'game_1', status: 'PENDING' });
+  });
+
+  it('clamps the socket depth and refuses an anonymous start', async () => {
+    const { gateway, analysis } = setup();
+    const anonymous = client();
+
+    const refused = await gateway.handleStart(anonymous as never, {
+      gameId: 'game_1',
+    });
+    expect(refused.ok).toBe(false);
+    expect(analysis.start).not.toHaveBeenCalled();
+
+    const socket = client('valid');
+    await handshake(gateway)(socket, jest.fn());
+    await gateway.handleStart(socket as never, { gameId: 'game_1', depth: 99 });
+    expect(analysis.start).toHaveBeenCalledWith('game_1', 30, 'user_1');
+  });
+
+  it('returns the service refusal without starting twice', async () => {
+    const { gateway, analysis } = setup();
+    analysis.start.mockRejectedValue(
+      new ForbiddenException('Cross-user access is not allowed'),
+    );
+    const socket = client('valid');
+    await handshake(gateway)(socket, jest.fn());
+
+    const ack = await gateway.handleStart(socket as never, { gameId: 'other' });
+
+    expect(ack).toEqual({
+      ok: false,
+      gameId: 'other',
+      error: 'Cross-user access is not allowed',
+    });
+  });
+
+  it('rate-limits socket starts like the HTTP route', async () => {
+    const { gateway, analysis } = setup();
+    const socket = client('valid');
+    await handshake(gateway)(socket, jest.fn());
+
+    for (let i = 0; i < 10; i++) {
+      await gateway.handleStart(socket as never, { gameId: `game_${i}` });
+    }
+    const limited = await gateway.handleStart(socket as never, {
+      gameId: 'game_11',
+    });
+
+    expect(analysis.start).toHaveBeenCalledTimes(10);
+    expect(limited.ok).toBe(false);
+    expect(limited.error).toContain('Too many analysis requests');
   });
 });

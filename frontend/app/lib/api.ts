@@ -24,6 +24,10 @@ export interface GameSummary {
 	rated?: boolean | null;
 	whiteUsername?: string | null;
 	blackUsername?: string | null;
+	/** Account-relative outcome, as stored by the import path. */
+	result?: GameResult | null;
+	/** Platform termination code (`checkmated`, `timeout`, `Time forfeit`…). */
+	endReason?: string | null;
 	openingName?: string | null;
 	playedAt?: string | null;
 	/** True only for a COMPLETED analysis (a readable stored review). */

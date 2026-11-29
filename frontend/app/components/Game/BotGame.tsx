@@ -340,7 +340,7 @@ export function BotGame() {
 
 	return (
 		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
-			<div className="flex w-full min-w-0 flex-col gap-3">
+			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
 				<Chessboard
 					orientation={orientation}
 					showCoordinates
@@ -432,7 +432,10 @@ export function BotGame() {
 							<>
 								<Message kind="err">{catalogError}</Message>
 								<div>
-									<Button size="sm" onClick={() => void loadCatalog()}>
+									<Button
+										size="sm"
+										onClick={() => void loadCatalog()}
+									>
 										<Icon name="refresh" size={13} />
 										Retry
 									</Button>
@@ -443,14 +446,21 @@ export function BotGame() {
 						{bots && bots.length > 0 && (
 							<>
 								<label className="flex flex-col gap-1.5">
-									<span className="text-xs font-medium text-muted">Bot</span>
+									<span className="text-xs font-medium text-muted">
+										Bot
+									</span>
 									<select
 										value={botId}
-										onChange={(e) => chooseBot(e.target.value)}
+										onChange={(e) =>
+											chooseBot(e.target.value)
+										}
 										className="h-9 w-full rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
 									>
 										{bots.map((option) => (
-											<option key={option.id} value={option.id}>
+											<option
+												key={option.id}
+												value={option.id}
+											>
 												{option.label} · {option.rating}
 											</option>
 										))}
@@ -478,15 +488,20 @@ export function BotGame() {
 											>
 												<ColourButton
 													option={option}
-													active={option.id === colourChoice}
-													onClick={() => startGame(option.id)}
+													active={
+														option.id ===
+														colourChoice
+													}
+													onClick={() =>
+														startGame(option.id)
+													}
 												/>
 											</div>
 										))}
 									</div>
 									<p className="mt-1.5 text-xs text-dim">
-										Changing colour starts a new game. The board stays
-										oriented to your side.
+										Changing colour starts a new game. The
+										board stays oriented to your side.
 									</p>
 								</div>
 							</>

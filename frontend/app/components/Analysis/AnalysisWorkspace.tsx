@@ -26,6 +26,8 @@ import {
 	SEVERITY_TEXT_CLASS,
 	SEVERITY_VAR,
 	classifyLoss,
+	isError,
+	type Severity,
 } from "@/app/lib/severity";
 import {
 	Badge,
@@ -93,6 +95,33 @@ export function AnalysisWorkspace() {
 
 	const currentSan = currentPly > 0 ? moves[currentPly - 1] : null;
 	const severity = currentPly > 0 ? classifyLoss(lossForCurrentMove) : null;
+	const currentExplanation = evals[currentPly]?.explanation;
+
+	/**
+	 * Only the analysed move rows carry a classification. A key moment is an
+	 * inaccuracy, mistake or blunder with the engine's stored note, so the list
+	 * can be read without stepping through every quiet move.
+	 */
+	const keyMoments = useMemo(() => {
+		const out: {
+			ply: number;
+			san: string;
+			severity: Severity;
+			explanation: string;
+		}[] = [];
+		moves.forEach((san, index) => {
+			const evaluated = evals[index + 1];
+			const label = evaluated?.classification as Severity | undefined;
+			if (!evaluated?.explanation || !label || !isError(label)) return;
+			out.push({
+				ply: index + 1,
+				san,
+				severity: label,
+				explanation: evaluated.explanation,
+			});
+		});
+		return out;
+	}, [moves, evals]);
 
 	/** Squares of the move that produced the position on screen. */
 	const lastMove = useMemo(() => {
@@ -279,22 +308,67 @@ export function AnalysisWorkspace() {
 													{engineLine}
 												</dd>
 											</div>
+										)													}
+												</dl>
+												{currentExplanation && (
+													<div className="rounded-[3px] border border-seam bg-inset p-3">
+														<p className="text-[10px] font-semibold tracking-[0.06em] text-dim uppercase">
+															Engine note
+														</p>
+														<p className="mt-1 text-xs leading-relaxed text-muted">
+															{currentExplanation}
+														</p>
+													</div>
+												)}
+											</>
+										) : (
+											<p className="text-sm text-muted">
+												{moves.length === 0
+													? "Load a game to start the review — paste PGN below, or open one from your library."
+													: "Starting position. Step forward to review each move."}
+											</p>
 										)}
-									</dl>
-							</>
-						) : (
-							<p className="text-sm text-muted">
-								{moves.length === 0
-									? "Load a game to start the review — paste PGN below, or open one from your library."
-									: "Starting position. Step forward to review each move."}
-							</p>
-						)}
 
-						<EvalGraph
-							points={graphPoints}
-							currentPly={Math.max(0, currentPly - 1)}
-							onSelectPly={goToPly}
-						/>
+										<EvalGraph
+											points={graphPoints}
+											currentPly={Math.max(0, currentPly - 1)}
+											onSelectPly={goToPly}
+										/>
+
+										{keyMoments.length > 0 && (
+											<div className="flex flex-col gap-2 border-t border-seam pt-3">
+												<p className="text-[10px] font-semibold tracking-[0.06em] text-dim uppercase">
+													Key moments
+												</p>
+												<ul className="divide-y divide-seam border-y border-seam">
+													{keyMoments.map((moment) => (
+														<li key={moment.ply}>
+															<button
+																type="button"
+																onClick={() => goToPly(moment.ply)}
+																className="w-full px-1 py-2 text-left transition-colors hover:bg-raised"
+															>
+																<span className="flex items-baseline justify-between gap-2">
+																	<span className="font-mono text-xs text-ink">
+																		{Math.ceil(moment.ply / 2)}
+																		{moment.ply % 2 === 1 ? "." : "…"}{" "}
+																		{moment.san}
+																	</span>
+																	<span
+																		className={`text-[10px] font-semibold uppercase ${SEVERITY_TEXT_CLASS[moment.severity]}`}
+																	>
+																		{SEVERITY_LABEL[moment.severity]}
+																	</span>
+																</span>
+																<span className="mt-1 block text-[11px] leading-relaxed text-muted">
+																	{moment.explanation}
+																</span>
+															</button>
+														</li>
+													))}
+												</ul>
+											</div>
+										)}
 					</PanelBody>
 				</Panel>
 

@@ -1,15 +1,19 @@
-import { Logger } from '@nestjs/common';
+import { HttpException, Inject, Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
   OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
-  WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  ANALYSIS_STARTER,
+  type AnalysisStarter,
+} from '../analysis/analysis-starter';
+import { AnalysisEventsService } from '../analysis/analysis-events.service';
 
 /**
  * Streams analysis progress to connected clients.
@@ -20,33 +24,43 @@ import { PrismaService } from '../prisma/prisma.service';
  * joins a game's room only when the token owner owns that game, so a client
  * can neither watch another player's run nor receive its result.
  *
- * There is deliberately no client-triggered analysis event. Starting a run goes
- * through `POST /api/analysis/:gameId/run` (or `/batch`) and its queue, so the
- * socket cannot be used to run the engine directly, bypass engine concurrency
- * or escape the HTTP rate limits.
+ * A run can be requested over the socket (`analyze:start`) so a review panel
+ * does not depend on a separate HTTP round trip. It enters the same queue and
+ * ownership checks as `POST /api/analysis/:gameId/run`; the socket path adds a
+ * per-user start limit matching the HTTP route. The HTTP route remains the
+ * fallback (and the only path for `/batch`), so a disconnected or older socket
+ * never prevents analysis.
  *
  * Events:
+ *  - client → server: `analyze:start`       { gameId, depth? } → ack
  *  - client → server: `analyze:subscribe`   { gameId }
  *  - client → server: `analyze:unsubscribe` { gameId }
- *  - server → client: `analyze:progress`    { gameId, done, total, current }
+ *  - server → client: `analyze:queued`      { gameId, depth }
+ *  - server → client: `analyze:progress`    { gameId, done, total, phase }
  *  - server → client: `analyze:complete`    { gameId, result }
+ *  - server → client: `analyze:failed`      { gameId, message }
+ *  - server → client: `analyze:cancelled`   { gameId }
  *  - server → client: `analyze:error`       { message }
  *
- * REST-triggered runs also broadcast `analyze:progress` to the `game:{gameId}`
- * room — subscribe first, then POST.
+ * Runs started over HTTP also broadcast to the `game:{gameId}` room, so the
+ * client can subscribe before either start path.
  */
 @WebSocketGateway({
   // The real allow-list is applied by `CorsIoAdapter` in main.ts.
   cors: { origin: true },
 })
 export class EngineGateway implements OnGatewayInit {
-  @WebSocketServer() server!: Server;
-
   private readonly logger = new Logger(EngineGateway.name);
+
+  /** Socket starts per user in the current minute (mirrors the HTTP limit). */
+  private readonly startTimes = new Map<string, number[]>();
 
   constructor(
     private readonly auth: AuthService,
     private readonly prisma: PrismaService,
+    @Inject(ANALYSIS_STARTER)
+    private readonly analysis: AnalysisStarter,
+    private readonly events: AnalysisEventsService,
   ) {}
 
   /**
@@ -56,6 +70,9 @@ export class EngineGateway implements OnGatewayInit {
    * clients get `connect_error` and no socket at all.
    */
   afterInit(server: Server) {
+    // The event sink lives in AnalysisModule and serves both HTTP-started and
+    // socket-started runs; this is the one place the server is attached.
+    this.events.attach(server);
     server.use(async (socket, next) => {
       const userId = await this.authenticate(socket);
       if (!userId) {
@@ -78,6 +95,53 @@ export class EngineGateway implements OnGatewayInit {
         return null;
       });
     return user?.id ?? null;
+  }
+
+  /**
+   * Start (or join) a run without an HTTP request. The ack is only a receipt:
+   * the persisted row is authoritative, and a missing/lost ack is safe because
+   * the client falls back to POST and the queue coalesces per game.
+   */
+  @SubscribeMessage('analyze:start')
+  async handleStart(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { gameId?: string; depth?: number },
+  ): Promise<{
+    ok: boolean;
+    gameId?: string;
+    status?: string;
+    error?: string;
+  }> {
+    const userId = client.data.userId as string | undefined;
+    if (!userId) {
+      return { ok: false, error: 'Sign in to run analysis.' };
+    }
+
+    const gameId =
+      typeof payload?.gameId === 'string' ? payload.gameId.trim() : '';
+    if (!gameId) return { ok: false, error: 'Choose a game to analyse.' };
+
+    const requestedDepth = Number(payload?.depth ?? 16);
+    const depth = Number.isInteger(requestedDepth)
+      ? Math.min(30, Math.max(1, requestedDepth))
+      : 16;
+
+    if (!this.allowStart(userId)) {
+      return {
+        ok: false,
+        gameId,
+        error: 'Too many analysis requests — wait a minute and try again.',
+      };
+    }
+
+    try {
+      // AnalysisService repeats the ownership check with the authenticated
+      // user id; the socket never supplies an identity.
+      const analysis = await this.analysis.start(gameId, depth, userId);
+      return { ok: true, gameId, status: analysis.status };
+    } catch (err) {
+      return { ok: false, gameId, error: this.errorMessage(err) };
+    }
   }
 
   @SubscribeMessage('analyze:subscribe')
@@ -126,18 +190,6 @@ export class EngineGateway implements OnGatewayInit {
     return { subscribed: null };
   }
 
-  /** Broadcast per-ply progress for a REST-triggered run. */
-  emitProgress(gameId: string, done: number, total: number) {
-    this.server
-      ?.to(`game:${gameId}`)
-      .emit('analyze:progress', { gameId, done, total, current: null });
-  }
-
-  /** Broadcast completion for a REST-triggered run. */
-  emitComplete(gameId: string, result: unknown) {
-    this.server?.to(`game:${gameId}`).emit('analyze:complete', { gameId, result });
-  }
-
   private bearerToken(client: Socket): string | null {
     const fromAuth = client.handshake.auth?.token;
     if (typeof fromAuth === 'string' && fromAuth) return fromAuth;
@@ -145,6 +197,40 @@ export class EngineGateway implements OnGatewayInit {
     return typeof header === 'string' && header.startsWith('Bearer ')
       ? header.slice('Bearer '.length).trim()
       : null;
+  }
+
+  /**
+   * Sliding one-minute window. Analysis is CPU-bound, so a socket starts that
+   * could bypass the HTTP limit would be a queue-stuffing hole rather than a
+   * convenience.
+   */
+  private allowStart(userId: string): boolean {
+    const now = Date.now();
+    const recent = (this.startTimes.get(userId) ?? []).filter(
+      (at) => now - at < 60_000,
+    );
+    if (recent.length >= 10) {
+      this.startTimes.set(userId, recent);
+      return false;
+    }
+    recent.push(now);
+    this.startTimes.set(userId, recent);
+    return true;
+  }
+
+  /** A client-safe message from a service exception. */
+  private errorMessage(err: unknown): string {
+    if (err instanceof HttpException) {
+      const response = err.getResponse();
+      if (typeof response === 'string') return response;
+      if (response && typeof response === 'object' && 'message' in response) {
+        const message = (response as { message?: unknown }).message;
+        if (Array.isArray(message)) return message.join(', ');
+        if (typeof message === 'string') return message;
+      }
+      return err.message;
+    }
+    return 'Could not start analysis.';
   }
 
   /** Defense in depth: a socket without a bound user is closed. */

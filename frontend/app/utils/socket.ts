@@ -37,3 +37,31 @@ export function ensureSocket(): Socket {
 	}
 	return socket;
 }
+
+/**
+ * Emit an event that expects an acknowledgement, returning null when the
+ * socket is not connected or the server does not answer in time. Callers use
+ * that null to fall back to the HTTP route rather than waiting indefinitely.
+ */
+export function requestOverSocket<T>(
+	event: string,
+	payload: unknown,
+	timeoutMs = 2_500,
+): Promise<T | null> {
+	const sock = ensureSocket();
+	if (!sock.connected) return Promise.resolve(null);
+	return new Promise((resolve) => {
+		let settled = false;
+		const timer = setTimeout(() => {
+			if (settled) return;
+			settled = true;
+			resolve(null);
+		}, timeoutMs);
+		sock.emit(event, payload, (ack: T) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(ack ?? null);
+		});
+	});
+}

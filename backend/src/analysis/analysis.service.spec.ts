@@ -3,7 +3,7 @@ import { AnalysisService } from './analysis.service';
 import { AnalysisCancelledError } from '../common/analysis-cancelled.error';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { EngineService } from '../engine/engine.service';
-import type { EngineGateway } from '../engine/engine.gateway';
+import type { AnalysisEventsService } from '../analysis/analysis-events.service';
 import type { GamesService } from '../games/games.service';
 import type { AnalysisQueueService } from './analysis-queue.service';
 import type { ProgressService } from '../progress/progress.service';
@@ -41,7 +41,7 @@ function makeService(row: unknown = analysisRow()) {
     {} as unknown as EngineService,
     {} as unknown as GamesService,
     {} as unknown as AnalysisQueueService,
-    {} as unknown as EngineGateway,
+    {} as unknown as AnalysisEventsService,
     {} as unknown as ProgressService,
   );
 }
@@ -76,7 +76,7 @@ describe('AnalysisService.run (failure path)', () => {
       engine as unknown as EngineService,
       games as unknown as GamesService,
       queue as unknown as AnalysisQueueService,
-      {} as unknown as EngineGateway,
+      {} as unknown as AnalysisEventsService,
       {} as unknown as ProgressService,
     );
     return { service, update, deleteMany, transaction };
@@ -156,7 +156,7 @@ describe('AnalysisService.start (async queue contract)', () => {
       {} as unknown as EngineService,
       games as unknown as GamesService,
       { enqueue } as unknown as AnalysisQueueService,
-      {} as unknown as EngineGateway,
+      {} as unknown as AnalysisEventsService,
       {} as unknown as ProgressService,
     );
     return { service, enqueue, update, create, deleteMany };
@@ -245,7 +245,7 @@ describe('AnalysisService.findOne (stale runs)', () => {
       {} as unknown as EngineService,
       {} as unknown as GamesService,
       {} as unknown as AnalysisQueueService,
-      {} as unknown as EngineGateway,
+      {} as unknown as AnalysisEventsService,
       {} as unknown as ProgressService,
     );
     return { service, update };
@@ -341,7 +341,7 @@ describe('AnalysisService.run (snapshot after completion)', () => {
       {
         emitProgress: jest.fn(),
         emitComplete: jest.fn(),
-      } as unknown as EngineGateway,
+      } as unknown as AnalysisEventsService,
       { snapshotAfterChange } as unknown as ProgressService,
     );
 

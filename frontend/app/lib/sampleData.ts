@@ -157,6 +157,22 @@ export const SAMPLE_BEST_MOVE_SAN: Record<number, string> = {
 	30: "Nd6+",
 };
 
+/**
+ * Illustrative engine notes for the study game. Like the evaluations, these
+ * are sample figures, not a stored engine run; they show the shape of the
+ * review note and its key-moments list.
+ */
+export const SAMPLE_MOVE_NOTES: Record<
+	number,
+	{ classification: string; explanation: string }
+> = {
+	22: {
+		classification: "BLUNDER",
+					explanation:
+				"Blunder. It loses 115 centipawns: a worse position becomes losing (−1.66 → −2.81). The engine's choice was Nxe4, keeping the position playable.",
+	},
+};
+
 /** The ply the sample opens on: the move an engine would call an error. */
 export const SAMPLE_DEMO_PLY = 22;
 
@@ -180,6 +196,7 @@ export interface SampleGame {
 	opening: string;
 	timeClass: string;
 	result: string;
+	endReason: string;
 	playedAt: string;
 	accuracy: number;
 	hasAnalysis: boolean;
@@ -194,6 +211,7 @@ export const SAMPLE_LIBRARY: SampleGame[] = [
 		opening: "King's Gambit Accepted · Bishop's Gambit",
 		timeClass: "CLASSICAL",
 		result: "1–0",
+		endReason: "checkmate",
 		playedAt: "2026-09-22T19:40:00.000Z",
 		accuracy: 74.2,
 		hasAnalysis: true,
@@ -206,6 +224,7 @@ export const SAMPLE_LIBRARY: SampleGame[] = [
 		opening: "Sicilian Defence · Najdorf",
 		timeClass: "BLITZ",
 		result: "0–1",
+		endReason: "resignation",
 		playedAt: "2026-09-21T21:05:00.000Z",
 		accuracy: 68.9,
 		hasAnalysis: true,
@@ -218,6 +237,7 @@ export const SAMPLE_LIBRARY: SampleGame[] = [
 		opening: "Queen's Gambit Declined · Exchange",
 		timeClass: "RAPID",
 		result: "½–½",
+		endReason: "agreed",
 		playedAt: "2026-09-20T18:12:00.000Z",
 		accuracy: 81.5,
 		hasAnalysis: true,
@@ -230,6 +250,7 @@ export const SAMPLE_LIBRARY: SampleGame[] = [
 		opening: "Caro-Kann · Classical",
 		timeClass: "RAPID",
 		result: "1–0",
+		endReason: "timeout",
 		playedAt: "2026-09-19T20:30:00.000Z",
 		accuracy: 77.8,
 		hasAnalysis: true,
@@ -242,6 +263,7 @@ export const SAMPLE_LIBRARY: SampleGame[] = [
 		opening: "English Opening · Four Knights",
 		timeClass: "BULLET",
 		result: "1–0",
+		endReason: "checkmate",
 		playedAt: "2026-09-18T22:48:00.000Z",
 		accuracy: 70.1,
 		hasAnalysis: false,
@@ -254,6 +276,7 @@ export const SAMPLE_LIBRARY: SampleGame[] = [
 		opening: "French Defence · Winawer",
 		timeClass: "BLITZ",
 		result: "1–0",
+		endReason: "resignation",
 		playedAt: "2026-09-17T19:02:00.000Z",
 		accuracy: 65.4,
 		hasAnalysis: false,

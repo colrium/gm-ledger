@@ -132,6 +132,8 @@ model MoveAnalysis {
   evalAfter  Float
   centipawnLoss Int
   classification MoveClassification @default(BEST)
+  /// Engine-grounded one-line review note, generated during the run.
+  explanation String?
 
   analysis GameAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
 

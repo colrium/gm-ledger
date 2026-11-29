@@ -6,6 +6,7 @@ import {
 	SAMPLE_DEMO_PLY,
 	SAMPLE_EVAL_PAWNS,
 	SAMPLE_GAME_PGN,
+	SAMPLE_MOVE_NOTES,
 } from "@/app/lib/sampleData";
 import {
 	fenAtPly,
@@ -54,11 +55,13 @@ export function sampleEvals(): Record<number, AnalysisEval> {
 			}
 		}
 
+		const note = SAMPLE_MOVE_NOTES[ply];
 		out[ply] = {
 			ply,
 			fen: fenAtPly(moves, ply),
 			evalPawns: pawns,
 			...(bestMove ? { bestMove } : {}),
+			...(note ? note : {}),
 		};
 	}
 

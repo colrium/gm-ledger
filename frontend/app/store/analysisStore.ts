@@ -13,6 +13,10 @@ export interface AnalysisEval {
 	/** Engine line from this position, space-separated UCI. */
 	pv?: string;
 	mate?: number;
+	/** Stored classification of the move that produced this position. */
+	classification?: string;
+	/** Stored engine note for that move. */
+	explanation?: string;
 }
 
 export type AnalysisStatus =

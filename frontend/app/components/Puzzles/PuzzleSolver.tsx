@@ -219,7 +219,9 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 
 	return (
 		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
-			<div className="flex w-full min-w-0 flex-col gap-3">
+			<div
+				className={`flex w-full min-w-0 flex-col gap-3 ${puzzle ? "lg:sticky lg:top-20" : ""}`}
+			>
 				{puzzle ? (
 					<Chessboard
 						position={fen}
@@ -241,7 +243,9 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 								Finding a puzzle…
 							</span>
 						) : (
-							<span className="text-xs text-dim">No puzzle loaded.</span>
+							<span className="text-xs text-dim">
+								No puzzle loaded.
+							</span>
 						)}
 					</div>
 				)}
@@ -252,7 +256,9 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						Next puzzle
 					</Button>
 					<span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
-						{submitting && <Spinner size="sm" label="Checking move" />}
+						{submitting && (
+							<Spinner size="sm" label="Checking move" />
+						)}
 						{status}
 					</span>
 				</div>
@@ -271,7 +277,9 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 				<Panel>
 					<PanelHeader
 						action={
-							puzzle ? <Badge tone="accent">{puzzle.rating}</Badge> : undefined
+							puzzle ? (
+								<Badge tone="accent">{puzzle.rating}</Badge>
+							) : undefined
 						}
 					>
 						Puzzle
@@ -279,7 +287,9 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 					<PanelBody className="flex flex-col gap-3">
 						<div className="grid grid-cols-2 gap-3">
 							<label className="flex flex-col gap-1.5">
-								<span className="text-xs font-medium text-muted">Theme</span>
+								<span className="text-xs font-medium text-muted">
+									Theme
+								</span>
 								<select
 									value={theme}
 									onChange={(e) => setTheme(e.target.value)}
@@ -287,20 +297,27 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 								>
 									{themeOptions.map((option) => (
 										<option key={option} value={option}>
-											{option === "all" ? "All themes" : puzzleThemeLabel(option)}
+											{option === "all"
+												? "All themes"
+												: puzzleThemeLabel(option)}
 										</option>
 									))}
 								</select>
 							</label>
 							<label className="flex flex-col gap-1.5">
-								<span className="text-xs font-medium text-muted">Rating</span>
+								<span className="text-xs font-medium text-muted">
+									Rating
+								</span>
 								<select
 									value={band}
 									onChange={(e) => setBand(e.target.value)}
 									className="h-9 w-full rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink hover:border-seam-strong focus:border-accent focus:outline-none"
 								>
 									{BANDS.map((option) => (
-										<option key={option.id} value={option.id}>
+										<option
+											key={option.id}
+											value={option.id}
+										>
 											{option.label}
 										</option>
 									))}
@@ -325,16 +342,28 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						{stats && (
 							<dl className="grid grid-cols-3 gap-3 border-t border-seam pt-3">
 								<div>
-									<dt className="text-[11px] text-dim">Rating</dt>
-									<dd className="text-sm font-medium text-ink">{stats.rating}</dd>
+									<dt className="text-[11px] text-dim">
+										Rating
+									</dt>
+									<dd className="text-sm font-medium text-ink">
+										{stats.rating}
+									</dd>
 								</div>
 								<div>
-									<dt className="text-[11px] text-dim">Streak</dt>
-									<dd className="text-sm font-medium text-ink">{stats.streak}</dd>
+									<dt className="text-[11px] text-dim">
+										Streak
+									</dt>
+									<dd className="text-sm font-medium text-ink">
+										{stats.streak}
+									</dd>
 								</div>
 								<div>
-									<dt className="text-[11px] text-dim">Solved</dt>
-									<dd className="text-sm font-medium text-ink">{stats.solved}</dd>
+									<dt className="text-[11px] text-dim">
+										Solved
+									</dt>
+									<dd className="text-sm font-medium text-ink">
+										{stats.solved}
+									</dd>
 								</div>
 							</dl>
 						)}
@@ -346,11 +375,18 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						<PanelHeader>Solution</PanelHeader>
 						<PanelBody className="flex flex-col gap-3">
 							<p className="text-xs text-muted">
-								Solved{solved.retries > 0 ? ` after ${solved.retries} ${solved.retries === 1 ? "retry" : "retries"}` : " first try"}.
+								Solved
+								{solved.retries > 0
+									? ` after ${solved.retries} ${solved.retries === 1 ? "retry" : "retries"}`
+									: " first try"}
+								.
 							</p>
 							<ol className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-ink">
 								{solved.solution.map((step, i) => (
-									<li key={`${step.uci}-${i}`} className="flex gap-1">
+									<li
+										key={`${step.uci}-${i}`}
+										className="flex gap-1"
+									>
 										{i % 2 === 0 && (
 											<span className="text-dim">
 												{Math.floor(i / 2) + 1}.
@@ -361,7 +397,11 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 								))}
 							</ol>
 							<div>
-								<Button size="sm" variant="primary" onClick={nextPuzzle}>
+								<Button
+									size="sm"
+									variant="primary"
+									onClick={nextPuzzle}
+								>
 									Next puzzle
 								</Button>
 							</div>

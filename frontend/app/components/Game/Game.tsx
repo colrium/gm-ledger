@@ -13,18 +13,28 @@ export function ChessGame() {
 
 	return (
 		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
-			<div className="flex w-full min-w-0 flex-col gap-3">
+			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
 				<Chessboard orientation={orientation} showCoordinates />
 				<div className="flex flex-wrap items-center gap-2">
 					<Button onClick={flipOrientation} size="sm">
 						<Icon name="flip" size={14} />
 						Flip board
 					</Button>
-					<Button onClick={undo} size="sm" variant="secondary" disabled={history.length === 0}>
+					<Button
+						onClick={undo}
+						size="sm"
+						variant="secondary"
+						disabled={history.length === 0}
+					>
 						<Icon name="undo" size={14} />
 						Undo
 					</Button>
-					<Button onClick={reset} size="sm" variant="secondary" disabled={history.length === 0}>
+					<Button
+						onClick={reset}
+						size="sm"
+						variant="secondary"
+						disabled={history.length === 0}
+					>
 						<Icon name="refresh" size={14} />
 						New game
 					</Button>

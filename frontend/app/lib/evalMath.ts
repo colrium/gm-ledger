@@ -49,6 +49,8 @@ export function evalRecordFromAnalysis(
 			evalPawns: row.evalBefore,
 			...(row.bestMove ? { bestMove: row.bestMove } : {}),
 			...(row.pv ? { pv: row.pv } : {}),
+			...(row.classification ? { classification: row.classification } : {}),
+			...(row.explanation ? { explanation: row.explanation } : {}),
 		};
 		out[row.ply + 1] = {
 			ply: row.ply + 1,

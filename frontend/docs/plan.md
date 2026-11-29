@@ -718,3 +718,35 @@ and must not be counted against it.
   Only one imported game was analysed end-to-end; the other 198 have no stored
   analysis yet. The 40 missing opening names were not backfilled because the
   opening table does not know those lines.
+
+---
+
+## Milestone 9 — Live analysis progress & move explanations
+
+The review panel asked the user to wait with a spinner, then showed only a
+verdict. This milestone makes waiting legible and makes the verdict explainable.
+
+**Strategy**:
+
+- [ ] Start analysis over the authenticated socket (`analyze:start` ack) when
+      connected, and fall back to `POST /api/analysis/:gameId/run` on no
+      connection, a lost ack or a refused socket call. The HTTP queue coalesces
+      per game, so a fallback after a successful-but-unacknowledged start cannot
+      run the engine twice.
+- [ ] Model progress explicitly: queued (indeterminate) → running with
+      done/total and percentage → terminal. Use a `role="progressbar"` with
+      `aria-valuenow`/`aria-valuetext` and `aria-live="polite"`; never invent a
+      percentage when the server has not sent a total.
+- [ ] Treat socket progress as advisory and the stored row as truth: terminal
+      events refetch the row; polling every 4s remains the fallback, so a
+      dropped socket cannot strand the panel.
+- [ ] Carry `classification` and `explanation` from stored moves into the
+      workspace eval cache. Show the note for the move on screen under
+      "Engine note", and a clickable "Key moments" list for inaccuracies,
+      mistakes and blunders.
+- [ ] Keep the sample game labelled: add one illustrative note to its demo
+      blunder so the surface can be judged before an account is connected.
+
+**Acceptance**: a run visibly moves through queued → x/y (with percentage) →
+done; a socket start falls back cleanly to HTTP; and selecting an analysed move
+shows its stored engine note, with key errors also listed and clickable.

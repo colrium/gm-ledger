@@ -4,6 +4,7 @@
  */
 
 import { authHeaders } from "./auth";
+import { requestOverSocket } from "@/app/utils/socket";
 import type { AnalysisSummary } from "@/app/store/analysisStore";
 
 const BASE = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:3001";
@@ -53,6 +54,8 @@ export interface StoredMoveAnalysis {
 	evalAfter: number;
 	centipawnLoss: number;
 	classification: string;
+	/** Engine-grounded review note generated with the run. */
+	explanation?: string | null;
 }
 
 /** A persisted `GameAnalysis` with its per-move rows. */
@@ -159,6 +162,37 @@ export async function startAnalysis(
 	if (stored.kind === "found") return stored.analysis;
 	if (stored.kind === "error") throw new Error(stored.message);
 	throw new Error("Analysis was queued but its stored status could not be loaded.");
+}
+
+interface AnalysisStartAck {
+	ok: boolean;
+	gameId?: string;
+	status?: string;
+	error?: string;
+}
+
+/**
+ * Start a run over the authenticated socket, with HTTP as the fallback.
+ *
+ * The socket saves a round trip and shares the room the panel already
+ * subscribed to, but it is never required: no connection, a missing ack or a
+ * refused socket start all fall through to `startAnalysis` (POST), whose queue
+ * coalesces per game so a duplicated request cannot run the engine twice.
+ */
+export async function requestAnalysis(
+	gameId: string,
+	depth = 16,
+): Promise<StoredAnalysis> {
+	const ack = await requestOverSocket<AnalysisStartAck>("analyze:start", {
+		gameId,
+		depth,
+	});
+	if (ack?.ok) {
+		const stored = await fetchStoredAnalysis(gameId);
+		if (stored.kind === "found") return stored.analysis;
+		if (stored.kind === "error") throw new Error(stored.message);
+	}
+	return startAnalysis(gameId, depth);
 }
 
 /**

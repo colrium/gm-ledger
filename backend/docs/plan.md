@@ -748,3 +748,45 @@ and blunder rate without scaling guesses.
 - Checks: `prisma generate`, `tsc` 0, jest **164/164** (26 suites), including the
   new weakness spec. No live DB was available in this pass, so the migration was
   not applied here; run `npx prisma migrate deploy` before starting the API.
+
+---
+
+## Milestone 10 — Live analysis control & move notes
+
+Analysis could be started only over HTTP and followed only by polling (with
+socket progress as an advisory extra), and a review could say a move lost 180cp
+without saying what happened on the board. This milestone makes the socket a
+first-class start path without weakening the queue, and turns the evidence the
+run already paid for into a stored, per-move note.
+
+**Strategy** — reuse before adding:
+
+- [ ] Keep the existing `game:{gameId}` room and owner-checked subscription.
+      Add `analyze:start` that calls the same `AnalysisService.start` as the
+      HTTP route, so coalescing, ownership, persistence and cancellation stay in
+      one place. HTTP remains the fallback and the only batch path.
+- [ ] Keep the socket from becoming a queue-stuffing bypass: clamp depth to the
+      HTTP range (1–30), and apply the same 10-per-minute per-user start limit
+      inside the gateway.
+- [ ] Break the gateway ↔ service import cycle with a narrow
+      `ANALYSIS_STARTER` token (`useExisting`), and register the gateway in
+      `AnalysisModule`. This preserves one queue instance and avoids a runtime
+      circular import.
+- [ ] Emit only observed states: `analyze:queued`, 0/total when the worker
+      starts, per-batch progress, then complete/failed/cancelled. The stored row
+      stays authoritative; a missed event is recoverable by HTTP polling.
+- [ ] Generate move notes during analysis from measured facts (before/after
+      eval, classification, best move, best reply, mate distance) and persist
+      `MoveAnalysis.explanation`. No language model and no speculative plans:
+      captures/checks/mates/castles/promotions are named only when the board
+      shows them, and quiet moves are described by their measured eval change.
+- [ ] Specs: socket start, depth clamp, owner refusal, rate limit; explanation
+      wording for top moves, captures, blunders/mate and already-decided
+      positions.
+
+**Acceptance**: a signed-in owner can start a run over a connected socket or
+HTTP with identical queue behaviour; the panel receives queued/running/terminal
+states; and every newly analysed move has a stored explanation grounded in that
+run's engine output.
+
+**Notes** (2026-11-29): implementation details below once verified.

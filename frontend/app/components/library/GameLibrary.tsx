@@ -5,6 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/app/components/icons";
 import { api, type GameSummary } from "@/app/lib/api";
 import { startBatchAnalysis } from "@/app/lib/analysisApi";
+import {
+	endReasonLabel,
+	resultLabel,
+	resultToneClass,
+} from "@/app/lib/gameResult";
 import { SAMPLE_LIBRARY } from "@/app/lib/sampleData";
 import { toLinkedAccounts } from "@/app/lib/linkedAccounts";
 import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
@@ -376,7 +381,19 @@ export function GameLibrary() {
 												scope="col"
 												className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
 											>
-												Opening
+																															Result
+																														</th>
+																														<th
+																															scope="col"
+																															className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
+																														>
+																															Detail
+																														</th>
+																														<th
+																															scope="col"
+																															className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
+																														>
+																															Opening
 											</th>
 											<th
 												scope="col"
@@ -422,8 +439,13 @@ export function GameLibrary() {
 													<span className="block truncate text-ink">
 														{g.white} vs {g.black}
 													</span>
-													<span className="font-mono text-xs text-dim">
-														{g.result}
+												</td>
+												<td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted">
+													{g.result}
+												</td>
+												<td className="max-w-40 px-3 py-2 text-xs text-muted">
+													<span className="block truncate">
+														{endReasonLabel(g.endReason) ?? "—"}
 													</span>
 												</td>
 												<td className="max-w-56 px-3 py-2">
@@ -597,6 +619,18 @@ export function GameLibrary() {
 												>
 													Game
 												</th>
+												<th
+													scope="col"
+													className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
+												>
+													Result
+												</th>
+												<th
+													scope="col"
+													className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
+												>
+													Detail
+												</th>
 												{sortHeader(
 													"openingName",
 													"Opening",
@@ -654,6 +688,18 @@ export function GameLibrary() {
 															"CHESS_COM"
 																? "chess.com"
 																: "Lichess"}
+														</span>
+													</td>
+													<td
+														className={`whitespace-nowrap px-3 py-2 text-xs font-medium ${resultToneClass(
+															g.result,
+														)}`}
+													>
+														{resultLabel(g.result) ?? "—"}
+													</td>
+													<td className="max-w-40 px-3 py-2 text-xs text-muted">
+														<span className="block truncate">
+															{endReasonLabel(g.endReason) ?? "—"}
 														</span>
 													</td>
 													<td className="max-w-56 px-3 py-2">

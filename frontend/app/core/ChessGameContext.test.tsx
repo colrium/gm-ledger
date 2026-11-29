@@ -104,6 +104,40 @@ describe("ChessGameContext", () => {
 		expect(result.current.fen).toContain("k7/6P1");
 	});
 
+	it("applies a SAN reply through chess.js and ignores an illegal one", () => {
+		const { result } = renderHook(() => useChessGame(), { wrapper });
+		let applied: unknown;
+		act(() => {
+			applied = result.current.makeMoveSan("e4");
+		});
+		expect(applied).not.toBeNull();
+		expect(result.current.fen).toContain("4P3");
+
+		// The bot's reply, as SAN, is applied the same way.
+		act(() => {
+			applied = result.current.makeMoveSan("e5");
+		});
+		expect(applied).not.toBeNull();
+		expect(result.current.history.map((m) => m.san)).toEqual(["e4", "e5"]);
+
+		// An illegal SAN is ignored, not thrown.
+		let illegal: unknown;
+		act(() => {
+			illegal = result.current.makeMoveSan("Qd8");
+		});
+		expect(illegal).toBeNull();
+		expect(result.current.history).toHaveLength(2);
+	});
+
+	it("returns the game PGN", () => {
+		const { result } = renderHook(() => useChessGame(), { wrapper });
+		act(() => {
+			result.current.makeMove("e2", "e4");
+			result.current.makeMove("e7", "e5");
+		});
+		expect(result.current.getPgn()).toContain("1. e4 e5");
+	});
+
 	it("flips orientation", () => {
 		const { result } = renderHook(() => useChessGame(), { wrapper });
 		expect(result.current.orientation).toBe("w");

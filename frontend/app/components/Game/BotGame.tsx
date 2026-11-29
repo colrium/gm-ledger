@@ -1,0 +1,513 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Chess, type Color } from "chess.js";
+import { Chessboard } from "../Chessboard/Chessboard";
+import { PositionInfo } from "../Chessboard/PositionInfo";
+import { MoveHistory } from "../Chessboard/MoveHistory";
+import { Icon } from "@/app/components/icons";
+import {
+	Badge,
+	Button,
+	Message,
+	Panel,
+	PanelBody,
+	PanelHeader,
+	Spinner,
+} from "@/app/components/ui";
+import { useChessGame } from "@/app/core/ChessGameContext";
+import { api } from "@/app/lib/api";
+import { getCurrentUserId } from "@/app/lib/auth";
+import {
+	BotApiError,
+	listBots,
+	requestBotMove,
+	type PublicBot,
+} from "@/app/lib/botsApi";
+import { createBotTurnGuard } from "@/app/lib/botTurn";
+import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
+
+type ColourChoice = "w" | "b" | "random";
+
+const COLOUR_OPTIONS: { id: ColourChoice; label: string }[] = [
+	{ id: "w", label: "White" },
+	{ id: "b", label: "Black" },
+	{ id: "random", label: "Random" },
+];
+
+/** One segment of the "playing as" control. */
+function ColourButton({
+	option,
+	active,
+	onClick,
+}: {
+	option: { id: ColourChoice; label: string };
+	active: boolean;
+	onClick: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			aria-pressed={active}
+			onClick={onClick}
+			className={`h-7 flex-1 px-2.5 text-xs font-medium transition-colors ${
+				active ? "bg-accent text-accent-ink" : "bg-raised text-muted hover:text-ink"
+			}`}
+		>
+			{option.label}
+		</button>
+	);
+}
+
+/**
+ * `/play?mode=bot` — one game against the backend bot.
+ *
+ * The client owns the game (chess.js in `ChessGameContext`); the backend only
+ * answers "given this FEN, what do you play". Every reply is applied as SAN
+ * through the context, so legality still comes from chess.js and the board can
+ * never show a position chess.js did not produce.
+ */
+export function BotGame() {
+	const {
+		fen,
+		history,
+		orientation,
+		lastMove,
+		gameOver,
+		makeMoveSan,
+		undo,
+		reset,
+		setOrientation,
+		getPgn,
+		getEndReason,
+	} = useChessGame();
+	const accounts = useLinkedAccounts();
+	const markSynced = useAccountStore((s) => s.markSynced);
+
+	const [bots, setBots] = useState<PublicBot[] | null>(null);
+	const [catalogError, setCatalogError] = useState<string | null>(null);
+	const [botId, setBotId] = useState("");
+	const [colourChoice, setColourChoice] = useState<ColourChoice>("w");
+	const [playerColor, setPlayerColor] = useState<Color>("w");
+	const [thinking, setThinking] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const [retryNonce, setRetryNonce] = useState(0);
+	const [resigned, setResigned] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const [saveError, setSaveError] = useState<string | null>(null);
+	const [savedGameId, setSavedGameId] = useState<string | null>(null);
+
+	// Lives outside render: the token outlives a re-render, and a new game
+	// invalidates whatever the engine was working on.
+	const guard = useRef(createBotTurnGuard());
+
+	const bot = useMemo(
+		() => bots?.find((b) => b.id === botId) ?? null,
+		[bots, botId],
+	);
+	const botColor: Color = playerColor === "w" ? "b" : "w";
+
+	/**
+	 * Side to move from the FEN. Game-over state comes from the context, not a
+	 * FEN parse: a repetition is only visible with the move history.
+	 */
+	const turnToMove = useMemo(() => new Chess(fen).turn(), [fen]);
+
+	const loadCatalog = useCallback(async () => {
+		setCatalogError(null);
+		try {
+			const list = await listBots();
+			setBots(list);
+			setBotId((current) =>
+				current && list.some((b) => b.id === current)
+					? current
+					: (list[0]?.id ?? ""),
+			);
+		} catch (err) {
+			setBots([]);
+			setCatalogError(
+				err instanceof BotApiError
+					? err.message
+					: "Could not load the bot list.",
+			);
+		}
+	}, []);
+
+	useEffect(() => {
+		void loadCatalog();
+	}, [loadCatalog]);
+
+	/** Fresh board, same opponent and colour; outstanding replies go stale. */
+	const restart = useCallback(() => {
+		guard.current.reset();
+		setResigned(false);
+		setThinking(false);
+		setError(null);
+		setSaveError(null);
+		setSavedGameId(null);
+		reset();
+	}, [reset]);
+
+	/** New game with a (possibly randomised) player colour. */
+	const startGame = useCallback(
+		(choice: ColourChoice) => {
+			const colour: Color =
+				choice === "random" ? (Math.random() < 0.5 ? "w" : "b") : choice;
+			setColourChoice(choice);
+			setPlayerColor(colour);
+			// Orientation follows the player and never flips back to the bot.
+			setOrientation(colour);
+			restart();
+		},
+		[restart, setOrientation],
+	);
+
+	const chooseBot = (nextId: string) => {
+		setBotId(nextId);
+		restart();
+	};
+
+	/**
+	 * The turn engine. Fires whenever the board is on the bot's side to move;
+	 * `guard.claim` makes a position requestable exactly once, and the
+	 * generation token drops a reply that lands after a new game, take-back
+	 * or resign.
+	 */
+	useEffect(() => {
+		if (!bot || resigned || gameOver || turnToMove !== botColor) return;
+		const token = guard.current.claim(fen);
+		if (token === null) return;
+
+		let cancelled = false;
+		const play = async () => {
+			setThinking(true);
+			setError(null);
+			try {
+				const reply = await requestBotMove(fen, bot.id);
+				if (cancelled || !guard.current.isCurrent(token)) return;
+				// The bot's SAN goes through chess.js; an illegal reply is
+				// ignored rather than thrown into the board.
+				const applied = makeMoveSan(reply.san);
+				if (!applied) {
+					guard.current.forget(fen);
+					setError(
+						"The bot returned a move that is not legal here. Retry, or start a new game.",
+					);
+				}
+			} catch (err) {
+				if (cancelled || !guard.current.isCurrent(token)) return;
+				guard.current.forget(fen);
+				setError(
+					err instanceof BotApiError
+						? err.message
+						: "The bot did not answer. Retry the move.",
+				);
+			} finally {
+				if (!cancelled && guard.current.isCurrent(token)) {
+					setThinking(false);
+				}
+			}
+		};
+		void play();
+
+		return () => {
+			cancelled = true;
+		};
+	}, [
+		bot,
+		botColor,
+		fen,
+		gameOver,
+		makeMoveSan,
+		turnToMove,
+		resigned,
+		retryNonce,
+	]);
+
+	const retryBotMove = () => {
+		guard.current.forget(fen);
+		setError(null);
+		setRetryNonce((n) => n + 1);
+	};
+
+	const resign = () => {
+		guard.current.reset();
+		setResigned(true);
+		setThinking(false);
+		setError(null);
+	};
+
+	const playerHasMoved = history.some((m) => m.color === playerColor);
+
+	const canPlay =
+		Boolean(bot) && !thinking && !resigned && !gameOver;
+
+	/**
+	 * Take back removes the bot's reply *and* the player's move (the context's
+	 * `undo` pops two plies). Only offered once the player has moved and it is
+	 * their turn again.
+	 */
+	const canTakeBack =
+		canPlay && turnToMove === playerColor && playerHasMoved;
+
+	const takeBack = () => {
+		if (!canTakeBack) return;
+		guard.current.reset();
+		setThinking(false);
+		setError(null);
+		setSaveError(null);
+		setSavedGameId(null);
+		undo();
+	};
+
+	const finished = gameOver || resigned;
+	const canSave = finished && history.length > 0 && !saving;
+
+	const saveAndAnalyse = async () => {
+		if (!canSave) return;
+		setSaveError(null);
+
+		const userId = getCurrentUserId();
+		if (!userId) {
+			setSaveError("Sign in from the top bar to save and analyse this game.");
+			return;
+		}
+		const account = accounts[0];
+		if (!account) {
+			setSaveError(
+				"Link a chess.com or Lichess account in Settings first — saved games are stored against one of your accounts.",
+			);
+			return;
+		}
+
+		// The context's chess.js instance owns history, so this distinguishes
+		// checkmate from every draw — a bare FEN cannot see a repetition.
+		const endReason = resigned ? "resignation" : getEndReason();
+		if (!endReason) {
+			setSaveError("The game is not finished yet.");
+			return;
+		}
+
+		const opponent = bot?.label ?? "Bot";
+		setSaving(true);
+		try {
+			// The local account cache can predate this browser (or a fresh
+			// sign-in). `link` is idempotent and returns the stored row id.
+			let accountId = account.accountId;
+			if (!accountId) {
+				const linked = await api.linkAccount(
+					userId,
+					account.platform,
+					account.username,
+				);
+				accountId = linked.id;
+				markSynced(account.platform, account.username, linked.id);
+			}
+
+			const game = await api.createGame({
+				accountId,
+				platform: account.platform,
+				externalId: `local-${Date.now().toString(36)}-${Math.random()
+					.toString(36)
+					.slice(2, 8)}`,
+				pgn: getPgn(),
+				// The backend's GameSource has no LOCAL; a game played in the
+				// app is MANUAL (backend M7 struck the LOCAL item).
+				source: "MANUAL",
+				whiteUsername: playerColor === "w" ? "You" : opponent,
+				blackUsername: playerColor === "w" ? opponent : "You",
+				playedAt: new Date().toISOString(),
+				endReason,
+			});
+			setSavedGameId(game.id);
+		} catch (err) {
+			setSaveError((err as Error).message);
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	const status = resigned
+		? "You resigned."
+		: gameOver
+			? "Game over."
+			: thinking
+				? "Bot is thinking…"
+				: turnToMove === playerColor
+					? "Your move."
+					: "Bot to move.";
+
+	return (
+		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+			<div className="flex w-full min-w-0 flex-col gap-3">
+				<Chessboard
+					orientation={orientation}
+					showCoordinates
+					disabled={!canPlay}
+					playableColor={playerColor}
+					lastMove={lastMove ? [lastMove.from, lastMove.to] : []}
+				/>
+
+				<div className="flex flex-wrap items-center gap-2">
+					<Button
+						onClick={takeBack}
+						size="sm"
+						variant="secondary"
+						disabled={!canTakeBack}
+					>
+						<Icon name="undo" size={14} />
+						Take back
+					</Button>
+					<Button
+						onClick={resign}
+						size="sm"
+						variant="danger"
+						disabled={!bot || resigned || gameOver}
+					>
+						Resign
+					</Button>
+					<Button
+						onClick={() => startGame(colourChoice)}
+						size="sm"
+						variant="secondary"
+					>
+						<Icon name="refresh" size={14} />
+						New game
+					</Button>
+					<span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
+						{thinking && <Spinner size="sm" label="Bot thinking" />}
+						{status}
+					</span>
+				</div>
+
+				<div className="flex flex-col gap-2">
+					<Button
+						onClick={() => void saveAndAnalyse()}
+						size="sm"
+						variant="primary"
+						disabled={!canSave}
+					>
+						{saving ? "Saving…" : "Save & analyse"}
+					</Button>
+					{!finished && history.length > 0 && (
+						<p className="text-xs text-dim">
+							Save & analyse becomes available when the game ends.
+						</p>
+					)}
+					{savedGameId && (
+						<Message kind="ok">
+							Saved.{" "}
+							<Link
+								href={`/analyze?gameId=${encodeURIComponent(savedGameId)}`}
+								className="font-medium underline"
+							>
+								Open it in the analysis workspace
+							</Link>
+							.
+						</Message>
+					)}
+					{saveError && <Message kind="err">{saveError}</Message>}
+				</div>
+			</div>
+
+			<div className="flex min-w-0 flex-col gap-4">
+				<Panel>
+					<PanelHeader
+						action={
+							bot ? (
+								<Badge tone="accent">{bot.rating} Elo</Badge>
+							) : undefined
+						}
+					>
+						Opponent
+					</PanelHeader>
+					<PanelBody className="flex flex-col gap-3">
+						{bots === null && !catalogError ? (
+							<p className="flex items-center gap-2 text-xs text-dim">
+								<Spinner size="sm" label="Loading bots" />
+								Loading the bot list…
+							</p>
+						) : catalogError ? (
+							<>
+								<Message kind="err">{catalogError}</Message>
+								<div>
+									<Button size="sm" onClick={() => void loadCatalog()}>
+										<Icon name="refresh" size={13} />
+										Retry
+									</Button>
+								</div>
+							</>
+						) : null}
+
+						{bots && bots.length > 0 && (
+							<>
+								<label className="flex flex-col gap-1.5">
+									<span className="text-xs font-medium text-muted">Bot</span>
+									<select
+										value={botId}
+										onChange={(e) => chooseBot(e.target.value)}
+										className="h-9 w-full rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
+									>
+										{bots.map((option) => (
+											<option key={option.id} value={option.id}>
+												{option.label} · {option.rating}
+											</option>
+										))}
+									</select>
+								</label>
+								{bot && (
+									<p className="text-xs leading-relaxed text-muted">
+										{bot.description}
+									</p>
+								)}
+
+								<div>
+									<p className="mb-1.5 text-xs font-medium text-muted">
+										Playing as
+									</p>
+									<div
+										role="group"
+										aria-label="Playing as"
+										className="flex overflow-hidden rounded-[3px] border border-seam"
+									>
+										{COLOUR_OPTIONS.map((option, i) => (
+											<div
+												key={option.id}
+												className={`flex flex-1 ${i > 0 ? "border-l border-seam" : ""}`}
+											>
+												<ColourButton
+													option={option}
+													active={option.id === colourChoice}
+													onClick={() => startGame(option.id)}
+												/>
+											</div>
+										))}
+									</div>
+									<p className="mt-1.5 text-xs text-dim">
+										Changing colour starts a new game. The board stays
+										oriented to your side.
+									</p>
+								</div>
+							</>
+						)}
+
+						{error && (
+							<div className="flex flex-wrap items-center gap-2">
+								<Message kind="err">{error}</Message>
+								<Button size="sm" onClick={retryBotMove}>
+									Retry
+								</Button>
+							</div>
+						)}
+					</PanelBody>
+				</Panel>
+
+				<PositionInfo />
+				<MoveHistory />
+			</div>
+		</div>
+	);
+}
+
+export default BotGame;

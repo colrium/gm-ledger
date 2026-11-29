@@ -27,6 +27,23 @@ export interface SyncResult {
 	skipped: number;
 }
 
+/** `GameSource` on the backend — there is no `LOCAL`; a game played in the
+ *  app is `MANUAL`. */
+export type GameSource = "IMPORTED" | "MANUAL" | "LIVE";
+
+export interface CreateGameInput {
+	accountId: string;
+	platform: PlatformName;
+	externalId: string;
+	pgn: string;
+	source?: GameSource;
+	timeClass?: string;
+	whiteUsername?: string;
+	blackUsername?: string;
+	playedAt?: string;
+	endReason?: string;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(`${BASE}${path}`, {
 		...init,
@@ -46,7 +63,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
 	linkAccount: (userId: string, platform: PlatformName, username: string) =>
-		request<unknown>("/api/platforms/link", {
+		request<{ id: string }>("/api/platforms/link", {
 			method: "POST",
 			body: JSON.stringify({ userId, platform, username }),
 		}),
@@ -66,4 +83,11 @@ export const api = {
 		request<GameSummary[]>(`/api/games?accountId=${encodeURIComponent(accountId)}&take=${take}`),
 
 	getGame: (id: string) => request<{ id: string; pgn: string }>(`/api/games/${id}`),
+
+	/** Store a game played in the app (PGN is validated by the backend). */
+	createGame: (input: CreateGameInput) =>
+		request<{ id: string }>("/api/games", {
+			method: "POST",
+			body: JSON.stringify(input),
+		}),
 };

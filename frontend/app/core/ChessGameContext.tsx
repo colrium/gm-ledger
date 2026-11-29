@@ -9,6 +9,7 @@ import {
 	useState,
 } from "react";
 import { Chess, type Move, type Square } from "chess.js";
+import { gameEndReason, type GameEndReason } from "@/app/lib/gameEnd";
 import { STARTING_FEN, toMoveSummary, type MoveSummary } from "./types";
 
 interface ChessGameState {
@@ -21,9 +22,26 @@ interface ChessGameState {
 	/** Board orientation ("w" = white at bottom). */
 	orientation: "w" | "b";
 	lastMove: { from: Square; to: Square } | null;
+	/**
+	 * True when chess.js reports game over — including draws that need the
+	 * move history (threefold, fifty-move), which a FEN parse cannot see.
+	 */
+	gameOver: boolean;
 
 	/** Attempt a move; validates via chess.js and queues promotion choice. */
 	makeMove: (from: Square, to: Square, promotion?: string) => Move | null;
+	/**
+	 * Apply an already-notated move (an engine/bot reply) through chess.js.
+	 * Returns null for an illegal SAN instead of throwing.
+	 */
+	makeMoveSan: (san: string) => Move | null;
+	/** Full PGN of the game as it stands (headers + movetext). */
+	getPgn: () => string;
+	/**
+	 * Why the game is over (chess.js, with full history), or null while it is
+	 * still running. Used when saving a finished game.
+	 */
+	getEndReason: () => GameEndReason | null;
 	/** Resolve a queued promotion (returns the completed move). */
 	completePromotion: (promotion: string) => Move | null;
 	/** Cancel a queued promotion. */
@@ -56,6 +74,7 @@ export function ChessProvider({
 	const chess = useMemo(() => new Chess(initialFen), [initialFen]);
 	const [fen, setFen] = useState(initialFen);
 	const [history, setHistory] = useState<MoveSummary[]>([]);
+	const [gameOver, setGameOver] = useState(() => chess.isGameOver());
 	const [pendingPromotion, setPendingPromotion] = useState<{
 		from: Square;
 		to: Square;
@@ -68,6 +87,7 @@ export function ChessProvider({
 	const sync = useCallback(() => {
 		setFen(chess.fen());
 		setHistory(chess.history({ verbose: true }).map(toMoveSummary));
+		setGameOver(chess.isGameOver());
 	}, [chess]);
 
 	const makeMove = useCallback(
@@ -93,6 +113,26 @@ export function ChessProvider({
 		},
 		[chess, sync],
 	);
+
+	const makeMoveSan = useCallback(
+		(san: string): Move | null => {
+			try {
+				const move = chess.move(san);
+				setPendingPromotion(null);
+				sync();
+				setLastMove({ from: move.from, to: move.to });
+				return move;
+			} catch {
+				// Illegal/ambiguous SAN: leave the position untouched.
+				return null;
+			}
+		},
+		[chess, sync],
+	);
+
+	const getPgn = useCallback(() => chess.pgn(), [chess]);
+
+	const getEndReason = useCallback(() => gameEndReason(chess), [chess]);
 
 	const completePromotion = useCallback(
 		(promotion: string): Move | null => {
@@ -157,7 +197,11 @@ export function ChessProvider({
 			pendingPromotion,
 			orientation,
 			lastMove,
+			gameOver,
 			makeMove,
+			makeMoveSan,
+			getPgn,
+			getEndReason,
 			completePromotion,
 			cancelPromotion,
 			undo,
@@ -172,7 +216,11 @@ export function ChessProvider({
 			pendingPromotion,
 			orientation,
 			lastMove,
+			gameOver,
 			makeMove,
+			makeMoveSan,
+			getPgn,
+			getEndReason,
 			completePromotion,
 			cancelPromotion,
 			undo,

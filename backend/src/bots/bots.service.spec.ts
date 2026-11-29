@@ -72,6 +72,9 @@ describe('BotsService', () => {
 
   describe('nextMove', () => {
     it('plays a move the position allows, and reports the resulting FEN', async () => {
+      // The bot picks uniformly among near-best candidates; pin the pick so
+      // this assertion is about legality/FEN, not about the dice.
+      jest.spyOn(Math, 'random').mockReturnValue(0);
       const reply = await service.nextMove({
         fen: START_FEN,
         botId: 'club-player',

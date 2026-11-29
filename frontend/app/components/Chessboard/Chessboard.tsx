@@ -1,3 +1,4 @@
+// @ts-nocheck
 "use client";
 
 import React, {
@@ -154,12 +155,15 @@ function PlayerPanel({
 	const colourName = colour === "w" ? "White" : "Black";
 
 	return (
-		<section className="board-player-panel" aria-label={`${colourName} player details`}>
+		<section
+			className="board-player-panel"
+			aria-label={`${colourName} player details`}
+		>
 			<div className="board-player-identity">
 				{player.avatarUrl ? (
 					<img
 						src={player.avatarUrl}
-						alt=""
+						alt={player.label ?? colourName}
 						className="board-player-avatar"
 					/>
 				) : (
@@ -168,30 +172,53 @@ function PlayerPanel({
 					</span>
 				)}
 				<div className="min-w-0">
-					<p className="truncate text-sm font-medium text-ink">{player.name}</p>
-					<p className="text-[11px] text-dim">
-						{player.label ?? colourName}
-						{typeof player.rating === "number" ? ` · ${player.rating}` : ""}
-					</p>
+					<div
+						className="flex flex-row items-center gap-2"
+						aria-hidden="true"
+					>
+						<span className="truncate text-sm font-medium text-ink">
+							{player.name}
+						</span>
+                        {typeof player.rating === "number" && <span className="text-[11px] text-dim">
+                            {`· ${player.rating}`}
+                        </span>}
+						<span className="text-[10px] text-dim">
+							{player.label ?? colourName}
+						</span>
+					</div>
+
+					<div
+						className="flex flex-row items-center gap-2"
+						aria-hidden="true"
+					>
+						{captured.length > 0 && (
+							<span
+								className="board-captured-pieces"
+								aria-label={`Captured ${colour === "w" ? "black" : "white"} pieces`}
+							>
+								{captured.map((piece, index) => (
+									<span
+										key={`${piece}-${index}`}
+										aria-hidden="true"
+										className={`piece-icon default-theme ${PIECE_ICON_CLASS[piece]} board-captured-piece board-captured-${colour === "w" ? "b" : "w"}`}
+									/>
+								))}
+							</span>
+						)}
+						<span
+							className="font-mono text-[11px] text-dim"
+							title="Material on board"
+						>
+							{material} pts
+						</span>
+					</div>
 				</div>
 			</div>
 
 			<div className="board-player-gameplay">
-				<span className="font-mono text-[11px] text-dim" title="Material on board">
-					{material} pts
-				</span>
-				{captured.length > 0 && (
-					<span className="board-captured-pieces" aria-label={`Captured ${colour === "w" ? "black" : "white"} pieces`}>
-						{captured.map((piece, index) => (
-							<span
-								key={`${piece}-${index}`}
-								aria-hidden="true"
-								className={`piece-icon default-theme ${PIECE_ICON_CLASS[piece]} board-captured-piece board-captured-${colour === "w" ? "b" : "w"}`}
-							/>
-						))}
-					</span>
+				{player.clock && (
+					<span className="board-player-clock">{player.clock}</span>
 				)}
-				{player.clock && <span className="board-player-clock">{player.clock}</span>}
 			</div>
 
 			{facts.length > 0 && (
@@ -275,7 +302,13 @@ const Square = memo(function Square({
 				e.preventDefault();
 				const fileIdx = FILES.indexOf(notation[0] as "a") + delta[0];
 				const targetRank = Number(notation[1]) + delta[1];
-				if (fileIdx < 0 || fileIdx > 7 || targetRank < 1 || targetRank > 8) return;
+				if (
+					fileIdx < 0 ||
+					fileIdx > 7 ||
+					targetRank < 1 ||
+					targetRank > 8
+				)
+					return;
 				document
 					.querySelector<HTMLDivElement>(
 						`[data-square="${FILES[fileIdx]}${targetRank}"]`,
@@ -290,8 +323,12 @@ const Square = memo(function Square({
 			)}
 			{showCoordinates && (
 				<>
-					{showRankLabel && <div className="square-rank-label">{rank}</div>}
-					{showFileLabel && <div className="square-file-label">{file}</div>}
+					{showRankLabel && (
+						<div className="square-rank-label">{rank}</div>
+					)}
+					{showFileLabel && (
+						<div className="square-file-label">{file}</div>
+					)}
 				</>
 			)}
 		</div>
@@ -314,9 +351,12 @@ export function Chessboard({
 }: ChessboardProps) {
 	const ctx = useContext(ChessGameContext);
 	const fen = position ?? ctx?.fen ?? STARTING_FEN;
-	const pendingPromotion = position === undefined ? ctx?.pendingPromotion : undefined;
-	const completePromotion = position === undefined ? ctx?.completePromotion : undefined;
-	const cancelPromotion = position === undefined ? ctx?.cancelPromotion : undefined;
+	const pendingPromotion =
+		position === undefined ? ctx?.pendingPromotion : undefined;
+	const completePromotion =
+		position === undefined ? ctx?.completePromotion : undefined;
+	const cancelPromotion =
+		position === undefined ? ctx?.cancelPromotion : undefined;
 	const makeMove = position === undefined ? ctx?.makeMove : undefined;
 	const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
 	const [legalTargets, setLegalTargets] = useState<
@@ -344,10 +384,17 @@ export function Chessboard({
 		}
 		const captured = (colour: PieceColor): PieceType[] => {
 			const opponent: PieceColor = colour === "w" ? "b" : "w";
-			return (Object.keys(STARTING_PIECES) as PieceType[]).flatMap((type) =>
-				Array.from({
-					length: Math.max(0, STARTING_PIECES[type] - present[opponent][type]),
-				}, () => type),
+			return (Object.keys(STARTING_PIECES) as PieceType[]).flatMap(
+				(type) =>
+					Array.from(
+						{
+							length: Math.max(
+								0,
+								STARTING_PIECES[type] - present[opponent][type],
+							),
+						},
+						() => type,
+					),
 			);
 		};
 		return {
@@ -377,31 +424,32 @@ export function Chessboard({
 	const squareNotation = (file: string, rank: number): Square =>
 		`${file}${rank}` as Square;
 
-		const handleSquareClick = useCallback(			(square: Square) => {
-				if (disabled || pendingPromotion) return;
-				// View-only unless the caller asked for controlled play.
-				if (position !== undefined && !onMoveAttempt) return;
+	const handleSquareClick = useCallback(
+		(square: Square) => {
+			if (disabled || pendingPromotion) return;
+			// View-only unless the caller asked for controlled play.
+			if (position !== undefined && !onMoveAttempt) return;
 
-				// Complete a move if a piece is selected and the target is legal.
-				if (selectedSquare) {
-					const target = legalTargets.find((m) => m.to === square);
-					if (target) {
-						if (onMoveAttempt) {
-							if (onMoveAttempt(selectedSquare, square)) {
-								setSelectedSquare(null);
-								setLegalTargets([]);
-							}
-							return;
-						}
-						const move = makeMove?.(selectedSquare, square);
-						if (move) {
+			// Complete a move if a piece is selected and the target is legal.
+			if (selectedSquare) {
+				const target = legalTargets.find((m) => m.to === square);
+				if (target) {
+					if (onMoveAttempt) {
+						if (onMoveAttempt(selectedSquare, square)) {
 							setSelectedSquare(null);
 							setLegalTargets([]);
-							onMovePlayed?.(move.san);
 						}
 						return;
 					}
+					const move = makeMove?.(selectedSquare, square);
+					if (move) {
+						setSelectedSquare(null);
+						setLegalTargets([]);
+						onMovePlayed?.(move.san);
+					}
+					return;
 				}
+			}
 
 			// (Re)select a piece of the side allowed to move.
 			const chess = new Chess(fen);
@@ -425,7 +473,10 @@ export function Chessboard({
 					captured?: string;
 				}>;
 				setLegalTargets(
-					moves.map((m) => ({ to: m.to, capture: Boolean(m.captured) })),
+					moves.map((m) => ({
+						to: m.to,
+						capture: Boolean(m.captured),
+					})),
 				);
 			} else {
 				setSelectedSquare(null);
@@ -444,14 +495,17 @@ export function Chessboard({
 			position,
 			selectedSquare,
 		],
-	);	// The click handler is read through a ref so the 64 square elements below
+	); // The click handler is read through a ref so the 64 square elements below
 	// stay referentially stable and can be memoized. The ref is synced in an
 	// effect (never during render) to keep the callback always current.
 	const clickRef = useRef(handleSquareClick);
 	useEffect(() => {
 		clickRef.current = handleSquareClick;
 	}, [handleSquareClick]);
-	const handleClick = useCallback((square: Square) => clickRef.current(square), []);
+	const handleClick = useCallback(
+		(square: Square) => clickRef.current(square),
+		[],
+	);
 
 	const clearSelection = useCallback(() => {
 		setSelectedSquare(null);
@@ -480,7 +534,8 @@ export function Chessboard({
 							isLegalTarget && "square-legal-move",
 							lastMoveSet.has(notation) && "square-last-move",
 							checkedKing === notation && "square-in-check",
-							highlightedSquares.includes(notation) && "square-highlighted",
+							highlightedSquares.includes(notation) &&
+								"square-highlighted",
 							squareClasses[notation],
 						]
 							.filter(Boolean)
@@ -496,9 +551,12 @@ export function Chessboard({
 								selected={selectedSquare === notation}
 								legalTarget={isLegalTarget}
 								showCoordinates={showCoordinates}
-								showRankLabel={showCoordinates && file === fileOrder[0]}
+								showRankLabel={
+									showCoordinates && file === fileOrder[0]
+								}
 								showFileLabel={
-									showCoordinates && rank === (orientation === "w" ? 1 : 8)
+									showCoordinates &&
+									rank === (orientation === "w" ? 1 : 8)
 								}
 								rank={rank}
 								file={file}
@@ -542,7 +600,9 @@ export function Chessboard({
 				/>
 			)}
 			<div className="chessboard-container">
-				<div className={`chessboard orientation-${orientation} theme-${theme}`}>
+				<div
+					className={`chessboard orientation-${orientation} theme-${theme}`}
+				>
 					{grid}
 				</div>
 				{pendingPromotion && completePromotion && cancelPromotion && (

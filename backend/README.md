@@ -55,12 +55,17 @@ npm run start:dev            # http://localhost:3001/api
 
 ## Auth
 
-`POST /api/auth/login { email, name? }` returns a bearer token. All
+Accounts have a **username** and password. `POST /api/auth/register
+{ username, password, email? }` creates one and returns a bearer token;
+`POST /api/auth/login { username, password }` signs in. Passwords are stored
+as salted scrypt hashes (`User.passwordHash`), never in plain text. All
 endpoints except `GET /api/health`, `GET /api/engine/health`,
-`GET /api/openings*`, and the login itself require
+`GET /api/openings*`, and `/api/auth/*` require
 `Authorization: Bearer <token>`, and user-scoped resources (`userId`,
 account-owned games) are restricted to the token owner. Import/analysis
 endpoints are additionally throttled to 10 req/min (120/min default).
+
+The seed creates `dev` / `dev-password`.
 
 ## Production
 
@@ -80,7 +85,8 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 
 | Method | Route                     | Purpose                                  |
 | ------ | ------------------------- | ---------------------------------------- |
-| POST   | `/api/auth/login`         | Email login → bearer token               |
+| POST   | `/api/auth/register`      | Create an account → bearer token         |
+| POST   | `/api/auth/login`         | Username + password → bearer token       |
 | GET    | `/api/health`             | DB + engine health probe                 |
 | GET    | `/api/engine/health`      | Engine module health check               |
 | POST   | `/api/engine/evaluate`    | Evaluate a FEN `{ fen, depth? }`         |
@@ -102,10 +108,30 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/goals`              | Create a coaching goal                   |
 | PATCH  | `/api/goals/:id`          | Update a coaching goal                   |
 | DELETE | `/api/goals/:id`          | Delete a coaching goal                   |
+| GET    | `/api/platforms`          | List linked accounts (with game counts)  |
+| DELETE | `/api/platforms/:id`      | Unlink an account and its imported games |
 | POST   | `/api/platforms/link`     | Link a chess.com/Lichess account         |
 | POST   | `/api/platforms/sync`     | Import recent games from a platform      |
 | POST   | `/api/platforms/token`    | Store a Lichess OAuth token (private games) |
 | DELETE | `/api/platforms/token`    | Remove the stored platform token         |
+| GET    | `/api/puzzles/next`       | Next unsolved puzzle (theme/rating filters) |
+| POST   | `/api/puzzles/:id/attempt` | Judge a move against the stored solution |
+| GET    | `/api/puzzles/stats`      | Solved count, streak, rating, themes     |
+
+## Puzzles
+
+```bash
+# ~310 MB compressed download, streamed through zstd; stops after --limit rows
+npm run puzzles:import                       # 20k rows, rating 1000–1800
+npm run puzzles:import -- --file /tmp/lichess_db_puzzle.csv.zst --limit 5000
+```
+
+Data: [Lichess puzzle DB](https://database.lichess.org/#puzzles) (CC0). The
+file is never committed. `Puzzle.fen` is the position *before* the opponent's
+setup move; `Puzzle.moves` is the full UCI line, so the player's first move is
+index 1. `POST /api/puzzles/:id/attempt` replays that line with chess.js — a
+wrong move is never accepted, and only wrong moves plus the final solve are
+persisted. The user's `puzzleRating` moves on a solve only (win-only Elo, K=32).
 
 WebSocket namespace `/engine`:
 
@@ -117,7 +143,8 @@ WebSocket namespace `/engine`:
 `User` → `PlatformAccount` (chess.com/Lichess username) → `Game` (PGN) →
 `GameAnalysis` → `MoveAnalysis` (per-ply eval, centipawn loss, classification).
 `ProgressSnapshot` stores daily aggregates; `CoachingGoal` tracks improvement
-goals; `Opening` caches opening lines.
+goals; `Opening` caches opening lines. `Puzzle` holds an imported Lichess
+puzzle and `PuzzleAttempt` one judged attempt (wrong move or solve).
 
 ## Modules
 

@@ -200,25 +200,25 @@ opens any of them in the analysis workspace.
 the backend catalog (`GET /api/bots`) so more labelled bots are catalog rows,
 not UI work.
 
-- [ ] Mode switcher on `/play`: "Two players" (today's board) / "vs Bot",
+- [x] Mode switcher on `/play`: "Two players" (today's board) / "vs Bot",
       deep-linkable as `/play?mode=bot`; hotseat behaviour unchanged.
-- [ ] Bot card + setup: label, rating and one-line description from the
+- [x] Bot card + setup: label, rating and one-line description from the
       catalog; choose White / Black / random; "New game" and "Resign".
-- [ ] Turn engine: after a legal player move (and only if the game is not over)
+- [x] Turn engine: after a legal player move (and only if the game is not over)
       call `POST /api/bots/move` with the resulting FEN, then apply the returned
-      SAN through `ChessGameContext.makeMove` so chess.js still owns legality.
+      SAN through `ChessGameContext.makeMoveSan` so chess.js still owns legality.
       Board input is locked and a "thinking…" indicator shows while the bot
       moves; a per-game token ignores a reply that arrives after a new game,
       undo or resign.
-- [ ] "Take back" undoes the player's move **and** the bot's reply, and is
+- [x] "Take back" undoes the player's move **and** the bot's reply, and is
       disabled while the bot is thinking.
-- [ ] Orientation follows the player's colour and does not flip to the bot.
-- [ ] "Save & analyse" posts the finished game through the existing
-      `POST /api/games` (`source: LOCAL`) and links to `/analyze?gameId=…`;
-      prompts to sign in when signed out.
-- [ ] Degraded path: backend down or a engine error → inline message with a
+- [x] Orientation follows the player's colour and does not flip to the bot.
+- [x] "Save & analyse" posts the finished game through the existing
+      `POST /api/games` (`source: MANUAL` — the backend enum has no `LOCAL`, see
+      Notes) and links to `/analyze?gameId=…`; prompts to sign in when signed out.
+- [x] Degraded path: backend down or an engine error → inline message with a
       retry, never a silently frozen board.
-- [ ] Tests: no double bot request per turn, stale reply discarded, resign/new
+- [x] Tests: no double bot request per turn, stale reply discarded, resign/new
       game resets the turn guard, bot reply applied from SAN (illegal SAN is
       ignored rather than thrown).
 
@@ -232,6 +232,132 @@ client-side move generation or a WASM engine — the bot move comes from the
 backend so analysis and play share one engine. The save/analyse step rides on
 the existing stored-analysis hydration; no new analysis code.
 
+**Notes** (2026-11-28, implementation): shipped. `/play` is now a client page
+using `?mode=bot` (Suspense-wrapped like `/analyze`); the mode switcher is two
+links, so each mode is deep-linkable and switching remounts `ChessProvider`
+(`key={mode}`) instead of carrying the other mode's game across. Hotseat still
+renders `ChessGame`, which now only lost its outer page container.
+`BotGame` (`app/components/Game/BotGame.tsx`) owns the bot picker, colour, turn
+engine, take-back, resign and save.
+- **Turn engine.** An effect runs only when the bot is to move and the game is
+live; `createBotTurnGuard` (`app/lib/botTurn.ts`, outside React state) lets a FEN
+be claimed once per turn and carries a per-game generation token. A reply is
+applied only if its token is still current, so new game / take-back / resign drop
+it. Replies go through the new `ChessGameContext.makeMoveSan(san)` (chess.js
+`move(san)`; `null` when illegal) and an illegal reply is reported inline, never
+thrown. `getPgn()` was added to the context for saving.
+- **Locking.** `playableColor={playerColor}` plus `disabled` while thinking,
+resigned or over means the player cannot move the bot's pieces between the reply
+and the next effect either.
+- **Take back** uses the context's two-ply `undo()` (bot reply + player move), is
+offered only once the player has moved and it is their turn again, and is
+disabled while the bot is thinking. Any pending request is invalidated first.
+- **Orientation** is set from the resolved player colour on every new game and the
+bot never flips it; bot mode has no "flip" control.
+- **Save deviations.** `source` is `MANUAL`, not `LOCAL`: the backend's
+`GameSource` is `IMPORTED | MANUAL | LIVE` and backend M7 struck the `LOCAL` item.
+The button is enabled when the game ends (mate/draw/resign), not mid-game; success
+shows a link to `/analyze?gameId=…` and starts no analysis. Signed out → inline
+prompt to sign in from the top bar; signed in without a linked account → prompt
+to link one, because `CreateGameDto.accountId` is required and must be a
+`PlatformAccount` id. When the local account cache lacks that id (fresh browser or
+links made before this change) the idempotent `POST /api/platforms/link` resolves
+it; `PlatformConnect` now stores `linked.id` when linking.
+- **Degraded path.** Catalog failure (backend down, 401, engine 503) renders an
+inline `Message` + Retry inside the Opponent panel; a failed bot move renders the
+same, with a Retry that forgets the claimed FEN. With no bot loaded the board is
+disabled, so it never looks frozen without saying why.
+- **Tests** (10 new, 39 total). `app/lib/botTurn.test.ts` (5): one claim per
+position, reset starts a new generation, stale token after new game/take-back/
+resign, retry after a failed claim. `ChessGameContext.test.tsx` (+2): SAN reply
+applied, illegal SAN ignored without throwing, PGN emitted. `BotGame.test.tsx`
+(3): exactly one request per turn and the SAN reply lands on the board; a reply
+resolving after "New game" is discarded; catalog row rendered and Black stays
+oriented to the player while the bot opens.
+- **Live probe** (backend on 3001, real Stockfish, throwaway user): login →
+`GET /api/bots` → three player moves, each answered with a legal bot SAN whose
+returned FEN matched chess.js → link account → `POST /api/games` with the exact
+UI payload (`source: MANUAL`, local `externalId`, PGN, usernames, `playedAt`,
+`endReason`) → `GET` showed `source: MANUAL` and a replayable PGN → game deleted.
+21/21 checks passed; `GET /api/bots` without a token is 401.
+- **Checks**: `tsc` 0, `eslint` 0, vitest **39/39**, `next build` green (7 routes).
+- **Environment gotchas for the next agent**: system `node` is v18, which (a)
+  breaks vitest 5 on `node:util`'s `styleText` and (b) crashes the backend with
+  `crypto is not defined` in `@nestjs/schedule` — put
+  `~/.nvm/versions/node/v24.21.0/bin` on `PATH`. `next dev` (Turbopack) panics
+  with `Permission denied (os error 13)` on this filesystem; `npm run dev:webpack`
+  works. `backend/.env` has `PORT=0` and `CORS_ORIGIN` lists only
+  `localhost:3000/3002`, so start it with `PORT=3001` and open the UI at
+  `http://localhost:3000` (an origin not in that list shows as "offline").
+- **Not checked**: the bot flow was not clicked through in a browser — the running
+preview shows the signed-out degraded state (catalog 401 → "Sign in from the top
+bar to play the bot.") with a usable board. Turn logic is covered by component
+tests; HTTP contracts by the live probe.
+
+**Notes** (2026-11-28, end-reason fix): "Save & analyse" no longer labels every
+non-resigned game `checkmate`. `gameEndReason(chess)` (`app/lib/gameEnd.ts`)
+reads the live chess.js instance and returns checkmate / stalemate /
+insufficient material / threefold repetition / fifty-move rule / draw, or
+`null` while the game runs; `BotGame` sends that and gives `resignation`
+precedence. A FEN-only helper was tried first and is wrong: repetition and the
+fifty-move rule need the move history, which a FEN does not carry — the same
+gap made `BotGame`'s old `new Chess(fen).isGameOver()` blind to a repetition.
+`ChessGameContext` therefore now exposes `gameOver` and `getEndReason()`, both
+from the live instance. Tests in `BotGame.test.tsx` (12): save after a
+Scholar's mate → `checkmate`, save after a knight-shuffle repetition →
+`threefold repetition`, save after Resign → `resignation`, plus a
+`gameEndReason` table (stalemate, insufficient material, fifty-move, running
+game).
+
+---
+
+## Milestone 6b — Accounts & platform connections
+
+Feature list for the parts of the app that gate everything else. Login was the
+blocker: without it Settings' connect form is `disabled`, so chess.com/Lichess
+connection could not be exercised from the UI at all.
+
+- [x] Username + password accounts (2026-11-28): `POST /api/auth/register` and
+      `/api/auth/login`, scrypt hashes, LoginModal with Sign in / Create
+      account tabs, header chip shows the username. (Was email-only login.)
+- [ ] **Debug: Settings → connect chess.com in the browser.** The backend path
+      works (linked + imported a real archive over the wire) but the UI flow
+      has never been clicked through: does the button enabling, the import
+      summary and the library hand-off all behave with a real login?
+- [ ] **Debug: Settings → connect Lichess.** Public import works on the API;
+      the token endpoints (`POST/DELETE /api/platforms/token`) have no UI, so
+      private-game import is unreachable, and a 404 (unknown user) looks like
+      an empty import.
+- [x] **Complete: linked accounts from the server.** `PlatformConnect` calls
+      `GET /api/platforms` on mount/sign-in and `setAccounts` replaces the
+      localStorage cache with server truth (id, last sync, `gameCount`); a
+      failed call keeps the cache so Settings still renders offline.
+- [x] **Complete: Disconnect.** The row is now a two-step action
+      (Disconnect → "Remove + N games" / Cancel) that calls
+      `DELETE /api/platforms/:id` first and only then drops the local entry; a
+      failure leaves the row and shows the API's message. The button warns
+      when imported games will cascade away.
+- [ ] **Debug: long imports against the client timeout.** `lib/api.ts` aborts
+      after 30s; a first chess.com import walks several monthly archives at
+      1.2s each, so the request can time out while the server keeps importing.
+      Either raise the timeout for sync or move sync to a job with progress.
+
+**Notes** (2026-11-28): login shipped and is verified over the wire (register →
+409 on duplicate → 401 on wrong password → case-insensitive login → link →
+import one game → 401 without a token), with `auth.test.ts` (4) and
+`LoginModal.test.tsx` (3) on the client. The four open items above are the
+"connect is disabled" follow-up; none of them is a missing adapter.
+
+**Notes** (2026-11-28, server-backed accounts): Settings is now
+server-backed — `PlatformConnect` hydrates from `GET /api/platforms` and
+Disconnect goes through `DELETE /api/platforms/:id` behind an inline
+confirmation that names the games it removes. Covered by
+`PlatformConnect.test.tsx` (2: a server-only account appears; disconnect
+calls the API and clears both the row and the store). Still open: the
+browser click-through of both connect flows, the Lichess token UI
+(`POST/DELETE /api/platforms/token` is API-only), and long imports against
+the 30s client timeout.
+
 ---
 
 ## Milestone 7 — Solve puzzles
@@ -239,23 +365,27 @@ the existing stored-analysis hydration; no new analysis code.
 A tactics trainer at `/puzzles`, fed by imported Lichess puzzles and backed by
 server-judged attempts (see backend Milestone 8).
 
-- [ ] `/puzzles` route + nav entry; the board opens in solve mode — the side to
+- [x] `/puzzles` route + nav entry; the board opens in solve mode — the side to
       move is the player, after the puzzle's setup move.
-- [ ] Solve loop: only the player's moves are sent to
+- [x] Solve loop: only the player's moves are sent to
       `POST /api/puzzles/:id/attempt`; a correct move applies the server's
       opponent reply and continues; a wrong move flashes the square red, shows
       "try again", restores the position (retries counted, board never
       advances on a wrong move).
-- [ ] Puzzle header: rating, theme chips, streak; theme + rating-band filters
+- [x] Puzzle header: rating, theme chips, streak; theme + rating-band filters
       driving `GET /api/puzzles/next`.
-- [ ] Result panel on solve/fail: the full solution replayed in SAN (via
+- [x] Result panel on solve/fail: the full solution replayed in SAN (via
       chess.js), "Next puzzle", and refreshed streak/rating from
       `GET /api/puzzles/stats`.
-- [ ] `/progress` card: "Weakest theme → solve puzzles" deep-links
-      `/puzzles?theme=…` using the existing pattern/suggestion data.
-- [ ] Empty/offline states: no puzzles imported → explains
+- [x] `/progress` card: "Weakest theme → solve puzzles" deep-links
+      `/puzzles?theme=…`. *Deviation: the weakest theme comes from the
+      player's own `GET /api/puzzles/stats` theme accuracy, not from the
+      coaching pattern data — backend M8 now returns a `puzzleTheme` on each
+      suggestion, but the card keeps the stats ranking because a coached theme
+      is not guaranteed to exist in the imported slice.*
+- [x] Empty/offline states: no puzzles imported → explains
       `npm run puzzles:import` (backend Milestone 8); backend down → retry.
-- [ ] Tests: solution replay through chess.js, wrong-move restore, retry
+- [x] Tests: solution replay through chess.js, wrong-move restore, retry
       counting, next-puzzle fetch, signed-out state.
 
 **Acceptance**: a signed-in user solves and fails puzzles from a themed set,
@@ -266,6 +396,68 @@ solution — it posts one UCI move and renders what the server returns. Reuse
 `Chessboard` in its controlled `position` mode (as `/analyze` does) instead of
 the context-driven playboard, so a wrong move can be rolled back without
 touching game history.
+
+**Notes** (2026-11-28, implementation): shipped. `/puzzles` is a client page
+(Suspense-wrapped for `?theme=`) rendering `PuzzleSolver`; nav gained a
+"Puzzles" entry (`target` icon) and the mobile tab grid is now 7 columns.
+- **Board.** `Chessboard`'s `position` mode is view-only, so it gained an
+  optional `onMoveAttempt(from, to)`: with it set, a legal click is reported to
+  the caller instead of being applied, and the caller owns the position. The
+  solver passes `position={fen}` + `onMoveAttempt`, so a wrong move is refused
+  by the server before the board ever advances (no undo/rollback needed).
+  Promotions auto-queen in the solver (puzzles do not use the promotion dialog);
+  everything else — legal-target dots, check marking, orientation — is the
+  existing board.
+- **Solve loop.** Each click is turned into UCI with a throwaway `Chess` (legal
+  hints only), posted with the current FEN and `durationMs`; the server decides.
+  Wrong → destination square flashes (`square-wrong`, red overlay in
+  `Chessboard.css`), message "Not the move — try again", position untouched.
+  Correct → the move is applied locally and, when the server returns a reply,
+  the board jumps to `reply.fen` and shows the opponent's SAN. Final correct
+  move → solution panel (`san` list from the server), retries, rating/streak
+  refreshed from `GET /api/puzzles/stats`.
+- **Filters.** Theme select (common Lichess themes) + rating band drive
+  `GET /api/puzzles/next`; the currently selected theme is re-fetched on mount
+  and on "Next puzzle". A `?theme=` value outside the picker (e.g. `endgame`
+  from stats) is added to the options instead of silently resetting to all.
+- **Progress.** `PuzzleDrillCard` on `/progress` shows the weakest theme with
+  ≥2 attempts and deep-links `/puzzles?theme=…`; with no puzzle history it
+  links the trainer without inventing a weakness.
+- **States.** No puzzles imported → the backend's own message (naming
+  `npm run puzzles:import`) plus Retry; backend down → generic "is the backend
+  running?" + Retry; signed out → "Sign in from the top bar to solve puzzles."
+- **Tests** (`PuzzleSolver.test.tsx`, 4): wrong move leaves the pawn on a2 and
+  posts `a2a3`; correct move applies the server reply (black pawn on e5);
+  solved shows "after 2 retries", the SAN line and a working Next; empty set
+  renders the message + Retry.
+- **Checks**: `tsc` 0, `eslint app` 0, vitest **59/59**, `next build` green with
+  8 routes (`/puzzles` included).
+- **Not checked**: no browser click-through of `/puzzles` or the nav entry; the
+  solve loop is covered by component tests and the API by a live probe. The
+  imported set is 5,000 puzzles (rating 1000–1800) on this machine.
+
+**Review** (2026-11-28, after M6/M6b/M7): final batch re-run after the last
+edits — backend `tsc` 0, jest **93/93** (19 suites), `lint` 0, `nest build` 0;
+frontend `tsc` 0, `eslint app` 0, vitest **59/59**, `next build` green with 8
+routes. Defects found in the review and fixed:
+- *End reason*: `Save & analyse` labelled every non-resigned bot game
+  "checkmate" because the client parsed the FEN and `BotGame` read a stale
+  `position.over`. Now `gameEndReason(game)` in `app/lib/gameEnd.ts` asks the
+  live chess.js instance (checkmate / stalemate / threefold / fifty-move /
+  insufficient material / resignation precedence), `ChessGameContext` exposes
+  `gameOver` + `getEndReason()`, and `BotGame.test.tsx` covers Scholar's mate,
+  knight-shuffle threefold and resignation (12 tests).
+- *Auth*: email-only login was replaced by username + password (scrypt via
+  `node:crypto`) end to end, including the `/progress`/`/puzzles` signed-out
+  states; the live probe passed register/duplicate/wrong-password/
+  case-insensitive/401.
+- *Platform connections*: the "disabled" buttons were only disabled while
+  signed out; both adapters worked over the wire, so the gaps are tracked as
+  open items under M6b instead of being re-implemented here.
+- *Puzzles*: server rejects a wrong move without leaking the solution; a
+  re-solved puzzle no longer moves the rating (spec added).
+**Not verified**: no human/browser click-through of `/play?mode=bot`, the login
+modal or `/puzzles`; verification is component tests + live API probes.
 
 ---
 

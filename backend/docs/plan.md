@@ -428,35 +428,98 @@ with one bot: `club-player`, label "Club Player", `UCI_Elo` 1500, 600 ms/move,
 
 ---
 
+## Milestone 7b — Accounts & platform connections
+
+Login was email-only (no password), which left the frontend unable to sign in
+properly and therefore unable to use the Settings connect form. Auth is fixed;
+the connection gaps below are recorded here rather than expanded into M8.
+
+- [x] Username + password auth (2026-11-28): `User.username` /
+      `User.passwordHash` (migration `20261128000000_user_credentials`),
+      scrypt hashing (`src/auth/password.ts`), `POST /api/auth/register` and
+      `POST /api/auth/login`. Usernames are case-insensitive and stored
+      lowercased; unknown user and wrong password share one 401 message.
+      Email login was removed (it issued a token for any email). Seed login is
+      `dev` / `dev-password`.
+- [x] **`GET /api/platforms`**: list the signed-in user's linked accounts.
+      `PlatformsService.listAccounts` returns oldest-first rows with
+      `gameCount` (via `_count.games`) and no `lichessToken`; user-scoped,
+      403 for another user's `userId`.
+- [x] **`DELETE /api/platforms/:id`**: unlink an account. `unlinkAccount`
+      looks the row up by `{ id, userId }` (a foreign id is a 404, not a 403
+      that confirms it exists), deletes it, and returns
+      `{ deleted, gamesDeleted }`. Games cascade with the account; the count
+      lets the UI say what it is removing.
+- [x] **chess.com unknown user**: `fetchGames` probes
+      `GET /player/:username` first. A 404 now throws
+      `UnknownPlatformUserError`, which `syncGames` maps to
+      `404 chess.com has no player "…"`. Sync also fetches *before* linking,
+      so a failed first sync no longer leaves an empty account row behind.
+      Lichess 404s (unknown user) are mapped the same way.
+- [x] **Lichess token validation**: `LichessAdapter.validateToken` calls
+      `GET https://lichess.org/api/account`; 401/403 throws
+      `InvalidLichessTokenError` → `400` with a readable message, any other
+      failure is a `502` (Lichess down ≠ bad token), and nothing is stored in
+      either case.
+- [ ] **Long imports**: chess.com first sync walks every archive at 1.2s per
+      month inside one request; the client aborts at 30s. Either return 202 +
+      progress (queue) or document a backfill path as the only first import.
+
+**Notes** (2026-11-28): auth verified over the wire (register, duplicate 409,
+wrong password 401, case-insensitive login, then link + import one chess.com
+game and a 401 without a token). Unit tests: `password.spec.ts` (3),
+`auth.controller.spec.ts` (4). Backend suite 69/69.
+
+**Notes** (2026-11-28, platform endpoints): all four connection gaps closed
+except long imports, which stays open (it needs a queued/202 import contract).
+Verified over the wire as `dev`: `GET /api/platforms` → one chess.com account
+with `gameCount: 2` and no token field; `POST /api/platforms/sync` with
+`gml-no-such-user-xyz` → `404 chess.com has no player …` and the account list
+unchanged (no row created); `POST /api/platforms/token` with a bogus Lichess
+token → `400 Lichess rejected this token …`; `DELETE` an unknown id → `404`.
+A real unlink was not run against `dev` (it would delete its imported games);
+the delete + cascade count is covered by specs. New specs:
+`chesscom.adapter.spec.ts` (2), `lichess.adapter.spec.ts` (4), plus 6 in
+`platforms.service.spec.ts` (list scoping + redaction, foreign/unknown unlink,
+delete count, token rejection/validation/outage, unknown player → 404 without
+a link). Backend suite 108/108.
+
+---
+
 ## Milestone 8 — Puzzle solving
 
 A tactics trainer fed by the Lichess puzzle set, with attempts persisted per
 user so the coaching layer can recommend puzzles by weakness.
 
-- [ ] Schema: `Puzzle` (id = Lichess puzzle id, `fen`, `moves` UCI list,
+- [x] Schema: `Puzzle` (id = Lichess puzzle id, `fen`, `moves` UCI list,
       `rating`, `themes String[]`, `gameUrl`, `openingTags String[]`) and
       `PuzzleAttempt` (`userId`, `puzzleId`, `solved`, `retries`, `durationMs`,
-      `createdAt`, indexes on `[userId, createdAt]` and `[puzzleId]`) + migration.
-- [ ] `scripts/import-puzzles.ts` (`npm run puzzles:import`): stream the Lichess
+      `createdAt`, indexes on `[userId, createdAt]` and `[puzzleId]`) + migration
+      `20261128010000_puzzles` (also adds `User.puzzleRating`, default 1200).
+- [x] `scripts/import-puzzles.ts` (`npm run puzzles:import`): stream the Lichess
       puzzle CSV (`.csv.zst`, CC0) and upsert a **bounded slice** — v1 rating
       band ~1000–1800 with a row cap (e.g. 20k) — so the DB stays small and the
       import stays minutes-long. `--file` for a downloaded CSV, `--limit`,
       `--min-rating`/`--max-rating`; idempotent by puzzle id. The data file is
       not committed; the script documents its download URL.
-- [ ] `GET /api/puzzles/next?theme=&minRating=&maxRating=`: a puzzle the user has
+- [x] `GET /api/puzzles/next?theme=&minRating=&maxRating=`: a puzzle the user has
       not solved recently, preferring the requested theme; deterministic enough
       to test, random enough to not repeat.
-- [ ] `POST /api/puzzles/:id/attempt`: the client sends the UCI move it played
+- [x] `POST /api/puzzles/:id/attempt`: the client sends the UCI move it played
       (and `durationMs`). The **server** replays the stored solution with
       chess.js and answers `{correct, reply?, solved, retries}` — a wrong move
       is never accepted, and the client never decides correctness.
-- [ ] `GET /api/puzzles/stats`: solved count, current/best streak, puzzle
+- [x] `GET /api/puzzles/stats`: solved count, current/best streak, puzzle
       rating (simple Elo against the puzzle's rating, documented), per-theme
       accuracy.
-- [ ] Suggestions integration: map a detected weakness (blunder-square cluster,
+- [x] Suggestions integration: map a detected weakness (blunder-square cluster,
       weak phase, worst opening) to a puzzle theme so `/progress` can deep-link
-      a themed puzzle set.
-- [ ] Specs: solution-line replay (correct, wrong, alternate mate/second
+      a themed puzzle set. Every non-`info` `Suggestion` now carries
+      `puzzleTheme`, a verbatim Lichess theme accepted by
+      `GET /api/puzzles/next?theme=`: phase → `opening`/`middlegame`/`endgame`,
+      blunder-square cluster → `hangingPiece`, weak opening → `opening`, low
+      accuracy → `oneMove`.
+- [x] Specs: solution-line replay (correct, wrong, alternate mate/second
       solution move), attempt persistence + user scoping (403 across users),
       `next()` skipping solved ids, importer row parsing incl. malformed rows.
 
@@ -470,3 +533,52 @@ user's first move is index 1. Licence is CC0, but the full set is hundreds of
 MB; never import it whole and never commit it. Theme names are Lichess's
 (`fork`, `pin`, `hangingPiece`, …); keep them verbatim so future imports stay
 compatible.
+
+**Notes** (2026-11-28, implementation): shipped.
+- **Data.** `Puzzle.fen` is the position *before* the setup move and
+  `Puzzle.moves` the full UCI line; `replaySolution` (`puzzle-solution.ts`)
+  replays it with chess.js and returns `startFen` (after the setup move) and
+  `playerColor`, so the API never leaks the line. `PuzzleAttempt` rows are
+  written only for a wrong move and for the final solve; correct intermediate
+  moves are progress, not attempts. `retries` counts wrong tries for that
+  puzzle within a 30-minute window.
+- **Attempt input deviation.** The plan said `{ move, durationMs }`; judging is
+  stateless, so the client must also send the position it moved in. The DTO is
+  `{ fen, move, durationMs? }` and the server locates the matching step by
+  comparing the first four FEN fields (placement, turn, castling, en passant).
+  A position that is not one of the player's turns in the line is a 400, not a
+  wrong answer.
+- **`next()`** skips every puzzle the user has solved, filters by theme/rating,
+  loads 20 candidates ordered by rating and picks `attempts % 20` — stable in
+  tests, rotating in play. No candidates → 404 naming the import command.
+- **Rating** is win-only Elo against the puzzle's rating (K=32). A re-solve of
+  an already-solved puzzle keeps its row but does **not** move the rating
+  (otherwise easy puzzles could be farmed) — caught in review, covered by a
+  spec.
+- **Importer** (`scripts/import-puzzles.ts`) downloads the 310 MB
+  `lichess_db_puzzle.csv.zst` (or takes `--file`), streams it through `zstd
+  -dc` and `readline`, validates every row by replaying it in chess.js, and
+  `createMany({skipDuplicates})` in 500-row batches until `--limit` inserted.
+  CSV parsing lives in `src/puzzles/csv.ts` so it is unit-tested (quotes,
+  doubled quotes, malformed rows).
+- **Imported slice**: `npm run puzzles:import -- --limit 5000` → 10,324 rows
+  read, **5,000 inserted, 0 malformed**; ratings 1000–1800.
+- **Verified over the wire** (dev login, real data): `next?theme=` returned a
+  1-move puzzle with `playerColor: b` and no `moves`/`solution` keys; wrong move
+  → `{correct:false, retries:1}`; correct move → `{correct:true, solved:true,
+  retries:1, solution:[Qxh5, Qg2#]}`; stats → `rating 1209, solved 1, attempts
+  2, accuracy 0.5, streak 1` plus four theme rows; the next call skipped the
+  solved id; no token → 401.
+- **Tests** (findFirst included): `puzzle-solution.spec.ts` (7),
+  `csv.spec.ts` (6), `puzzles.service.spec.ts` (11) — 24 in the module.
+- **Weakness → theme.** `SuggestionsService.buildRules` sets `puzzleTheme` on
+  each rule-based suggestion (`phase` → the phase name, `blunder-square` →
+  `hangingPiece`, `opening` → `opening`, `accuracy` → `oneMove`); `info`
+  suggestions leave it unset. Themes are Lichess names, so the value drops
+  straight into `GET /api/puzzles/next?theme=`. Specs assert each mapping plus
+  the unset case. The `/progress` card still ranks from the player's own puzzle
+  stats (frontend M7) — that guarantees the deep-linked theme has puzzles — but
+  the coached theme is now available in the suggestions payload for a later
+  swap.
+- **Not done**: no alternate-solution handling (Lichess puzzles have one line)
+  and no per-user rate limit on attempts beyond the global 120/min.

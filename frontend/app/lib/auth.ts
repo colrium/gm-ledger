@@ -1,5 +1,5 @@
 /**
- * Client for the backend auth endpoints (email login → bearer token).
+ * Client for the backend auth endpoints (username + password → bearer token).
  *
  * The token is persisted in localStorage (`gml-auth`) so analysis and
  * library pages survive reloads. All state lives on the window — there is no
@@ -10,7 +10,8 @@ const STORAGE_KEY = "gml-auth";
 
 export interface AuthUser {
 	id: string;
-	email: string;
+	username: string | null;
+	email: string | null;
 	name?: string;
 }
 
@@ -42,33 +43,50 @@ export function clearStoredSession(): void {
 	window.localStorage.removeItem(STORAGE_KEY);
 }
 
-/**
- * Login with the backend. Email-only — the backend provisions the user on
- * first login. Throws on invalid response shape or backend errors.
- */
-export async function login(email: string): Promise<AuthSession> {
+async function postAuth(
+	path: "login" | "register",
+	body: Record<string, unknown>,
+): Promise<AuthSession> {
 	const BASE = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:3001";
-	const res = await fetch(`${BASE}/api/auth/login`, {
+	const res = await fetch(`${BASE}/api/auth/${path}`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ email }),
+		body: JSON.stringify(body),
 		signal: AbortSignal.timeout(10_000),
 	});
 	if (!res.ok) {
-		const body = await res.text().catch(() => "");
-		throw new Error(`Login failed (${res.status}): ${body.slice(0, 150)}`);
+		// The backend error envelope carries a human-readable `message`
+		// (a string, or an array from the validation pipe).
+		const payload = (await res.json().catch(() => null)) as {
+			message?: string | string[];
+		} | null;
+		const message = Array.isArray(payload?.message)
+			? payload.message[0]
+			: payload?.message;
+		throw new Error(
+			message ?? `Request failed (${res.status}). Is the backend running?`,
+		);
 	}
-	const data = (await res.json()) as {
-		user: AuthUser;
-		token: string;
-		expiresAt: string;
-	};
+	const data = (await res.json()) as AuthSession;
 	if (!data?.token || !data?.user?.id || !data?.expiresAt) {
 		throw new Error("Login response missing token/user payload");
 	}
-	const session: AuthSession = data;
-	window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-	return session;
+	window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+	return data;
+}
+
+/** Sign in with an existing username + password. */
+export function login(username: string, password: string): Promise<AuthSession> {
+	return postAuth("login", { username, password });
+}
+
+/** Create an account; the backend provisions the user and returns a session. */
+export function register(input: {
+	username: string;
+	password: string;
+	email?: string;
+}): Promise<AuthSession> {
+	return postAuth("register", input);
 }
 
 /** Bearer header for authenticated backend calls. */

@@ -5,6 +5,7 @@ import { appConfig } from '../config/app.config';
 
 export interface TokenUser {
   id: string;
+  username: string | null;
   email: string | null;
 }
 
@@ -12,9 +13,8 @@ const PREFIX = 'gml';
 
 /**
  * Minimal token auth: HMAC-signed `gml.<userId>.<exp>.<sig>` bearer tokens.
- * Issued by email login (`POST /api/auth/login`); no passwords, no OAuth
- * round-trips — sufficient for a single-user coaching API behind the
- * frontend. Rotate via APP_SECRET; tokens carry an expiry (`exp` seconds).
+ * Issued by username/password login (`POST /api/auth/login`); the password hash
+ * lives in `password.ts`. Rotate via APP_SECRET; tokens carry an expiry.
  */
 @Injectable()
 export class AuthService {

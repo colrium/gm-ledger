@@ -8,6 +8,7 @@ import {
 	clearStoredSession,
 	getStoredSession,
 	login,
+	register,
 	type AuthSession,
 } from "@/app/lib/auth";
 
@@ -18,38 +19,63 @@ export interface LoginModalProps {
 	onSession: (session: AuthSession | null) => void;
 }
 
+type Mode = "login" | "register";
+
 /**
- * Email login against the backend (`POST /api/auth/login`). The backend
- * provisions the user on first login — no signup flow needed. Storing the
- * session is handled here so the header chip and API clients share one
- * source of truth.
+ * Account access against the backend: sign in or create an account with a
+ * username and password (`POST /api/auth/login` / `register`). Storing the
+ * session is handled in `lib/auth`, so the header chip and API clients share
+ * one source of truth.
  */
 export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
+	const [mode, setMode] = useState<Mode>("login");
+	const [username, setUsername] = useState("");
+	const [password, setPassword] = useState("");
 	const [email, setEmail] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [session, setSession] = useState<AuthSession | null>(null);
 
 	useEffect(() => {
-		if (open) {
-			setError(null);
-			setEmail(getStoredSession()?.user.email ?? "");
-		}
+		if (!open) return;
+		setError(null);
+		setPassword("");
+		const stored = getStoredSession();
+		setSession(stored);
+		setUsername(stored?.user.username ?? "");
+		setMode("login");
 	}, [open]);
 
 	const submit = async () => {
-		const trimmed = email.trim();
-		if (!trimmed || !trimmed.includes("@")) {
-			setError("Enter a valid email address.");
+		const user = username.trim();
+		if (!user) {
+			setError("Enter your username.");
+			return;
+		}
+		if (!password) {
+			setError("Enter your password.");
+			return;
+		}
+		if (mode === "register" && password.length < 8) {
+			setError("Passwords need at least 8 characters.");
 			return;
 		}
 		setSubmitting(true);
 		setError(null);
 		try {
-			const session = await login(trimmed);
-			onSession(session);
+			const next =
+				mode === "login"
+					? await login(user, password)
+					: await register({
+							username: user,
+							password,
+							...(email.trim() ? { email: email.trim() } : {}),
+						});
+			setSession(next);
+			onSession(next);
 			onClose();
 		} catch (err) {
-			setError(err instanceof Error ? err.message : "Login failed.");
+			setError(err instanceof Error ? err.message : "Sign-in failed.");
 		} finally {
 			setSubmitting(false);
 		}
@@ -57,6 +83,8 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 
 	const signOut = () => {
 		clearStoredSession();
+		setSession(null);
+		setPassword("");
 		onSession(null);
 		onClose();
 	};
@@ -68,16 +96,26 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 			onClose={onClose}
 			footer={
 				<div className="flex w-full items-center justify-between">
-					<Button variant="ghost" size="sm" onClick={signOut}>
-						Sign out
-					</Button>
+					{session ? (
+						<Button variant="ghost" size="sm" onClick={signOut}>
+							Sign out
+						</Button>
+					) : (
+						<span />
+					)}
 					<Button
 						variant="primary"
 						size="sm"
 						onClick={() => void submit()}
-						disabled={submitting || !email.trim()}
+						disabled={submitting || !username.trim() || !password}
 					>
-						{submitting ? "Signing in…" : "Sign in"}
+						{submitting
+							? mode === "login"
+								? "Signing in…"
+								: "Creating…"
+							: mode === "login"
+								? "Sign in"
+								: "Create account"}
 					</Button>
 				</div>
 			}
@@ -85,23 +123,95 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 			<div className="space-y-4">
 				<p className="text-xs leading-relaxed">
 					Signed-in users get live Stockfish evaluations, game import from
-					chess.com/Lichess, and progress tracking. The backend creates your
-					account on first sign-in — just use your email.
+					chess.com/Lichess, and progress tracking.
 				</p>
-				<Field label="Email" htmlFor="login-email">
+
+				<div
+					role="group"
+					aria-label="Account action"
+					className="flex overflow-hidden rounded-[3px] border border-seam"
+				>
+					{(
+						[
+							// Tabs describe the account; the footer button performs the action.
+							{ id: "login", label: "Existing account" },
+							{ id: "register", label: "New account" },
+						] as const
+					).map((option, i) => {
+						const active = mode === option.id;
+						return (
+							<button
+								key={option.id}
+								type="button"
+								aria-pressed={active}
+								onClick={() => {
+									setMode(option.id);
+									setError(null);
+								}}
+								className={`h-8 flex-1 text-xs font-medium transition-colors ${
+									i > 0 ? "border-l border-seam" : ""
+								} ${active ? "bg-accent text-accent-ink" : "bg-raised text-muted hover:text-ink"}`}
+							>
+								{option.label}
+							</button>
+						);
+					})}
+				</div>
+
+				<Field label="Username" htmlFor="login-username">
 					<Input
-						id="login-email"
-						type="email"
-						value={email}
-						autoComplete="email"
-						placeholder="you@example.com"
-						onChange={(e) => setEmail(e.target.value)}
+						id="login-username"
+						value={username}
+						autoComplete="username"
+						placeholder="your-username"
+						onChange={(e) => setUsername(e.target.value)}
 						onKeyDown={(e) => {
 							if (e.key === "Enter" && !submitting) void submit();
 						}}
 						disabled={submitting}
 					/>
 				</Field>
+
+				<Field
+					label="Password"
+					htmlFor="login-password"
+					hint={
+						mode === "register" ? "At least 8 characters." : undefined
+					}
+				>
+					<Input
+						id="login-password"
+						type="password"
+						value={password}
+						autoComplete={
+							mode === "login" ? "current-password" : "new-password"
+						}
+						placeholder="••••••••"
+						onChange={(e) => setPassword(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter" && !submitting) void submit();
+						}}
+						disabled={submitting}
+					/>
+				</Field>
+
+				{mode === "register" && (
+					<Field
+						label="Email (optional)"
+						htmlFor="login-email"
+					>
+						<Input
+							id="login-email"
+							type="email"
+							value={email}
+							autoComplete="email"
+							placeholder="you@example.com"
+							onChange={(e) => setEmail(e.target.value)}
+							disabled={submitting}
+						/>
+					</Field>
+				)}
+
 				{error && (
 					<p role="alert" className="text-xs text-danger">
 						{error}

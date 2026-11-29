@@ -30,10 +30,11 @@ async function bootstrap() {
     .setTitle('GML API')
     .setDescription(
       'Grand Master Ledger — chess analysis & coaching API.\n\n' +
-        'Authentication: `POST /api/auth/login` with an email returns a bearer ' +
+        'Authentication: `POST /api/auth/register` creates an account, then ' +
+        '`POST /api/auth/login` with `{ username, password }` returns a bearer ' +
         'token. Click Authorize below and enter it as `Bearer <token>`. ' +
         'All endpoints except `/api/health`, `/api/engine/health`, ' +
-        '`/api/openings*`, and `/api/auth/login` require it, and user-scoped ' +
+        '`/api/openings*`, and `/api/auth/*` require it, and user-scoped ' +
         'resources are restricted to the token owner.',
     )
     .setVersion('0.2')

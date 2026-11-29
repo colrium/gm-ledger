@@ -35,6 +35,9 @@ model PlatformAccount {
 
 model User {
   id        String   @id @default(cuid())
+  username  String?  @unique
+  /// scrypt$<salt>$<hash> — see src/auth/password.ts.
+  passwordHash String?
   email     String?  @unique
   name      String?
   createdAt DateTime @default(now())

@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { Chess } from 'chess.js';
 import { OPENINGS_SEED } from '../src/openings/data/openings';
+import { hashPassword } from '../src/auth/password';
 
 const prisma = new PrismaClient();
 
@@ -15,13 +16,29 @@ const SAMPLE_GAMES: { pgn: string; opening?: string }[] = [
   },
 ];
 
-/** Dev seed: user + platform account + sample games + opening lines. */
+/**
+ * Dev seed: user + platform account + sample games + opening lines.
+ * The dev login is `dev` / `dev-password` (username/password auth).
+ */
 async function main() {
-  const user = await prisma.user.upsert({
-    where: { email: 'dev@gml.local' },
-    create: { email: 'dev@gml.local', name: 'GML Dev' },
-    update: {},
-  });
+  const email = 'dev@gml.local';
+  const existing = await prisma.user.findUnique({ where: { email } });
+  const user = existing
+    ? await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          username: existing.username ?? 'dev',
+          passwordHash: existing.passwordHash ?? hashPassword('dev-password'),
+        },
+      })
+    : await prisma.user.create({
+        data: {
+          email,
+          username: 'dev',
+          passwordHash: hashPassword('dev-password'),
+          name: 'GML Dev',
+        },
+      });
 
   const account = await prisma.platformAccount.upsert({
     where: { platform_username: { platform: 'CHESS_COM', username: 'gml-dev' } },
@@ -60,7 +77,9 @@ async function main() {
     });
   }
 
-  console.log(`Seeded dev user ${user.email} with ${SAMPLE_GAMES.length} games.`);
+  console.log(
+    `Seeded dev user ${user.username} (${user.email}) with ${SAMPLE_GAMES.length} games.`,
+  );
 }
 
 main()

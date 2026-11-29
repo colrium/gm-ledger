@@ -160,7 +160,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 								className={session ? "text-accent" : "text-dim"}
 							/>
 							{session
-								? (session.user.email.split("@")[0] ?? "Account")
+								? (session.user.username ??
+										session.user.email?.split("@")[0] ??
+										"Account")
 								: "Sign in"}
 						</button>
 					</div>

@@ -27,6 +27,16 @@ export interface SyncResult {
 	skipped: number;
 }
 
+/** A linked account as the backend returns it (never includes the token). */
+export interface PlatformAccountSummary {
+	id: string;
+	platform: PlatformName;
+	username: string;
+	lastSyncAt: string | null;
+	createdAt: string;
+	gameCount: number;
+}
+
 /** `GameSource` on the backend — there is no `LOCAL`; a game played in the
  *  app is `MANUAL`. */
 export type GameSource = "IMPORTED" | "MANUAL" | "LIVE";
@@ -62,6 +72,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+	/** Server truth for Settings — replaces the localStorage cache. */
+	listAccounts: (userId: string) =>
+		request<PlatformAccountSummary[]>(
+			`/api/platforms?userId=${encodeURIComponent(userId)}`,
+		),
+
+	/** Removes the account row; its imported games cascade away with it. */
+	unlinkAccount: (userId: string, id: string) =>
+		request<{ deleted: boolean; gamesDeleted: number }>(
+			`/api/platforms/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`,
+			{ method: "DELETE" },
+		),
+
 	linkAccount: (userId: string, platform: PlatformName, username: string) =>
 		request<{ id: string }>("/api/platforms/link", {
 			method: "POST",

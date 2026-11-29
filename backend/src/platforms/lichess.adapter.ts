@@ -1,16 +1,45 @@
 import { Chess } from 'chess.js';
-import type {
-  FetchOptions,
-  NormalizedGame,
-  PlatformName,
-  WhiteCentricResult,
+import {
+  UnknownPlatformUserError,
+  type FetchOptions,
+  type NormalizedGame,
+  type PlatformName,
+  type WhiteCentricResult,
 } from './platforms.types';
 
 const API_BASE = 'https://lichess.org/api';
 
+/** The token itself was rejected (401/403), as opposed to Lichess being down. */
+export class InvalidLichessTokenError extends Error {
+  constructor() {
+    super('Lichess rejected the token');
+    this.name = 'InvalidLichessTokenError';
+  }
+}
+
 /** Minimal Lichess API adapter (public games + token authed private games). */
 export class LichessAdapter {
   readonly platform: PlatformName = 'LICHESS';
+
+  /**
+   * Check a personal access token against `GET /api/account`. Resolves the
+   * token owner's Lichess id; throws `InvalidLichessTokenError` when Lichess
+   * refuses the token.
+   */
+  async validateToken(token: string): Promise<string> {
+    const res = await fetch(`${API_BASE}/account`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    });
+    if (res.status === 401 || res.status === 403) {
+      throw new InvalidLichessTokenError();
+    }
+    if (!res.ok) {
+      throw new Error(`Lichess account check failed (${res.status})`);
+    }
+    const body = (await res.json()) as { id?: string };
+    if (!body.id) throw new Error('Lichess account check returned no id');
+    return body.id;
+  }
 
   /**
    * Fetch recent games for a username. Pass an OAuth personal token to
@@ -37,6 +66,9 @@ export class LichessAdapter {
         },
       },
     );
+    if (res.status === 404) {
+      throw new UnknownPlatformUserError('LICHESS', username);
+    }
     if (res.status === 429) {
       const wait = Number(res.headers.get('retry-after') ?? 60) * 1000;
       throw new Error(`Lichess rate limit hit — retry after ${wait}ms`);

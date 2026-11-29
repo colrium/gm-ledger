@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -67,11 +67,33 @@ class PlatformTokenDto extends LinkAccountDto {
   token!: string;
 }
 
+class ListAccountsQueryDto {
+  @ApiProperty({ description: 'Must equal the token owner id' })
+  @IsString()
+  userId!: string;
+}
+
 @ApiTags('platforms')
 @ApiBearerAuth('bearer')
 @Controller('platforms')
 export class PlatformsController {
   constructor(private readonly platformsService: PlatformsService) {}
+
+  @Get()
+  @ApiOperation({
+    summary: "List the token owner's linked platform accounts",
+    description:
+      'Server truth for Settings: id, platform, username, last sync cursor ' +
+      'and how many games were imported through the account. Tokens are ' +
+      'never included.',
+  })
+  @ApiResponse({ status: 200, description: 'Linked accounts, oldest first, with gameCount' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
+  list(@Query() query: ListAccountsQueryDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(query.userId, req);
+    return this.platformsService.listAccounts(query.userId);
+  }
 
   @Post('link')
   @ApiOperation({ summary: 'Link a chess.com/Lichess account (idempotent)' })
@@ -99,6 +121,7 @@ export class PlatformsController {
   @ApiResponse({ status: 201, description: '{ imported, skipped } counts' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'No such player on the platform', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 429, description: 'Rate limit exceeded', type: ErrorEnvelopeDto })
   async sync(@Body() dto: SyncGamesDto, @Req() req: AuthenticatedRequest) {
     assertSelf(dto.userId, req);
@@ -127,6 +150,7 @@ export class PlatformsController {
 
   @Delete('token')
   @ApiOperation({ summary: 'Remove the stored platform token' })
+  @ApiResponse({ status: 400, description: 'Invalid body', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 200, description: 'Updated PlatformAccount' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
@@ -137,5 +161,25 @@ export class PlatformsController {
       dto.platform,
       dto.username,
     );
+  }
+
+  @Delete(':id')
+  @ApiOperation({
+    summary: 'Unlink a platform account and its imported games',
+    description:
+      'Deletes the account row; the games imported through it cascade away ' +
+      'with it. Returns the number of games removed.',
+  })
+  @ApiResponse({ status: 200, description: '{ deleted: true, gamesDeleted }' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'Account not found', type: ErrorEnvelopeDto })
+  remove(
+    @Param('id') id: string,
+    @Query('userId') userId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    assertSelf(userId, req);
+    return this.platformsService.unlinkAccount(userId, id);
   }
 }

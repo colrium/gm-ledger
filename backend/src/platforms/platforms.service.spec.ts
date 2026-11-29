@@ -1,10 +1,21 @@
+import { BadGatewayException, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PlatformsService } from './platforms.service';
 import { OpeningsService } from '../openings/openings.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import { ChessComAdapter } from './chesscom.adapter';
+import { InvalidLichessTokenError, LichessAdapter } from './lichess.adapter';
+import { UnknownPlatformUserError } from './platforms.types';
 
 function makeService(allowVariants = false): PlatformsService {
+  return makeServiceWith({}, allowVariants);
+}
+
+function makeServiceWith(
+  prisma: Record<string, unknown>,
+  allowVariants = false,
+): PlatformsService {
   return new PlatformsService(
-    {} as PrismaService,
+    prisma as unknown as PrismaService,
     new OpeningsService(),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     { allowVariants } as any,
@@ -85,5 +96,120 @@ describe('PlatformsService (result perspective + variants, no DB)', () => {
       '[Event "x"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 *',
     );
     expect(match?.name).toBe('Italian Game');
+  });
+});
+
+describe('PlatformsService account management', () => {
+  it('lists only the caller\'s accounts, with game counts and no token', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'acc-1',
+        userId: 'u1',
+        platform: 'LICHESS',
+        username: 'bob',
+        lichessToken: 'secret',
+        lastSyncAt: null,
+        _count: { games: 3 },
+      },
+    ]);
+    const svc = makeServiceWith({ platformAccount: { findMany } });
+
+    const rows = await svc.listAccounts('u1');
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'u1' } }),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'acc-1', username: 'bob', gameCount: 3 });
+    expect('lichessToken' in rows[0]).toBe(false);
+  });
+
+  it('reports an account the caller does not own as not found', async () => {
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const remove = jest.fn();
+    const svc = makeServiceWith({ platformAccount: { findFirst, delete: remove } });
+
+    await expect(svc.unlinkAccount('u1', 'acc-foreign')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'acc-foreign', userId: 'u1' } }),
+    );
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('deletes the account and reports how many games go with it', async () => {
+    const findFirst = jest
+      .fn()
+      .mockResolvedValue({ id: 'acc-1', _count: { games: 4 } });
+    const remove = jest.fn().mockResolvedValue({ id: 'acc-1' });
+    const svc = makeServiceWith({ platformAccount: { findFirst, delete: remove } });
+
+    await expect(svc.unlinkAccount('u1', 'acc-1')).resolves.toEqual({
+      deleted: true,
+      gamesDeleted: 4,
+    });
+    expect(remove).toHaveBeenCalledWith({ where: { id: 'acc-1' } });
+  });
+
+  it('rejects a Lichess token before storing it when Lichess refuses it', async () => {
+    const upsert = jest.fn();
+    const validate = jest
+      .spyOn(LichessAdapter.prototype, 'validateToken')
+      .mockRejectedValue(new InvalidLichessTokenError());
+    const svc = makeServiceWith({ platformAccount: { upsert } });
+
+    await expect(
+      svc.setToken('u1', 'LICHESS', 'bob', 'bad-token'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(upsert).not.toHaveBeenCalled();
+    validate.mockRestore();
+  });
+
+  it('stores a validated Lichess token without echoing it', async () => {
+    const account = { id: 'acc-1', platform: 'LICHESS', username: 'bob' };
+    const upsert = jest.fn().mockResolvedValue(account);
+    const update = jest.fn().mockResolvedValue({ ...account, lichessToken: 'good-token' });
+    const validate = jest
+      .spyOn(LichessAdapter.prototype, 'validateToken')
+      .mockResolvedValue('bob-id');
+    const svc = makeServiceWith({ platformAccount: { upsert, update } });
+
+    const result = await svc.setToken('u1', 'LICHESS', 'bob', 'good-token');
+
+    expect(validate).toHaveBeenCalledWith('good-token');
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'acc-1' },
+      data: { lichessToken: 'good-token' },
+    });
+    expect('lichessToken' in result).toBe(false);
+    validate.mockRestore();
+  });
+
+  it('maps an unknown player to 404 without linking the account first', async () => {
+    const fetchGames = jest
+      .spyOn(ChessComAdapter.prototype, 'fetchGames')
+      .mockRejectedValue(new UnknownPlatformUserError('CHESS_COM', 'ghost'));
+    const findUnique = jest.fn().mockResolvedValue(null);
+    const upsert = jest.fn();
+    const svc = makeServiceWith({ platformAccount: { findUnique, upsert } });
+
+    await expect(
+      svc.syncGames('CHESS_COM', 'ghost', 'u1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(upsert).not.toHaveBeenCalled();
+    fetchGames.mockRestore();
+  });
+
+  it('reports Lichess being unreachable as a gateway error, not a bad token', async () => {
+    const validate = jest
+      .spyOn(LichessAdapter.prototype, 'validateToken')
+      .mockRejectedValue(new Error('Lichess account check failed (503)'));
+    const svc = makeServiceWith({ platformAccount: {} });
+
+    await expect(
+      svc.setToken('u1', 'LICHESS', 'bob', 'some-token'),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+    validate.mockRestore();
   });
 });

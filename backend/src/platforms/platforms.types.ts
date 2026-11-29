@@ -1,5 +1,18 @@
 export type PlatformName = 'CHESS_COM' | 'LICHESS';
 
+/** An adapter got a 404 from the platform: there is no such player. */
+export class UnknownPlatformUserError extends Error {
+  constructor(
+    readonly platform: PlatformName,
+    readonly username: string,
+  ) {
+    super(
+      `${platform === 'CHESS_COM' ? 'chess.com' : 'Lichess'} has no player "${username}"`,
+    );
+    this.name = 'UnknownPlatformUserError';
+  }
+}
+
 export type TimeClassName =
   | 'BULLET'
   | 'BLITZ'

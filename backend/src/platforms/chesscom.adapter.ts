@@ -1,8 +1,9 @@
-import type {
-  FetchOptions,
-  NormalizedGame,
-  PlatformName,
-  WhiteCentricResult,
+import {
+  UnknownPlatformUserError,
+  type FetchOptions,
+  type NormalizedGame,
+  type PlatformName,
+  type WhiteCentricResult,
 } from './platforms.types';
 
 const API_BASE = 'https://api.chess.com/pub';
@@ -28,6 +29,7 @@ export class ChessComAdapter {
   readonly platform: PlatformName = 'CHESS_COM';
 
   async fetchGames(username: string, opts: FetchOptions = {}): Promise<NormalizedGame[]> {
+    await this.assertPlayerExists(username.toLowerCase());
     const archives = await this.listArchives(username.toLowerCase());
     const since = opts.since?.getTime() ?? 0;
     // Archives are `.../games/YYYY/MM` — keep only months that can hold
@@ -53,6 +55,24 @@ export class ChessComAdapter {
 
     games.sort((a, b) => (b.playedAt?.getTime() ?? 0) - (a.playedAt?.getTime() ?? 0));
     return opts.max ? games.slice(0, opts.max) : games;
+  }
+
+  /**
+   * A 404 from the player endpoint means there is no such user. Without this
+   * probe the archive list came back empty and the sync looked successful
+   * with `{imported: 0, skipped: 0}` — indistinguishable from a real account
+   * that has not played yet.
+   */
+  private async assertPlayerExists(username: string): Promise<void> {
+    const res = await fetch(`${API_BASE}/player/${encodeURIComponent(username)}`, {
+      headers: { 'User-Agent': USER_AGENT },
+    });
+    if (res.ok) return;
+    if (res.status === 404) {
+      throw new UnknownPlatformUserError('CHESS_COM', username);
+    }
+    // 429/5xx: the archive walk below has the backoff/retry handling, so let
+    // it surface the problem rather than duplicating the policy here.
   }
 
   /** All monthly archive URLs for a player (used by backfills). */

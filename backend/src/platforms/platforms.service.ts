@@ -1,16 +1,25 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
 import { OpeningsService } from '../openings/openings.service';
 import { appConfig } from '../config/app.config';
+import { withoutAccountSecret } from '../common/public-account';
 import { ChessComAdapter } from './chesscom.adapter';
-import { LichessAdapter } from './lichess.adapter';
-import type {
-  FetchOptions,
-  NormalizedGame,
-  PlatformName,
-  WhiteCentricResult,
+import { InvalidLichessTokenError, LichessAdapter } from './lichess.adapter';
+import {
+  UnknownPlatformUserError,
+  type FetchOptions,
+  type NormalizedGame,
+  type PlatformName,
+  type WhiteCentricResult,
 } from './platforms.types';
 
 type UserPerspectiveResult =
@@ -48,18 +57,61 @@ export class PlatformsService {
   }
 
   /**
+   * The user's linked accounts, oldest first, with a game count for the
+   * Settings list and no stored secret.
+   */
+  async listAccounts(userId: string) {
+    const accounts = await this.prisma.platformAccount.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'asc' },
+      include: { _count: { select: { games: true } } },
+    });
+    return accounts.map(({ _count, ...account }) => ({
+      ...withoutAccountSecret(account),
+      gameCount: _count.games,
+    }));
+  }
+
+  /**
+   * Unlink an account. Its imported games go with it (the FK cascades), so the
+   * caller is told how many rows that is. Accounts belonging to another user
+   * are reported as missing, never deleted.
+   */
+  async unlinkAccount(userId: string, id: string) {
+    const account = await this.prisma.platformAccount.findFirst({
+      where: { id, userId },
+      select: { id: true, _count: { select: { games: true } } },
+    });
+    if (!account) throw new NotFoundException(`Platform account ${id} not found`);
+    await this.prisma.platformAccount.delete({ where: { id: account.id } });
+    return { deleted: true, gamesDeleted: account._count.games };
+  }
+
+  /**
    * Store a Lichess OAuth personal token for private-game imports.
-   * The token lives on the account row (user settings surface).
+   * The token lives on the account row (user settings surface). It is checked
+   * against Lichess first, so a typo fails here instead of at import time.
    */
   async setToken(userId: string, platform: PlatformName, username: string, token: string) {
+    if (platform === 'LICHESS') {
+      try {
+        await (this.adapters.LICHESS as LichessAdapter).validateToken(token);
+      } catch (err) {
+        if (err instanceof InvalidLichessTokenError) {
+          throw new BadRequestException(
+            'Lichess rejected this token — check it has the read:games scope, or create a new one.',
+          );
+        }
+        throw new BadGatewayException('Could not verify the Lichess token right now.');
+      }
+    }
     const account = await this.linkAccount(userId, platform, username);
     const updated = await this.prisma.platformAccount.update({
       where: { id: account.id },
       data: { lichessToken: token },
     });
     // Never echo the secret back to the caller.
-    const { lichessToken: _omit, ...safe } = updated;
-    return safe;
+    return withoutAccountSecret(updated);
   }
 
   async clearToken(userId: string, platform: PlatformName, username: string) {
@@ -68,8 +120,7 @@ export class PlatformsService {
       where: { id: account.id },
       data: { lichessToken: null },
     });
-    const { lichessToken: _omit, ...safe } = updated;
-    return safe;
+    return withoutAccountSecret(updated);
   }
 
   /**
@@ -85,20 +136,34 @@ export class PlatformsService {
     userId: string,
     max = 50,
   ): Promise<{ imported: number; skipped: number }> {
-    const account = await this.linkAccount(userId, platform, username);
     const adapter = this.adapters[platform];
+    // Fetch before linking: an unknown player must not leave an account row
+    // (and its token/cursor) behind on a failed first sync.
+    const existing = await this.prisma.platformAccount.findUnique({
+      where: { platform_username: { platform, username } },
+      select: { lastSyncAt: true, lichessToken: true },
+    });
     const opts: FetchOptions = {
       max,
-      ...(account.lastSyncAt ? { since: account.lastSyncAt } : {}),
+      ...(existing?.lastSyncAt ? { since: existing.lastSyncAt } : {}),
     };
 
-    const games =
-      adapter instanceof LichessAdapter
-        ? await adapter.fetchGames(username, {
-            ...opts,
-            ...(account.lichessToken ? { token: account.lichessToken } : {}),
-          })
-        : await (adapter as ChessComAdapter).fetchGames(username, opts);
+    let games: NormalizedGame[];
+    try {
+      games =
+        adapter instanceof LichessAdapter
+          ? await adapter.fetchGames(username, {
+              ...opts,
+              ...(existing?.lichessToken ? { token: existing.lichessToken } : {}),
+            })
+          : await (adapter as ChessComAdapter).fetchGames(username, opts);
+    } catch (err) {
+      if (err instanceof UnknownPlatformUserError) {
+        throw new NotFoundException(err.message);
+      }
+      throw err;
+    }
+    const account = await this.linkAccount(userId, platform, username);
 
     let imported = 0;
     let skipped = 0;
@@ -114,14 +179,14 @@ export class PlatformsService {
         skipped++;
         continue;
       }
-      // True idempotency check against the unique constraint target.
-      const existing = await this.prisma.game.findUnique({
+      // Idempotency check against the unique constraint target.
+      const duplicate = await this.prisma.game.findUnique({
         where: {
           platform_externalId: { platform: game.platform, externalId: game.externalId },
         },
         select: { id: true },
       });
-      if (existing) {
+      if (duplicate) {
         skipped++;
         continue;
       }
@@ -164,12 +229,11 @@ export class PlatformsService {
     // failed-then-fixed import doesn't refetch forever — cursor only moves
     // forward to games actually seen this run).
     if (newest) {
-      const cursor = newest as { at: Date; externalId: string };
       const current = account.lastSyncAt?.getTime() ?? 0;
-      if (cursor.at.getTime() >= current) {
+      if (newest.at.getTime() >= current) {
         await this.prisma.platformAccount.update({
           where: { id: account.id },
-          data: { lastSyncAt: cursor.at, lastSyncExternalId: cursor.externalId },
+          data: { lastSyncAt: newest.at, lastSyncExternalId: newest.externalId },
         });
       }
     }

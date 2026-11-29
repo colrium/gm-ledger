@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/app/components/icons";
 import { api, type PlatformName } from "@/app/lib/api";
-import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
+import {
+	useAccountStore,
+	useLinkedAccounts,
+	type LinkedAccount,
+} from "@/app/store/accountStore";
 import {
 	Button,
 	Field,
@@ -26,13 +30,38 @@ const PLATFORMS: { id: PlatformName; label: string; hint: string }[] = [
  */
 export function PlatformConnect() {
 	const accounts = useLinkedAccounts();
-	const { link, markSynced, remove, userId } = useAccountStore();
+	const { link, markSynced, remove, setAccounts, userId } = useAccountStore();
 	const [username, setUsername] = useState("");
 	const [platform, setPlatform] = useState<PlatformName>("CHESS_COM");
 	const [busy, setBusy] = useState(false);
+	const [pendingRemove, setPendingRemove] = useState<string | null>(null);
 	const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(
 		null,
 	);
+
+	// The server is the source of truth for what is linked: a fresh browser has
+	// an empty localStorage cache even when accounts already exist.
+	const refresh = useCallback(async () => {
+		if (!userId) return;
+		try {
+			const rows = await api.listAccounts(userId);
+			setAccounts(
+				rows.map((r) => ({
+					platform: r.platform,
+					username: r.username,
+					accountId: r.id,
+					...(r.lastSyncAt ? { lastSyncedAt: r.lastSyncAt } : {}),
+					gameCount: r.gameCount,
+				})),
+			);
+		} catch {
+			/* offline: keep showing the cache so Settings still renders */
+		}
+	}, [userId, setAccounts]);
+
+	useEffect(() => {
+		void refresh();
+	}, [refresh]);
 
 	const connectAndSync = async () => {
 		if (!userId) {
@@ -50,8 +79,10 @@ export function PlatformConnect() {
 		setBusy(true);
 		setMessage(null);
 		try {
-			await api.linkAccount(userId, platform, trimmed);
-			link({ platform, username: trimmed });
+			const linked = await api.linkAccount(userId, platform, trimmed);
+			// Keep the backend account id: games created from the app (e.g. a
+			// finished bot game) must be stored against a platform account.
+			link({ platform, username: trimmed, accountId: linked.id });
 			const result = await api.syncGames(userId, platform, trimmed);
 			markSynced(platform, trimmed);
 			setMessage({
@@ -64,6 +95,32 @@ export function PlatformConnect() {
 				kind: "err",
 				text: `${(err as Error).message}. Check the username, or try again once the backend is up.`,
 			});
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const disconnect = async (account: LinkedAccount) => {
+		if (!userId) return;
+		setBusy(true);
+		setMessage(null);
+		try {
+			let gamesDeleted = 0;
+			if (account.accountId) {
+				const result = await api.unlinkAccount(userId, account.accountId);
+				gamesDeleted = result.gamesDeleted;
+			}
+			remove(account.platform, account.username);
+			setPendingRemove(null);
+			setMessage({
+				kind: "ok",
+				text:
+					gamesDeleted > 0
+						? `${account.username} disconnected — ${gamesDeleted} imported games removed.`
+						: `${account.username} disconnected.`,
+			});
+		} catch (err) {
+			setMessage({ kind: "err", text: (err as Error).message });
 		} finally {
 			setBusy(false);
 		}
@@ -188,6 +245,9 @@ export function PlatformConnect() {
 											{a.lastSyncedAt
 												? ` · synced ${new Date(a.lastSyncedAt).toLocaleDateString()}`
 												: " · never synced"}
+											{a.gameCount !== undefined
+												? ` · ${a.gameCount} game${a.gameCount === 1 ? "" : "s"}`
+												: ""}
 										</p>
 									</div>
 									<div className="flex items-center gap-2">
@@ -200,15 +260,40 @@ export function PlatformConnect() {
 											<Icon name="refresh" size={13} />
 											Re-sync
 										</Button>
-										<Button
-											size="sm"
-											variant="danger"
-											onClick={() => remove(a.platform, a.username)}
-											aria-label={`Disconnect ${a.username}`}
-										>
-											<Icon name="trash" size={13} />
-											Disconnect
-										</Button>
+										{pendingRemove === `${a.platform}:${a.username}` ? (
+											<>
+												<Button
+													size="sm"
+													variant="danger"
+													disabled={busy}
+													onClick={() => void disconnect(a)}
+												>
+													Remove
+													{a.gameCount
+														? ` + ${a.gameCount} game${a.gameCount === 1 ? "" : "s"}`
+														: ""}
+												</Button>
+												<Button
+													size="sm"
+													variant="secondary"
+													disabled={busy}
+													onClick={() => setPendingRemove(null)}
+												>
+													Cancel
+												</Button>
+											</>
+										) : (
+											<Button
+												size="sm"
+												variant="danger"
+												disabled={busy}
+												onClick={() => setPendingRemove(`${a.platform}:${a.username}`)}
+												aria-label={`Disconnect ${a.username}`}
+											>
+												<Icon name="trash" size={13} />
+												Disconnect
+											</Button>
+										)}
 									</div>
 								</li>
 							))}

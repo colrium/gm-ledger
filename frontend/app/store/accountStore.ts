@@ -10,6 +10,8 @@ export interface LinkedAccount {
 	/** Backend account id (set after first link/sync). */
 	accountId?: string;
 	lastSyncedAt?: string;
+	/** Games imported through this account (server count, when known). */
+	gameCount?: number;
 }
 
 interface AccountState {
@@ -20,6 +22,8 @@ interface AccountState {
 	accounts: LinkedAccount[];
 	/** Bind the cache to the signed-in user; another user's links are dropped. */
 	setUser: (userId: string | null) => void;
+	/** Replace the list with the server's, binding it to the signed-in user. */
+	setAccounts: (accounts: LinkedAccount[]) => void;
 	link: (account: LinkedAccount) => void;
 	markSynced: (platform: PlatformName, username: string, accountId?: string) => void;
 	remove: (platform: PlatformName, username: string) => void;
@@ -41,6 +45,11 @@ export const useAccountStore = create<AccountState>()(
 				}
 				set({ userId, accountsOwner: accountsOwner ?? userId });
 			},
+			setAccounts: (accounts) =>
+				set((state) => ({
+					accounts,
+					accountsOwner: state.userId ?? state.accountsOwner,
+				})),
 			link: (account) =>
 				set((state) => ({
 					accounts: [

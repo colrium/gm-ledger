@@ -215,8 +215,12 @@ export function AnalysisWorkspace() {
 
 			{/* Panel column: the answer to "what happened here", then the means. */}
 			<div className="flex min-w-0 flex-col gap-4">
-				<GameDetailsPanel game={gameDetails} isSample={isSample} />
-
+				<Panel>
+					<PanelHeader>Moves</PanelHeader>
+					<PanelBody>
+						<MoveNav />
+					</PanelBody>
+				</Panel>
 				<Panel>
 					<PanelHeader
 						action={
@@ -296,91 +300,94 @@ export function AnalysisWorkspace() {
 												<span className="font-sans text-[10px] font-normal text-dim">
 													drawn on the board
 												</span>
-																							</dd>
-											</div>
-										)}
-										{engineLine && (
-											<div className="flex items-start justify-between gap-3 py-1.5">
-												<dt className="shrink-0 text-xs text-dim">
-													Engine line
-												</dt>
-												<dd className="max-w-[70%] text-right font-mono text-[11px] leading-relaxed text-muted">
-													{engineLine}
-												</dd>
-											</div>
-										)													}
-												</dl>
-												{currentExplanation && (
-													<div className="rounded-[3px] border border-seam bg-inset p-3">
-														<p className="text-[10px] font-semibold tracking-[0.06em] text-dim uppercase">
-															Engine note
-														</p>
-														<p className="mt-1 text-xs leading-relaxed text-muted">
-															{currentExplanation}
-														</p>
-													</div>
-												)}
-											</>
-										) : (
-											<p className="text-sm text-muted">
-												{moves.length === 0
-													? "Load a game to start the review: paste PGN below, or open one from your library."
-													: "Starting position. Step forward to review each move."}
-											</p>
-										)}
+											</dd>
+										</div>
+									)}
+									{engineLine && (
+										<div className="flex items-start justify-between gap-3 py-1.5">
+											<dt className="shrink-0 text-xs text-dim">
+												Engine line
+											</dt>
+											<dd className="max-w-[70%] text-right font-mono text-[11px] leading-relaxed text-muted">
+												{engineLine}
+											</dd>
+										</div>
+									)}
+								</dl>
+								{currentExplanation && (
+									<div className="rounded-[3px] border border-seam bg-inset p-3">
+										<p className="text-[10px] font-semibold tracking-[0.06em] text-dim uppercase">
+											Engine note
+										</p>
+										<p className="mt-1 text-xs leading-relaxed text-muted">
+											{currentExplanation}
+										</p>
+									</div>
+								)}
+							</>
+						) : (
+							<p className="text-sm text-muted">
+								{moves.length === 0
+									? "Load a game to start the review: paste PGN below, or open one from your library."
+									: "Starting position. Step forward to review each move."}
+							</p>
+						)}
 
-										<EvalGraph
-											points={graphPoints}
-											currentPly={Math.max(0, currentPly - 1)}
-											onSelectPly={goToPly}
-										/>
+						<EvalGraph
+							points={graphPoints}
+							currentPly={Math.max(0, currentPly - 1)}
+							onSelectPly={goToPly}
+						/>
 
-										{keyMoments.length > 0 && (
-											<div className="flex flex-col gap-2 border-t border-seam pt-3">
-												<p className="text-[10px] font-semibold tracking-[0.06em] text-dim uppercase">
-													Key moments
-												</p>
-												<ul className="divide-y divide-seam border-y border-seam">
-													{keyMoments.map((moment) => (
-														<li key={moment.ply}>
-															<button
-																type="button"
-																onClick={() => goToPly(moment.ply)}
-																className="w-full px-1 py-2 text-left transition-colors hover:bg-raised"
-															>
-																<span className="flex items-baseline justify-between gap-2">
-																	<span className="font-mono text-xs text-ink">
-																		{Math.ceil(moment.ply / 2)}
-																		{moment.ply % 2 === 1 ? "." : "…"}{" "}
-																		{moment.san}
-																	</span>
-																	<span
-																		className={`text-[10px] font-semibold uppercase ${SEVERITY_TEXT_CLASS[moment.severity]}`}
-																	>
-																		{SEVERITY_LABEL[moment.severity]}
-																	</span>
-																</span>
-																<span className="mt-1 block text-[11px] leading-relaxed text-muted">
-																	{moment.explanation}
-																</span>
-															</button>
-														</li>
-													))}
-												</ul>
-											</div>
-										)}
+						{keyMoments.length > 0 && (
+							<div className="flex flex-col gap-2 border-t border-seam pt-3">
+								<p className="text-[10px] font-semibold tracking-[0.06em] text-dim uppercase">
+									Key moments
+								</p>
+								<ul className="divide-y divide-seam border-y border-seam">
+									{keyMoments.map((moment) => (
+										<li key={moment.ply}>
+											<button
+												type="button"
+												onClick={() =>
+													goToPly(moment.ply)
+												}
+												className="w-full px-1 py-2 text-left transition-colors hover:bg-raised"
+											>
+												<span className="flex items-baseline justify-between gap-2">
+													<span className="font-mono text-xs text-ink">
+														{Math.ceil(
+															moment.ply / 2,
+														)}
+														{moment.ply % 2 === 1
+															? "."
+															: "…"}{" "}
+														{moment.san}
+													</span>
+													<span
+														className={`text-[10px] font-semibold uppercase ${SEVERITY_TEXT_CLASS[moment.severity]}`}
+													>
+														{
+															SEVERITY_LABEL[
+																moment.severity
+															]
+														}
+													</span>
+												</span>
+												<span className="mt-1 block text-[11px] leading-relaxed text-muted">
+													{moment.explanation}
+												</span>
+											</button>
+										</li>
+									))}
+								</ul>
+							</div>
+						)}
 					</PanelBody>
 				</Panel>
 
 				<GameAnalysisPanel />
-
-				<Panel>
-					<PanelHeader>Moves</PanelHeader>
-					<PanelBody>
-						<MoveNav />
-					</PanelBody>
-				</Panel>
-
+				<GameDetailsPanel game={gameDetails} isSample={isSample} />
 				<Panel>
 					<PanelHeader>Source</PanelHeader>
 					<PanelBody>

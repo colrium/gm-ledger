@@ -790,3 +790,149 @@ states; and every newly analysed move has a stored explanation grounded in that
 run's engine output.
 
 **Notes** (2026-11-29): implementation details below once verified.
+
+---
+
+## Milestone 11: Bounded collection pagination
+
+Establish one consistent cursor-pagination contract for high-cardinality reads.
+The game library must paginate one user-owned stream, not independently fetch
+and merge every linked account in the browser. This milestone is the backend
+dependency for frontend Milestone 10.
+
+- [ ] Audit every authenticated collection endpoint and document which routes
+      can return unbounded user data. At minimum cover games, coaching goals,
+      platform accounts, and progress timelines. One-item detail endpoints and
+      the next-puzzle endpoint are not collection endpoints.
+- [ ] Make collection defaults 20 items per page. Keep an explicitly validated
+      `take` query parameter for callers that need another page size, with a
+      documented conservative maximum. A frontend that needs a larger timeline
+      must ask for it explicitly rather than relying on an oversized default.
+- [ ] Add an authenticated user-scoped `GET /api/games` query mode that does
+      not require `accountId`. Its Prisma query must constrain results to
+      `account.userId = req.user.id`, order by the stable `(playedAt, id)` key,
+      and return `{ data, nextCursor }`. Retain the account-scoped mode for
+      callers that genuinely need one account, with the same response shape and
+      ownership check.
+- [ ] Add validated, allowlisted filters and sorting to the user-scoped game
+      stream: platform, time class, result, opening substring, played-date
+      range, and one documented sort key plus direction. Apply filtering,
+      sorting, cursor decoding, and `take + 1` in Prisma. Reject unknown sort
+      keys and malformed cursors with a 400; never concatenate user input into
+      database queries.
+- [ ] Apply the same default-20, bounded-page pattern to other audited
+      high-cardinality routes. Preserve existing client behaviour by updating
+      callers to request additional pages or an intentional larger bounded
+      value where the product requires it. Do not change a chart or summary
+      endpoint into an unbounded read.
+- [ ] Update Swagger and `backend/README.md` with each affected response shape,
+      default, maximum, cursor semantics, and auth scope. Include examples for
+      the user-scoped games query and a filtered follow-up cursor request.
+- [ ] Add service and controller specs for default-20 behaviour, maximum clamp
+      or validation, stable cursor progression without duplicates, filters and
+      sort validation, empty pages, account ownership, and cross-user isolation.
+      Add an integration probe with more than 20 games that proves a user sees
+      only their own rows across successive pages.
+
+**Acceptance**: a caller that omits `take` receives at most 20 rows from every
+high-cardinality collection route; `/api/games` can page one user's combined
+library safely and never leaks another user's games.
+
+**Notes** (2026-11-30, planning): `GamesService.list` currently defaults to 50
+and permits 200, while the frontend requests 200 then follows every cursor.
+Changing only the default would not fix the library because its client still
+walks the complete archive. The user-scoped stream is therefore required before
+the frontend migrates to manual TanStack Table pagination.
+
+---
+
+## Milestone 12: Puzzle solve sessions, hints, and trustworthy metrics
+
+Replace client-reported puzzle timing with a server-owned solve-session model.
+Hints must reveal only the current solution step and all chess validation must
+continue through `chess.js`.
+
+- [ ] Add an additive Prisma migration for `PuzzleSolveSession` linked to user
+      and puzzle. Record `startedAt`, `completedAt`, wrong-move count, hint
+      level or count, final duration, and terminal state. Index active and
+      recent user sessions. Keep existing `PuzzleAttempt` history readable; do
+      not reinterpret or silently delete prior rows.
+- [ ] Change `GET /api/puzzles/next` to create and return an opaque session id
+      with the public puzzle payload. Define the lifecycle for an abandoned
+      session and prevent a session from being used by another user or for a
+      different puzzle.
+- [ ] Require the session id on `POST /api/puzzles/:id/attempt`. Compute elapsed
+      duration from the server's `startedAt`, increment wrong-move count only
+      when a move is wrong, and complete the session exactly once on the final
+      correct move. Ignore client-supplied duration for authoritative metrics.
+      Continue validating every FEN and move against the stored solution with
+      chess.js.
+- [ ] Add an authenticated hint endpoint for the current session, such as
+      `POST /api/puzzles/:id/hint`. It must verify session ownership, puzzle,
+      current player-turn FEN, and nonterminal state before advancing one level.
+      Return a structured hint with safe text and, where appropriate, one
+      square to highlight; do not return the full UCI line or any future step.
+- [ ] Use progressive levels grounded in the current stored solution only:
+      first name the tactical idea or forcing motif, then identify the source
+      square, and reveal a destination only at the final documented level.
+      Derive checks, captures, mates, castles, and promotions from a chess.js
+      replay rather than string heuristics.
+- [ ] Return session metrics with each hint and attempt response. Extend stats
+      with documented solve-session counts and aggregate timing, while preserving
+      a clear distinction between solved puzzles, sessions, and wrong moves.
+      Define rating behaviour for hinted solves before implementation and cover
+      it with tests; the recommended v1 rule is to award normal rating only to
+      solves without a destination-revealing hint.
+- [ ] Update Swagger and README examples. Add unit and controller tests for
+      session ownership, expiry or abandonment, one-time completion, wrong-move
+      counting, server-time calculation, each hint level, no future-line leak,
+      and rating behaviour after hints.
+
+**Acceptance**: the API gives an owner a progressive hint for their current
+puzzle, stores one trustworthy solve session with duration and attempts, and
+never exposes a solution beyond the hint level requested.
+
+**Notes** (2026-11-30, planning): the current service persists a row for every
+wrong move and another for the final solve, with `durationMs` supplied by the
+browser. That is useful event history but cannot answer how long one solve took
+or how many hints affected it. A separate additive session table preserves the
+existing statistics while enabling these metrics.
+
+---
+
+## Milestone 13: Expanded bot roster
+
+Add three distinct, calibrated opponents to the existing catalog. The frontend
+already renders the catalog from `GET /api/bots`, so this is primarily a backend
+catalog and verification milestone rather than a new UI architecture.
+
+- [ ] Add exactly three `BotProfile` rows alongside `club-player`: a learner at
+      a supported low UCI Elo, a stronger club competitor, and an advanced
+      opponent. Choose ratings within the Stockfish `UCI_Elo` range after a
+      live engine probe; recommended initial targets are approximately 1350,
+      1800, and 2200, with the existing 1500 Club Player retained.
+- [ ] Give every bot a stable id, unique label, player-facing description,
+      bounded depth and movetime, MultiPV count, and move-window value. Tune
+      the settings so lower-rated bots make plausible tactical oversights while
+      forced mates remain correct. Do not add a custom chess engine, canned move
+      book, or client-side move selection.
+- [ ] Confirm `BotService` continues to apply and reset limited-strength and
+      MultiPV options for every catalog row, so a game against any new bot
+      cannot weaken a later full-strength analysis.
+- [ ] Extend catalog and move specs to assert four unique ids and labels, valid
+      engine-supported ratings, legal replies for both colours, terminal-FEN
+      rejection, unknown-id 404, and full-strength evaluation after each new
+      bot profile. Update Swagger examples to use a real new id.
+- [ ] Run a live probe for every catalog entry through `GET /api/bots` and
+      `POST /api/bots/move`, then verify the existing frontend picker displays
+      all four labels and sends the selected id unchanged. No frontend hardcoded
+      options may be introduced.
+
+**Acceptance**: authenticated players can choose any of four labelled ratings,
+each receives a legal move within the play budget, and later analysis remains
+full-strength.
+
+**Notes** (2026-11-30, planning): the current frontend already chooses from the
+server catalog and defaults to its first result. Adding catalog rows should make
+the options appear without a frontend feature rewrite; the cross-app picker
+check protects that contract.

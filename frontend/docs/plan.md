@@ -750,3 +750,102 @@ verdict. This milestone makes waiting legible and makes the verdict explainable.
 **Acceptance**: a run visibly moves through queued → x/y (with percentage) →
 done; a socket start falls back cleanly to HTTP; and selecting an analysed move
 shows its stored engine note, with key errors also listed and clickable.
+
+---
+
+## Milestone 10: Reusable data tables and paginated game library
+
+Replace the library's hand-built table and full-archive fetch with a typed,
+reusable TanStack Table component. This milestone depends on backend Milestone
+11, which supplies the user-scoped, cursor-paginated games endpoint.
+
+- [ ] Install `@tanstack/react-table` and commit the dependency and lockfile
+      changes. Do not add a second table, pagination, or filtering library.
+- [ ] Add a generic client component at `app/components/ui/DataTable.tsx`. Its
+      only mandatory props are `columns: ColumnDef<TData, unknown>[]` and
+      `data: TData[]`. Export its option types so feature screens can remain
+      fully typed without `any`.
+- [ ] Implement optional, composable features through explicit props:
+      client or controlled global search, column sorting, row selection,
+      loading and empty states, a caller-supplied toolbar, optional row ids,
+      and client or manual server pagination. Keep the table domain-agnostic;
+      it must not import game, puzzle, or account types.
+- [ ] Make client pagination default to 20 rows per page. Render accessible
+      Previous, Next, page status, and page-size controls. In manual mode,
+      accept controlled `PaginationState`, `pageCount`, and
+      `onPaginationChange`; never slice data locally or infer that another
+      server page exists.
+- [ ] Preserve keyboard and screen-reader semantics: semantic table markup,
+      sortable-header `aria-sort`, labelled search and selection controls,
+      `aria-busy` while loading, and a status announcement when a server page
+      changes.
+- [ ] Replace `GameLibrary`'s table markup with typed `ColumnDef<GameSummary>`
+      definitions. Keep the existing result tone, analysis badge, detail,
+      platform, and open-analysis link as cell renderers; move local layout
+      code out of the page component rather than duplicating it inside
+      `DataTable`.
+- [ ] Use the backend's user-scoped games endpoint in manual-pagination mode.
+      Keep a cursor stack keyed by page index, reset it when server-side search,
+      time class, result, platform, opening, or sort changes, and debounce text
+      search before issuing a new first-page request. Fetch exactly one page on
+      initial load, one page after an explicit Refresh, and one page for an
+      intentional pagination or filter change. Do not restore polling.
+- [ ] Keep bulk "Analyse recent" scoped to the currently loaded page and
+      refresh once after it queues work. Show an honest message that analysis
+      status updates on Refresh or navigation rather than refetching in the
+      background.
+- [ ] Add component tests for client pagination's 20-row default, sorting,
+      selection, loading and empty states, plus a library test that proves a
+      page change sends one cursor request and a filter reset returns to page
+      one. Mock API calls; do not require the backend for frontend unit tests.
+
+**Acceptance**: `/library` uses the reusable `DataTable`, initially loads 20
+games with one request, and lets a signed-in user search, sort, paginate,
+select rows when enabled, and open a game without fetching their full archive.
+
+**Notes** (2026-11-30, planning): `GameLibrary` currently merges every linked
+account after walking every cursor page. That made the old client-side filters
+accurate, but it is incompatible with bounded server pagination and can trigger
+request throttling. Do not paginate each account separately in the browser;
+backend Milestone 11 must establish one user-scoped ordered stream first.
+
+---
+
+## Milestone 11: Puzzle hints and solve-session telemetry
+
+Give the puzzle trainer useful, server-authoritative hints while showing a live
+timer and clear attempt metrics. This milestone depends on backend Milestone
+12, which creates and owns a solve session.
+
+- [ ] Extend `puzzlesApi` types and calls for the session id returned by the
+      next-puzzle response, hint requests, and server-provided session metrics.
+      Do not calculate completion time or hint count as authoritative client
+      data.
+- [ ] Start a display timer only after a puzzle and its session id load. Update
+      it at a modest interval, stop it on solve or failure, clear it on Next,
+      filter change, unmount, and request cancellation, and format it accessibly
+      as minutes and seconds.
+- [ ] Add a "Hint" action that requests the next allowed hint from the backend.
+      Render its returned text and optional highlighted square without deriving
+      solution moves in the browser. Disable it while loading, submitting, or
+      after solve; announce a newly revealed hint through an `aria-live` region.
+- [ ] Show live session metrics in the puzzle panel: elapsed time, wrong-move
+      attempts, and hints used. The solution panel must repeat final duration,
+      retries, and hint count so a user can review the solve honestly.
+- [ ] Preserve the current server-judged move flow: use chess.js only to form a
+      legal UCI candidate and render the returned board position. A hint must
+      not bypass the attempt endpoint or locally mark a puzzle correct.
+- [ ] Add tests for timer reset and cleanup, one hint request per click,
+      disabled states, returned-square rendering, and final metrics. Extend the
+      existing wrong/correct/next tests so the session id is included on every
+      server mutation.
+
+**Acceptance**: a signed-in player can request progressively useful hints,
+sees elapsed time and attempts during a solve, and receives final metrics that
+match the server's stored solve session.
+
+**Notes** (2026-11-30, planning): the current component sends a client-measured
+`durationMs` and stores every wrong move plus the final solution as separate
+`PuzzleAttempt` rows. That is insufficient for an honest solve timer or a
+single attempt count, so this UI must wait for the session contract in backend
+Milestone 12.

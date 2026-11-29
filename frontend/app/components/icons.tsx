@@ -31,9 +31,25 @@ export type IconName =
 	| "clock"
 	| "book"
 	| "sort"
-	| "user";
+	| "user"
+	| "sound"
+	| "mute";
 
 const PATHS: Record<IconName, React.ReactNode> = {
+	// Speaker with two sound waves.
+	sound: (
+		<>
+			<path d="M4.25 8.25h2.5l3.5-2.75v9L6.75 11.75h-2.5z" />
+			<path d="M13.25 7.75a3.25 3.25 0 010 4.5M15.5 5.75a6 6 0 010 8.5" />
+		</>
+	),
+	// Same speaker, notched out.
+	mute: (
+		<>
+			<path d="M4.25 8.25h2.5l3.5-2.75v9L6.75 11.75h-2.5z" />
+			<path d="M13.25 8.25l4 4M17.25 8.25l-4 4" />
+		</>
+	),
 	// A ledger: frame with a spine and two ruled rows.
 	dashboard: (
 		<>

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Chess, type Move, type Square } from "chess.js";
 import { gameEndReason, type GameEndReason } from "@/app/lib/gameEnd";
+import { playMoveSound } from "@/app/lib/moveSound";
 import { STARTING_FEN, toMoveSummary, type MoveSummary } from "./types";
 
 interface ChessGameState {
@@ -106,6 +107,7 @@ export function ChessProvider({
 				const move = chess.move({ from, to, promotion });
 				sync();
 				setLastMove({ from: move.from, to: move.to });
+				playMoveSound(move.captured ? "capture" : "move");
 				return move;
 			} catch {
 				return null;
@@ -121,6 +123,8 @@ export function ChessProvider({
 				setPendingPromotion(null);
 				sync();
 				setLastMove({ from: move.from, to: move.to });
+				// Engine/bot replies sound like any other move.
+				playMoveSound(move.captured ? "capture" : "move");
 				return move;
 			} catch {
 				// Illegal/ambiguous SAN: leave the position untouched.
@@ -146,6 +150,7 @@ export function ChessProvider({
 				setPendingPromotion(null);
 				sync();
 				setLastMove({ from: move.from, to: move.to });
+				playMoveSound(move.captured ? "capture" : "move");
 				return move;
 			} catch {
 				setPendingPromotion(null);

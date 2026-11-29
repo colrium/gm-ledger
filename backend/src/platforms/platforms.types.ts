@@ -39,6 +39,9 @@ export interface NormalizedGame {
   rated?: boolean;
   whiteUsername?: string;
   blackUsername?: string;
+  /** Elo of each side as reported by the platform, when it reports one. */
+  whiteRating?: number;
+  blackRating?: number;
   result?: WhiteCentricResult;
   /** Variant tag as reported by the platform (`Standard`, `Chess960`, …). */
   variant?: string;
@@ -50,6 +53,6 @@ export interface NormalizedGame {
 export interface FetchOptions {
   /** Only return games played at/after this date (incremental sync). */
   since?: Date;
-  /** Cap on games returned (most recent first). */
+  /** Cap on games returned. Omitted means the player's whole archive. */
   max?: number;
 }

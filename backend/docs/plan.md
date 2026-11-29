@@ -16,7 +16,7 @@ Legend: `[ ]` todo · `[x]` done (verified) · `[-]` struck through (explain why
 - [x] `docker-compose.yml` for local Postgres; `.env.example`
 - [x] `StockfishService`: UCI subprocess pool with FIFO queue
 - [x] `EngineService`: FEN evaluation, SAN-game analysis, centipawn loss, classification, accuracy
-- [x] `EngineGateway`: Socket.IO progress streaming (`analyze:request/progress/complete/error`)
+- [x] `EngineGateway`: Socket.IO progress streaming (`analyze:progress/complete/error`) — authenticated per-user since 2026-11-29; the client-triggered `analyze:request` was removed so runs go through the queue.
 - [x] `OpeningsService`: seed opening lines + SAN prefix detection (chess.js-validated)
 - [x] `GamesService`: PGN-validated game CRUD
 - [x] `AnalysisService`: persists per-move + aggregate analysis
@@ -25,6 +25,21 @@ Legend: `[ ]` todo · `[x]` done (verified) · `[-]` struck through (explain why
 
 **Notes**: Classification thresholds are heuristic (0/10/25/50/100/250 cp).
 Lichess adapter parses PGN streams; chess.com adapter walks monthly archives.
+
+**Notes** (2026-11-29, socket auth): `EngineGateway` authenticates the
+handshake — `io(url, { auth: { token } })` is verified with `AuthService` and
+the user looked up *before* `connect`, so a missing/bad token is a
+`connect_error` and no socket is created. `analyze:subscribe` joins
+`game:{id}` only when `game.account.userId` matches the socket's user; an
+unknown id and another user's id get the same refusal (no existence leak).
+The client-triggered `analyze:request` handler was removed: runs start through
+`POST /api/analysis/:gameId/run` (202) and its queue, so the socket cannot run
+the engine directly or bypass concurrency/rate limits. Socket.IO CORS now
+comes from `CORS_ORIGIN` through `CorsIoAdapter` in `main.ts` (Socket.IO
+ignores `app.enableCors`). New `engine.gateway.spec.ts` covers the handshake,
+ownership and the missing handler; verified over the wire with
+socket.io-client (no token → `connect_error`, valid → connect, own game → ack,
+foreign/unknown → `{subscribed:null}` + error, `analyze:request` → no handler).
 Neither is authenticated — sync works for public games only.
 
 ---
@@ -228,9 +243,32 @@ Neither is authenticated — sync works for public games only.
 
 ---
 
+- 2026-11-29: **linking a username now imports the whole archive.**
+  `syncGames` defaulted to `max = 50` (the controller passed `dto.max ?? 50`
+  and the frontend always sent 50), so a first sync stored only the newest 50
+  games — and because the archive walk is oldest-first it actually took the
+  oldest 50, then advanced the cursor to the newest of those, leaving the
+  library almost empty. Now: the controller/DTO no longer accept `max`
+  (`syncGames(platform, username, userId, max?)` keeps it for scripts), a
+  sync without a cursor passes no cap and `ChessComAdapter` walks every
+  monthly archive (1.2s gap, none after the last month), and the cursor is
+  taken from **every game fetched**, imported or already stored, so an
+  unchanged archive is not re-walked month by month. Verified live against
+  chess.com: `chesskid` (8 archives) → `{imported: 101, skipped: 0}` in 20.7s,
+  account `gameCount` 101, one games page of 101 with `nextCursor: null`, and
+  an immediate re-sync 1.4s later (`{imported: 0, skipped: 1}`). Specs:
+  adapter walks all archives without `max` and stops early only with one;
+  service sends no cap on the first sync and advances the cursor on
+  all-skipped runs.
+  **Known limit (not changed):** `PlatformAccount` is unique on
+  `(platform, username)` globally, so linking a username another GML user
+  already linked reuses that row — the import lands on the original owner and
+  the new user sees an empty library. Fixing it needs per-user uniqueness
+  (schema + migration).
+
 ## Milestone 4 — Progress & coaching intelligence
 
-- [x] Snapshot job: nightly (or on-sync) aggregation → `ProgressSnapshot` per user
+- [x] Snapshot job: nightly + on-sync/on-analysis aggregation → `ProgressSnapshot` per user (automatic triggers added 2026-11-29)
 - [x] Pattern detection service: recurring blunder squares, phase (opening/middlegame/endgame) loss profile, opening performance table
 - [x] Suggestion engine v1: rule-based prioritized suggestions (e.g. "blunders cluster in time trouble → fix clock usage"), persisted as `CoachingGoal` seeds
 - [x] REST endpoints for frontend Milestone 4: patterns, suggestions, goal CRUD
@@ -249,11 +287,56 @@ Neither is authenticated — sync works for public games only.
   phase ≥60 CPL → phase goal; blunder-square cluster ≥2 → tactics goal; weak
   opening ≥3 games <40% win → review goal; avg accuracy <75 → oversight
   goal; info fallbacks); top-3 actionable auto-seeded as ACTIVE
-  `CoachingGoal`s with same-title dedupe. Snapshots:
+  `CoachingGoal`s with same-title dedupe (moved off the read path on
+  2026-11-29, see below). Snapshots:
   `recordSnapshotForUser` aggregates games+analyses into today's row, runs
   nightly at 02:00 (`@nestjs/schedule`, `ScheduleModule.forRoot()`) and on
   demand via `POST /api/progress/snapshot?userId=` (call after sync).
-  Endpoints: `GET /api/progress/patterns|suggestions`, `POST
+  Since 2026-11-29 the API also records one itself: `syncGames` fires
+  `snapshotAfterChange(userId)` when it imported at least one game, and a
+  completed analysis fires it for the game's owner, so the dashboard leaves
+  its sample state as soon as real data exists. `snapshotAfterChange` is
+  fire-and-forget (never fails the sync/run) and runs one rollup per user at
+  a time; a request arriving mid-rollup queues exactly one follow-up pass
+  instead of being dropped, so a run that finishes during the first (already
+  read) pass still lands in today's row. The 02:00 cron stays the backstop.
+  Since 2026-11-29 the dashboard reads one `GET /api/progress/coaching`
+  payload (`{patterns, suggestions}`) served by `CoachingService`, which
+  caches one report per user for 60s (bounded to 100 users) and is
+  invalidated by the snapshot drain. The old `/patterns` and `/suggestions`
+  routes were removed rather than kept as aliases (the frontend was their
+  only caller). Goal seeding left the GET: the snapshot drain now calls
+  `ensureBootstrapGoals`, which only builds a report when the user has no
+  ACTIVE goal, so a dashboard load can no longer create rows and a user with
+  goals costs one count query per rollup. Seeded goals carry
+  `target = kind:title` (the dashboard's suggestion id) so they render as
+  adopted instead of offering a duplicate goal. Frontend fetches the single
+  payload and no longer force-reloads goals on a `seeded` flag.
+  Since 2026-11-29 the snapshot math is also applied per day: an import
+  triggers `snapshotAfterImport`, which buckets every game by its `playedAt`
+  (UTC day, same `summarize` as the live rollup) and upserts one
+  `ProgressSnapshot` per day, so a freshly imported archive charts weeks of
+  history instead of one point. It is idempotent (`userId_date` unique) and
+  leaves days without games alone; `POST /api/progress/backfill` runs it on
+  demand for an existing archive. Every archive-changing trigger (import,
+  completed analysis) goes through `snapshotAfterChange`, which now rebuilds
+  the day rows rather than only today; the 02:00 cron and `POST /snapshot`
+  write today's bucket, and all rows share that per-day meaning (the old
+  rollup counted the whole archive in `today`, which no longer matched a
+  backfilled row). `snapshotAfterChange` runs one pass per user at a time; a
+  trigger during a pass queues exactly one follow-up, and a queued day that
+  differs from the day being written widens that follow-up to a full rebuild
+  (one pass writes one day). An import has no single game to scope to, so it
+  is the full backfill; a **completed analysis passes its game's `playedAt`**
+  and rebuilds only that UTC day (one day-scoped query plus one upsert), so
+  reviewing a 200-game archive costs the same as reviewing one game. Note
+  `timeline` now
+  reads `date desc` then reverses, so a long backfill cannot push recent rows
+  out of the 90-row window. A day with no games is never written: the cron
+  and `POST /snapshot` return without a row (and delete a zero-game row an
+  older pass left behind), so the timeline only holds days that were played
+  and the chart never sees an all-null point.
+  Endpoints: `GET /api/progress/coaching`, `POST
   /api/progress/snapshot`, `GET/POST /api/goals`, `PATCH/DELETE
   /api/goals/:id` (all DTO-validated, user-scoped). Game list is now
   cursor-keyset (`playedAt desc, id desc`, `{data, nextCursor}`) with
@@ -461,14 +544,33 @@ the connection gaps below are recorded here rather than expanded into M8.
       `InvalidLichessTokenError` → `400` with a readable message, any other
       failure is a `502` (Lichess down ≠ bad token), and nothing is stored in
       either case.
-- [ ] **Long imports**: chess.com first sync walks every archive at 1.2s per
-      month inside one request; the client aborts at 30s. Either return 202 +
-      progress (queue) or document a backfill path as the only first import.
+- [x] **Long imports** (2026-11-29): the client's sync call now allows 10
+      minutes (other requests keep 30s) and the connect form says a first
+      chess.com import can take minutes. A 202 import job with progress is
+      still the better long-term shape; it is deferred, not hidden.
 
 **Notes** (2026-11-28): auth verified over the wire (register, duplicate 409,
 wrong password 401, case-insensitive login, then link + import one chess.com
 game and a 401 without a token). Unit tests: `password.spec.ts` (3),
 `auth.controller.spec.ts` (4). Backend suite 69/69.
+
+**Notes** (2026-11-29, analysis run contract): `/api/analysis/:gameId/run`
+and `/api/analysis/batch` answer 202 and enqueue (one job at a time); clients
+poll `GET /api/analysis/:gameId` or listen on `game:{gameId}`
+(`analyze:progress`, `analyze:complete`). Cancellation is
+`POST /api/analysis/:gameId/cancel` → per-key `AbortController`; the engine
+checks the signal between plies, so a cancelled run stops at the next
+boundary and stores `CANCELLED`. `MoveAnalysis` gained `playedUci` and `pv`,
+and `bestMove` now maps the existing `uci` column; `GameAnalysis.engineVersion`
+and `EvalCache.engineVersion` (+ `@@unique([fen, depth, engineVersion])`) stop
+a Stockfish upgrade from mixing scores, with the name taken from the engine's
+`id name`. Re-queueing clears the previous run's numbers *and* move rows in one
+transaction, so PENDING/RUNNING never serves an older review. A nightly
+`EvalCacheMaintenanceService` prunes entries older than `EVAL_CACHE_TTL_DAYS`
+(90). Stale PENDING/RUNNING rows age to FAILED on read after 15 minutes
+(`run-state.ts`). Migrations `20261129000000_move_pv_engine_version` and
+`20261129010000_analysis_cancelled`, applied with `prisma migrate deploy`;
+backend suite 122/122.
 
 **Notes** (2026-11-28, platform endpoints): all four connection gaps closed
 except long imports, which stays open (it needs a queued/202 import contract).
@@ -582,3 +684,67 @@ compatible.
   swap.
 - **Not done**: no alternate-solution handling (Lichess puzzles have one line)
   and no per-user rate limit on attempts beyond the global 120/min.
+
+---
+
+## Milestone 9 — Weakness profiles & tailored coaching
+
+The Progress surface could list patterns and rule-based suggestions, but the
+numbers behind them had gaps (no rating was ever stored, the blunder rate used
+the wrong denominator, win rate was returned in an undocumented unit) and the
+suggestions said *what* was wrong without saying *why* or *what to practise*.
+This milestone makes the weakness profile an explicit, evidenced object.
+
+- [x] Capture the player's rating: `Game.whiteRating` / `blackRating` (+ migration
+      `20261129030000_game_ratings`), filled by both adapters, with a PGN
+      `WhiteElo`/`BlackElo` fallback for archives imported before the columns
+      existed. Snapshots store the player's own rating, so the rating chart has
+      real points.
+- [x] Fix snapshot math: blunder rate is blunders ÷ analyzed plies (not ÷ games),
+      and `winRate` is documented and returned as percent (0–100) everywhere.
+- [x] Pattern report carries evidence: up to three sample game ids per blunder
+      square / phase / opening, a player accuracy profile, and a time-trouble
+      block (losses on time, share of decisive losses, samples).
+- [x] `WeaknessesService` logic as a pure `buildWeaknesses(report)` module:
+      ranked, severity-scored weaknesses for time trouble, blunder-square
+      clusters, weak phases, weak openings and low accuracy.
+- [x] Tailored coaching on every weakness: why it costs games, one concrete
+      practice step, and a Lichess drill theme where one fits.
+- [x] `GET /api/progress/coaching` returns `{ patterns, weaknesses, suggestions }`;
+      suggestions are now one per weakness with a stable id (`square:f7`,
+      `phase:endgame`, `opening:<name>`, `accuracy:average`, `time-trouble`) and
+      seeded goals use that id as their target.
+- [x] Specs: `weaknesses.spec.ts` (7 cases — ranking, threshold guards,
+      evidence, drill themes, accuracy).
+- [ ] Follow-up (not started): store per-move clock readings so time trouble can
+      be measured by remaining time rather than by termination reason; add a
+      goal-outcome read that checks a goal's weakness against later games.
+
+**Acceptance**: for a user with analyzed games, `GET /api/progress/coaching`
+returns weaknesses whose evidence is drawn from their own rows, each with a
+practice step and a drill theme; the dashboard can chart the player's rating
+and blunder rate without scaling guesses.
+
+**Notes** (2026-11-29, implementation):
+- Ratings: chess.com `white.rating`/`black.rating`; Lichess `WhiteElo`/`BlackElo`
+  headers (guest `"?"` ignored). Existing rows are not re-fetched — the snapshot
+  fallback reads the Elo out of the stored PGN, so `POST /api/progress/backfill`
+  fills historical timeline points without a re-import.
+- `ProgressService.summarize` now asks Prisma for `_count.moves`; the old
+  denominator (`blunderCount + mistakeCount + inaccuracyCount`) made the rate a
+  share of errors, not of moves. `winRate` was already percent in the row; only
+  the frontend was multiplying it again.
+- `isLossOnTime` accepts `result: TIMEOUT` or a LOSS whose `endReason` mentions
+  time (Lichess sends `Time forfeit`). chess.com reports the loss without that
+  text, so its clock losses are only visible when the result maps to TIMEOUT —
+  this is the reason the follow-up clock-data item exists rather than guessing.
+- Detection thresholds are unchanged from the rule engine (phase ≥60 cp over ≥5
+  moves; square ≥2 blunders; opening ≥3 games <40%; accuracy <75% over ≥2
+  games) so existing coaching output does not move under users' feet. New:
+  time trouble needs ≥2 losses on time and ≥25% of decisive losses.
+- `suggestions.seedGoals` target changed from `kind:title` to the weakness id.
+  Old seeded targets no longer match, so a previously seeded goal may show as
+  adoptable once more; nothing is lost and the next snapshot seeds the new id.
+- Checks: `prisma generate`, `tsc` 0, jest **164/164** (26 suites), including the
+  new weakness spec. No live DB was available in this pass, so the migration was
+  not applied here; run `npx prisma migrate deploy` before starting the API.

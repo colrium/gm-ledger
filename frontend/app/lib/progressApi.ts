@@ -20,7 +20,34 @@ export interface ProgressSnapshot {
 export interface ProgressSummary {
 	gamesPlayed: number;
 	averageAccuracy: number | null;
+	/** Percent (0–100), matching the backend's snapshot rows. */
 	winRate: number | null;
+}
+
+export type WeaknessSeverity = "high" | "medium" | "low";
+
+/** One detected habit, its evidence, and the practice built around it. */
+export interface Weakness {
+	id: string;
+	kind: string;
+	title: string;
+	detail: string;
+	severity: WeaknessSeverity;
+	evidence: {
+		games?: number;
+		moves?: number;
+		blunders?: number;
+		lossesOnTime?: number;
+		shareOfLosses?: number | null;
+		winRate?: number | null;
+		accuracy?: number | null;
+		sampleGameIds?: string[];
+	};
+	coaching: {
+		why: string;
+		practice: string;
+		drillTheme?: string;
+	};
 }
 
 export interface PatternCard {
@@ -28,6 +55,8 @@ export interface PatternCard {
 	title: string;
 	detail: string;
 	severity: "high" | "medium" | "low";
+	/** The backend weakness this card renders; absent for sample cards. */
+	weakness?: Weakness;
 }
 
 export interface Suggestion {
@@ -35,6 +64,56 @@ export interface Suggestion {
 	title: string;
 	detail: string;
 	category: "openings" | "tactics" | "time" | "endgame" | "general";
+	/** `false` for informational notes that are not worth turning into a goal. */
+	actionable?: boolean;
+	/** Lichess puzzle theme that drills this weakness, when the backend names one. */
+	puzzleTheme?: string;
+}
+
+/** The stored-game pattern report (inside the coaching payload). */
+export interface PatternReport {
+	gamesAnalyzed: number;
+	blunderSquares: { square: string; count: number }[];
+	phaseProfile: {
+		phase: "opening" | "middlegame" | "endgame";
+		moves: number;
+		avgCentipawnLoss: number;
+		blunderRate: number;
+	}[];
+	openings: {
+		name: string;
+		games: number;
+		wins: number;
+		draws: number;
+		losses: number;
+		winRate: number | null;
+		avgAccuracy: number | null;
+		sampleGameIds?: string[];
+	}[];
+	accuracy?: { games: number; average: number | null };
+	timeTrouble?: {
+		games: number;
+		lossesOnTime: number;
+		shareOfLosses: number | null;
+		sampleGameIds: string[];
+	};
+}
+
+/** A rule-generated suggestion as the backend returns it. */
+export interface ApiSuggestion {
+	id?: string;
+	title: string;
+	detail: string;
+	priority: number;
+	kind: string;
+	puzzleTheme?: string;
+}
+
+/** `GET /api/progress/coaching` — one cached, read-only dashboard payload. */
+export interface CoachingPayload {
+	patterns: PatternReport;
+	weaknesses: Weakness[];
+	suggestions: ApiSuggestion[];
 }
 
 async function get<T>(path: string): Promise<T | null> {
@@ -88,14 +167,26 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** Coaching goals for the signed-in user (user-scoped by the bearer token). */
 export const goalsApi = {
-	list: (userId: string) =>
-		send<CoachingGoal[]>(`/api/goals?userId=${encodeURIComponent(userId)}`),
+	list: (userId: string, status: GoalStatus = "ACTIVE") =>
+		send<CoachingGoal[]>(
+			`/api/goals?userId=${encodeURIComponent(userId)}&status=${status}`,
+		),
 
 	create: (userId: string, input: CreateGoalInput) =>
 		send<CoachingGoal>("/api/goals", {
 			method: "POST",
 			body: JSON.stringify({ userId, ...input }),
 		}),
+
+	update: (
+		userId: string,
+		id: string,
+		input: { status?: GoalStatus; title?: string; description?: string },
+	) =>
+		send<CoachingGoal>(
+			`/api/goals/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`,
+			{ method: "PATCH", body: JSON.stringify(input) },
+		),
 
 	remove: (userId: string, id: string) =>
 		send<{ deleted: boolean }>(
@@ -110,4 +201,10 @@ export const progressApi = {
 
 	summary: (userId: string, days = 30) =>
 		get<ProgressSummary>(`/api/progress/summary?userId=${encodeURIComponent(userId)}&days=${days}`),
+
+	/** Pattern report + suggestions in one request; seeded goals happen on write. */
+	coaching: (userId: string) =>
+		get<CoachingPayload>(
+			`/api/progress/coaching?userId=${encodeURIComponent(userId)}`,
+		),
 };

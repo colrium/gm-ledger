@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/app/components/icons";
 import { api, type PlatformName } from "@/app/lib/api";
+import { toLinkedAccounts } from "@/app/lib/linkedAccounts";
 import {
 	useAccountStore,
 	useLinkedAccounts,
@@ -30,11 +31,13 @@ const PLATFORMS: { id: PlatformName; label: string; hint: string }[] = [
  */
 export function PlatformConnect() {
 	const accounts = useLinkedAccounts();
-	const { link, markSynced, remove, setAccounts, userId } = useAccountStore();
+	const { markSynced, remove, setAccounts, userId } = useAccountStore();
 	const [username, setUsername] = useState("");
 	const [platform, setPlatform] = useState<PlatformName>("CHESS_COM");
 	const [busy, setBusy] = useState(false);
 	const [pendingRemove, setPendingRemove] = useState<string | null>(null);
+	const [tokenDrafts, setTokenDrafts] = useState<Record<string, string>>({});
+	const [tokenBusy, setTokenBusy] = useState<string | null>(null);
 	const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(
 		null,
 	);
@@ -45,15 +48,7 @@ export function PlatformConnect() {
 		if (!userId) return;
 		try {
 			const rows = await api.listAccounts(userId);
-			setAccounts(
-				rows.map((r) => ({
-					platform: r.platform,
-					username: r.username,
-					accountId: r.id,
-					...(r.lastSyncAt ? { lastSyncedAt: r.lastSyncAt } : {}),
-					gameCount: r.gameCount,
-				})),
-			);
+			setAccounts(toLinkedAccounts(rows));
 		} catch {
 			/* offline: keep showing the cache so Settings still renders */
 		}
@@ -79,22 +74,24 @@ export function PlatformConnect() {
 		setBusy(true);
 		setMessage(null);
 		try {
-			const linked = await api.linkAccount(userId, platform, trimmed);
-			// Keep the backend account id: games created from the app (e.g. a
-			// finished bot game) must be stored against a platform account.
-			link({ platform, username: trimmed, accountId: linked.id });
+			// Sync first: the backend only creates the account row once the
+			// platform has accepted the username, so a bad username no longer
+			// leaves an empty link behind. syncGames upserts the account row
+			// itself, so the refresh below is what supplies its id (and the
+			// server-owned game count / sync time).
 			const result = await api.syncGames(userId, platform, trimmed);
-			markSynced(platform, trimmed);
+			// The server owns the game count and sync time; refresh so the
+			// list and its Remove confirm agree with what is actually stored.
+			await refresh();
 			setMessage({
 				kind: "ok",
 				text: `Imported ${result.imported} games (${result.skipped} already stored).`,
 			});
 			setUsername("");
 		} catch (err) {
-			setMessage({
-				kind: "err",
-				text: `${(err as Error).message}. Check the username, or try again once the backend is up.`,
-			});
+			// Restore the server's list so a failed connect leaves no row behind.
+			await refresh();
+			setMessage({ kind: "err", text: (err as Error).message });
 		} finally {
 			setBusy(false);
 		}
@@ -123,6 +120,60 @@ export function PlatformConnect() {
 			setMessage({ kind: "err", text: (err as Error).message });
 		} finally {
 			setBusy(false);
+		}
+	};
+
+	const tokenKey = (a: LinkedAccount) => `${a.platform}:${a.username}`;
+
+	/**
+	 * Lichess tokens make private games importable. The server validates the
+	 * token against Lichess before storing it and never echoes it back, so the
+	 * field is always empty and the row only reports whether one is saved.
+	 */
+	const saveToken = async (a: LinkedAccount) => {
+		if (!userId) return;
+		const key = tokenKey(a);
+		const token = (tokenDrafts[key] ?? "").trim();
+		if (token.length < 8) {
+			setMessage({
+				kind: "err",
+				text: "Paste a Lichess personal token with the read:games scope.",
+			});
+			return;
+		}
+		setTokenBusy(key);
+		setMessage(null);
+		try {
+			await api.setPlatformToken(userId, a.platform, a.username, token);
+			setTokenDrafts((drafts) => ({ ...drafts, [key]: "" }));
+			await refresh();
+			setMessage({
+				kind: "ok",
+				text: `${a.username}: Lichess token saved — private games can be imported.`,
+			});
+		} catch (err) {
+			setMessage({ kind: "err", text: (err as Error).message });
+		} finally {
+			setTokenBusy(null);
+		}
+	};
+
+	const removeToken = async (a: LinkedAccount) => {
+		if (!userId) return;
+		const key = tokenKey(a);
+		setTokenBusy(key);
+		setMessage(null);
+		try {
+			await api.clearPlatformToken(userId, a.platform, a.username);
+			await refresh();
+			setMessage({
+				kind: "ok",
+				text: `${a.username}: token removed. Public games still import.`,
+			});
+		} catch (err) {
+			setMessage({ kind: "err", text: (err as Error).message });
+		} finally {
+			setTokenBusy(null);
 		}
 	};
 
@@ -216,6 +267,11 @@ export function PlatformConnect() {
 								imports are stored against your user.
 							</p>
 						)}
+						<p className="text-xs text-dim">
+							A first chess.com import reads every monthly archive, so it can
+							take a few minutes. The request waits for it; later imports are
+							incremental.
+						</p>
 					</form>
 
 					{message && (
@@ -295,6 +351,53 @@ export function PlatformConnect() {
 											</Button>
 										)}
 									</div>
+
+									{a.platform === "LICHESS" && (
+										<div className="mt-2 w-full border-t border-seam pt-2">
+											<p className="text-xs text-dim">
+												{a.hasToken
+													? "Private-game token saved. Public games import without it."
+													: "Public games import without a token. Add a Lichess token (read:games) to import private games."}
+											</p>
+											<div className="mt-2 flex flex-wrap items-end gap-2">
+												<Field
+													label="Lichess token"
+													htmlFor={`lichess-token-${a.username}`}
+													className="min-w-48 flex-1"
+												>
+													<Input
+														id={`lichess-token-${a.username}`}
+														type="password"
+														autoComplete="off"
+														placeholder="lip_…"
+														value={tokenDrafts[tokenKey(a)] ?? ""}
+														onChange={(e) =>
+														setTokenDrafts((drafts) => ({
+															...drafts,
+															[tokenKey(a)]: e.target.value,
+														}))}
+													/>
+												</Field>
+												<Button
+													size="sm"
+													disabled={busy || tokenBusy === tokenKey(a)}
+													onClick={() => void saveToken(a)}
+												>
+													Save token
+												</Button>
+												{a.hasToken && (
+													<Button
+														size="sm"
+														variant="secondary"
+														disabled={busy || tokenBusy === tokenKey(a)}
+														onClick={() => void removeToken(a)}
+													>
+														Remove token
+													</Button>
+												)}
+											</div>
+										</div>
+									)}
 								</li>
 							))}
 						</ul>

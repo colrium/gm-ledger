@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ProgressDashboard } from "@/app/components/progress/ProgressDashboard";
 import {
 	GoalList,
@@ -9,16 +9,27 @@ import {
 } from "@/app/components/progress/CoachingGoals";
 import { PuzzleDrillCard } from "@/app/components/progress/PuzzleDrillCard";
 import { useGoalsStore } from "@/app/store/goalsStore";
-import { useAnalysisStore } from "@/app/store/analysisStore";
 import { useAccountStore } from "@/app/store/accountStore";
 import { Message, PageTitle, Spinner } from "@/app/components/ui";
-import type { PatternCard, Suggestion } from "@/app/lib/progressApi";
+import {
+	toPatternCards,
+	toSuggestions,
+	toUncoveredSuggestions,
+} from "@/app/lib/coaching";
+import {
+	progressApi,
+	type ApiSuggestion,
+	type PatternReport,
+	type PatternCard,
+	type Suggestion,
+	type Weakness,
+} from "@/app/lib/progressApi";
 import { SAMPLE_PATTERNS } from "@/app/lib/sampleData";
 
 /**
  * Coaching page: the numbers, then what they mean, then what to do about it.
- * Suggestions are derived from the moves analyzed in this session; patterns
- * come from the backend, with clearly-labelled samples until it has any.
+ * Patterns and suggestions are read from the backend's stored-game report;
+ * the samples only stand in for signed-out visitors and carry the Sample badge.
  */
 export default function ProgressPage() {
 	const goals = useGoalsStore((s) => s.goals);
@@ -27,52 +38,62 @@ export default function ProgressPage() {
 	const goalsError = useGoalsStore((s) => s.error);
 	const addGoal = useGoalsStore((s) => s.addGoal);
 	const removeGoal = useGoalsStore((s) => s.removeGoal);
-	const accounts = useAccountStore((s) => s.accounts);
-	const signedIn = useAccountStore((s) => s.userId !== null);
-	const hasLinkedAccount = accounts.length > 0;
+	const completeGoal = useGoalsStore((s) => s.completeGoal);
+	const userId = useAccountStore((s) => s.userId);
+	const signedIn = userId !== null;
+
+	/**
+	 * Coaching data is tagged with the user it belongs to, so a sign-out (or a
+	 * different account) can never show the previous user's report: the reads
+	 * below only use a payload whose tag matches the current id.
+	 */
+	const [loaded, setLoaded] = useState<{
+		userId: string;
+		report: PatternReport;
+		weaknesses: Weakness[];
+		suggestions: ApiSuggestion[];
+	} | null>(null);
+	const [failedFor, setFailedFor] = useState<string | null>(null);
 
 	// Goals are server state: load them once per signed-in user.
 	useEffect(() => {
 		void loadGoals();
 	}, [loadGoals, signedIn]);
-	const analyzedMoves = useAnalysisStore((s) => s.moves.length);
-	const evals = useAnalysisStore((s) => s.evals);
 
-	/** Local heuristics over this session's analyzed positions. */
-	const suggestions = useMemo<Suggestion[]>(() => {
-		const out: Suggestion[] = [];
-		const losses = Object.values(evals);
-		const withLoss = losses.filter((e) => e.bestMove);
-		const blunders = withLoss.filter((_, i) => i > 0);
-		if (analyzedMoves > 0 && blunders.length / Math.max(1, analyzedMoves) > 0.15) {
-			out.push({
-				id: "tactics-blunder-rate",
-				title: "Slow down before committing moves",
-				detail:
-					"A large share of your recent moves dropped the evaluation sharply. Ten minutes of daily tactics on your weakest motifs will beat another blitz game.",
-				category: "tactics",
+	/**
+	 * The coaching report covers the user's whole stored archive, so it is
+	 * fetched per user rather than derived from the open workspace. Patterns
+	 * and suggestions share one cached payload; it is read-only, and goals are
+	 * seeded by the backend's write path instead of this request.
+	 */
+	useEffect(() => {
+		if (!userId) return;
+		let active = true;
+		void progressApi.coaching(userId).then((payload) => {
+			if (!active) return;
+			if (!payload) {
+				setFailedFor(userId);
+				return;
+			}
+			setLoaded({
+				userId,
+				report: payload.patterns,
+				weaknesses: payload.weaknesses ?? [],
+				suggestions: payload.suggestions,
 			});
-		}
-		if (analyzedMoves >= 10) {
-			out.push({
-				id: "review-habit",
-				title: "Review every loss within 24 hours",
-				detail:
-					"Players who annotate losses right after playing retain the lesson. Open the game in the workspace and step through the marked plies.",
-				category: "general",
-			});
-		}
-		if (out.length === 0 && analyzedMoves > 0) {
-			out.push({
-				id: "keep-going",
-				title: "Clean session — keep the streak",
-				detail:
-					"Nothing dropped sharply in this session. Import more games from your linked account to unlock deeper patterns.",
-				category: "general",
-			});
-		}
-		return out;
-	}, [analyzedMoves, evals]);
+			setFailedFor(null);
+		});
+		return () => {
+			active = false;
+		};
+	}, [userId]);
+
+	const current = loaded && userId && loaded.userId === userId ? loaded : null;
+	const coachError =
+		userId !== null && failedFor === userId
+			? "Coaching data could not be loaded — is the backend running?"
+			: null;
+	const coachLoading = signedIn && !current && !coachError;
 
 	/** Goals adopted from suggestions carry the suggestion id in `target`. */
 	const adopted = useMemo(
@@ -89,9 +110,20 @@ export default function ProgressPage() {
 		void addGoal({ title: s.title, detail: s.detail, suggestionId: s.id });
 	};
 
-	// Real patterns arrive from the backend; until then the samples stand in,
-	// always carrying the Sample badge.
-	const patterns: PatternCard[] = hasLinkedAccount ? [] : SAMPLE_PATTERNS;
+	const adoptWeakness = (w: Weakness) => {
+		void addGoal({ title: w.title, detail: w.detail, suggestionId: w.id });
+	};
+
+	/** Cards are the backend's weakness payload, not a second detection pass. */
+	const patterns: PatternCard[] = userId
+		? toPatternCards(current?.weaknesses ?? null)
+		: SAMPLE_PATTERNS;
+	const suggestions = toSuggestions(current?.suggestions ?? null);
+	/** Weakness-backed suggestions are already cards; only extras get a feed. */
+	const uncoveredSuggestions = toUncoveredSuggestions(
+		suggestions,
+		current?.weaknesses ?? null,
+	);
 
 	return (
 		<div className="mx-auto flex w-full max-w-[1180px] flex-col gap-6 px-4 py-6 sm:px-6">
@@ -102,7 +134,23 @@ export default function ProgressPage() {
 
 			<ProgressDashboard />
 
-			<PatternCards patterns={patterns} sample={!hasLinkedAccount} />
+			{coachLoading && (
+				<p className="flex items-center gap-2 text-xs text-dim">
+					<Spinner size="sm" label="Loading coaching data" />
+					Reading your analyzed games…
+				</p>
+			)}
+			{coachError && <Message kind="err">{coachError}</Message>}
+
+			{(!signedIn || current) && (
+				<PatternCards
+					patterns={patterns}
+					sample={!userId}
+					onAdopt={adoptWeakness}
+					adoptedIds={adopted}
+					disabled={!signedIn}
+				/>
+			)}
 
 			<PuzzleDrillCard />
 
@@ -122,14 +170,21 @@ export default function ProgressPage() {
 				</Message>
 			)}
 
-			<SuggestionFeed
-				suggestions={suggestions}
-				onAdopt={adopt}
-				adoptedIds={adopted}
-				disabled={!signedIn}
-			/>
+			{/* Signing out keeps the sample path (and its empty state) intact. */}
+			{(!signedIn || uncoveredSuggestions.length > 0) && (
+				<SuggestionFeed
+					suggestions={uncoveredSuggestions}
+					onAdopt={adopt}
+					adoptedIds={adopted}
+					disabled={!signedIn}
+				/>
+			)}
 
-			<GoalList goals={goals} onRemove={removeGoal} />
+			<GoalList
+				goals={goals}
+				onRemove={removeGoal}
+				onComplete={completeGoal}
+			/>
 		</div>
 	);
 }

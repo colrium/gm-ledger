@@ -9,6 +9,7 @@ import { Chessboard } from "@/app/components/Chessboard/Chessboard";
 import { EvalBar } from "./EvalBar";
 import { BestMoveArrow } from "./BestMoveArrow";
 import { GameAnalysisPanel } from "./GameAnalysisPanel";
+import { GameDetailsPanel } from "./GameDetailsPanel";
 import { MoveNav } from "./MoveNav";
 import { PgnImport } from "./PgnImport";
 import { useAnalysisStore } from "@/app/store/analysisStore";
@@ -64,6 +65,7 @@ export function AnalysisWorkspace() {
 		orientation,
 		goToPly,
 		isSample,
+		gameDetails,
 	} = useAnalysisStore();
 	const {
 		evalAfter,
@@ -126,12 +128,39 @@ export function AnalysisWorkspace() {
 		}
 	}, [bestMoveForCurrent, currentPly, moves]);
 
+	/**
+	 * The engine's principal variation at the shown position, in SAN. Stored
+	 * analysis carries it per ply; it is replayed through chess.js here so the
+	 * line reads like chess, not like UCI.
+	 */
+	const engineLine = useMemo(() => {
+		const pv = evals[currentPly]?.pv;
+		if (!pv) return null;
+		try {
+			const chess = new Chess(fenAtPly);
+			const sans: string[] = [];
+			for (const uci of pv.split(" ").slice(0, 6)) {
+				if (uci.length < 4) break;
+				const move = chess.move({
+					from: uci.slice(0, 2),
+					to: uci.slice(2, 4),
+					promotion: uci.slice(4, 5) || "q",
+				});
+				if (!move) break;
+				sans.push(move.san);
+			}
+			return sans.length > 0 ? sans.join(" ") : null;
+		} catch {
+			return null;
+		}
+	}, [evals, currentPly, fenAtPly]);
+
 	const moveLabel = currentSan
 		? `${Math.ceil(currentPly / 2)}${currentPly % 2 === 1 ? "." : "…"} ${currentSan}`
 		: "Starting position";
 
 	return (
-		<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] lg:items-start">
 			{/* Board stage. The board always gets the width; the rail sits flush
 			    against it and drops above it on narrow screens. */}
 			<div className="flex w-full min-w-0 flex-col gap-3 md:flex-row lg:sticky lg:top-20">
@@ -157,6 +186,8 @@ export function AnalysisWorkspace() {
 
 			{/* Panel column: the answer to "what happened here", then the means. */}
 			<div className="flex min-w-0 flex-col gap-4">
+				<GameDetailsPanel game={gameDetails} isSample={isSample} />
+
 				<Panel>
 					<PanelHeader
 						action={
@@ -236,10 +267,20 @@ export function AnalysisWorkspace() {
 												<span className="font-sans text-[10px] font-normal text-dim">
 													drawn on the board
 												</span>
-											</dd>
-										</div>
-									)}
-								</dl>
+																							</dd>
+											</div>
+										)}
+										{engineLine && (
+											<div className="flex items-start justify-between gap-3 py-1.5">
+												<dt className="shrink-0 text-xs text-dim">
+													Engine line
+												</dt>
+												<dd className="max-w-[70%] text-right font-mono text-[11px] leading-relaxed text-muted">
+													{engineLine}
+												</dd>
+											</div>
+										)}
+									</dl>
 							</>
 						) : (
 							<p className="text-sm text-muted">

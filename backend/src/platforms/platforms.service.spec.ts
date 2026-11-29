@@ -4,7 +4,8 @@ import { OpeningsService } from '../openings/openings.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { ChessComAdapter } from './chesscom.adapter';
 import { InvalidLichessTokenError, LichessAdapter } from './lichess.adapter';
-import { UnknownPlatformUserError } from './platforms.types';
+import { UnknownPlatformUserError, type NormalizedGame } from './platforms.types';
+import type { ProgressService } from '../progress/progress.service';
 
 function makeService(allowVariants = false): PlatformsService {
   return makeServiceWith({}, allowVariants);
@@ -19,6 +20,7 @@ function makeServiceWith(
     new OpeningsService(),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     { allowVariants } as any,
+    { snapshotAfterChange: jest.fn() } as unknown as ProgressService,
   );
 }
 
@@ -120,7 +122,12 @@ describe('PlatformsService account management', () => {
       expect.objectContaining({ where: { userId: 'u1' } }),
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: 'acc-1', username: 'bob', gameCount: 3 });
+    expect(rows[0]).toMatchObject({
+      id: 'acc-1',
+      username: 'bob',
+      gameCount: 3,
+      hasToken: true,
+    });
     expect('lichessToken' in rows[0]).toBe(false);
   });
 
@@ -184,6 +191,53 @@ describe('PlatformsService account management', () => {
     });
     expect('lichessToken' in result).toBe(false);
     validate.mockRestore();
+  });
+
+  it('asks for the whole archive on a first sync and advances the cursor', async () => {
+    const game: NormalizedGame = {
+      platform: 'CHESS_COM',
+      externalId: 'https://www.chess.com/game/live/1',
+      pgn: '1. e4 *',
+      whiteUsername: 'bob',
+      blackUsername: 'ann',
+      result: 'WIN',
+      variant: 'Standard',
+      playedAt: new Date('2026-11-01T10:00:00.000Z'),
+    };
+    const fetchGames = jest
+      .spyOn(ChessComAdapter.prototype, 'fetchGames')
+      .mockResolvedValue([game]);
+    const prisma = {
+      platformAccount: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest
+          .fn()
+          .mockResolvedValue({ id: 'acc-1', lastSyncAt: null }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      // The game was imported by an earlier run: nothing new, only a skip.
+      game: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'existing' }),
+        create: jest.fn(),
+      },
+    };
+    const svc = makeServiceWith(prisma);
+
+    const result = await svc.syncGames('CHESS_COM', 'bob', 'u1');
+
+    expect(result).toEqual({ imported: 0, skipped: 1 });
+    // No `max`: the adapter is asked for every month of the archive.
+    expect(fetchGames).toHaveBeenCalledWith('bob', {});
+    // The cursor still moves to the newest game seen, so an unchanged archive
+    // is not re-walked month by month on the next sync.
+    expect(prisma.platformAccount.update).toHaveBeenCalledWith({
+      where: { id: 'acc-1' },
+      data: {
+        lastSyncAt: game.playedAt,
+        lastSyncExternalId: game.externalId,
+      },
+    });
+    fetchGames.mockRestore();
   });
 
   it('maps an unknown player to 404 without linking the account first', async () => {

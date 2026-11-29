@@ -7,16 +7,7 @@ import {
 } from '@nestjs/swagger';
 import { ApiProperty } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Type } from 'class-transformer';
-import {
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-  MinLength,
-} from 'class-validator';
+import { IsIn, IsString, MinLength } from 'class-validator';
 import { PlatformsService } from './platforms.service';
 import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
@@ -50,14 +41,6 @@ class SyncGamesDto {
   @ApiProperty({ description: 'Must equal the token owner id' })
   @IsString()
   userId!: string;
-
-  @ApiProperty({ required: false, minimum: 1, maximum: 500, default: 50 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(500)
-  max?: number;
 }
 
 class PlatformTokenDto extends LinkAccountDto {
@@ -113,10 +96,11 @@ export class PlatformsController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('sync')
   @ApiOperation({
-    summary: 'Import recent games from a platform (10 req/min)',
+    summary: "Import a player's games from a platform (10 req/min)",
     description:
-      'Idempotent (already-imported games are skipped) and incremental ' +
-      'via the per-account sync cursor.',
+      'The first sync imports the whole archive (every chess.com monthly ' +
+      'archive); later syncs are incremental via the per-account cursor. ' +
+      'Idempotent: already-imported games are skipped.',
   })
   @ApiResponse({ status: 201, description: '{ imported, skipped } counts' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
@@ -125,12 +109,7 @@ export class PlatformsController {
   @ApiResponse({ status: 429, description: 'Rate limit exceeded', type: ErrorEnvelopeDto })
   async sync(@Body() dto: SyncGamesDto, @Req() req: AuthenticatedRequest) {
     assertSelf(dto.userId, req);
-    return this.platformsService.syncGames(
-      dto.platform,
-      dto.username,
-      dto.userId,
-      dto.max ?? 50,
-    );
+    return this.platformsService.syncGames(dto.platform, dto.username, dto.userId);
   }
 
   @Post('token')

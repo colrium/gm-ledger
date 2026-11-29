@@ -19,6 +19,7 @@ import {
 	type Puzzle,
 	type PuzzleStats,
 } from "@/app/lib/puzzlesApi";
+import { playMoveSound } from "@/app/lib/moveSound";
 import { puzzleThemeLabel } from "@/app/lib/puzzleTheme";
 
 const THEMES = [
@@ -174,6 +175,8 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 			const next = new Chess(fen);
 			next.move({ from, to, promotion: legal.promotion ?? undefined });
 			setFen(result.reply?.fen ?? next.fen());
+			// Only an accepted move makes a sound: a wrong try just flashes.
+			playMoveSound(legal.captured ? "capture" : "move");
 			setLastMove(
 				result.reply
 					? [result.reply.uci.slice(0, 2), result.reply.uci.slice(2, 4)]

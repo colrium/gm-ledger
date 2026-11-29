@@ -41,8 +41,12 @@ export async function evaluateFen(
 export interface StoredMoveAnalysis {
 	ply: number;
 	san: string;
-	/** Engine's best move in `fenBefore` (the arrow for this ply). */
-	uci?: string | null;
+	/** Engine's best move in `fenBefore` (the arrow for this ply), UCI. */
+	bestMove?: string | null;
+	/** The move actually played at this ply, UCI. */
+	playedUci?: string | null;
+	/** Principal variation from `fenBefore`, space-separated UCI. */
+	pv?: string | null;
 	fenBefore: string;
 	/** White-centric pawns, like `evaluateFen` results. */
 	evalBefore: number;
@@ -55,13 +59,37 @@ export interface StoredMoveAnalysis {
 export interface StoredAnalysis extends AnalysisSummary {
 	id: string;
 	gameId: string;
+	/** Engine build that produced the run (`id name`). */
+	engineVersion?: string | null;
 	moves: StoredMoveAnalysis[];
 }
 
-/** Stored analysis for a game, or null when it has none / backend is down. */
+/**
+ * Answer to "what is stored for this game?".
+ *
+ * "none" is a real answer: the game exists and has never been analysed
+ * (HTTP 404). Auth failures, rate limits, server errors and an unreachable
+ * backend are "error" — collapsing those into null made an outage look
+ * exactly like an unanalysed game.
+ */
+export type StoredAnalysisResult =
+	| { kind: "found"; analysis: StoredAnalysis }
+	| { kind: "none" }
+	| { kind: "error"; message: string };
+
+function storedAnalysisErrorMessage(status: number): string {
+	if (status === 401) return "Sign in to load stored analysis.";
+	if (status === 403) return "That game belongs to a different account.";
+	if (status === 429) {
+		return "Too many requests — wait a minute and try again.";
+	}
+	return `Could not load stored analysis (HTTP ${status}).`;
+}
+
+/** Stored analysis for a game, distinguishing "none" from "could not load". */
 export async function fetchStoredAnalysis(
 	gameId: string,
-): Promise<StoredAnalysis | null> {
+): Promise<StoredAnalysisResult> {
 	try {
 		const res = await fetch(
 			`${BASE}/api/analysis/${encodeURIComponent(gameId)}`,
@@ -70,11 +98,26 @@ export async function fetchStoredAnalysis(
 				signal: AbortSignal.timeout(15_000),
 			},
 		);
-		if (!res.ok) return null;
+		if (res.status === 404) return { kind: "none" };
+		if (!res.ok) {
+			return {
+				kind: "error",
+				message: storedAnalysisErrorMessage(res.status),
+			};
+		}
 		const data = (await res.json()) as StoredAnalysis;
-		return Array.isArray(data?.moves) ? data : null;
+		if (!Array.isArray(data?.moves)) {
+			return {
+				kind: "error",
+				message: "The backend returned an unreadable analysis.",
+			};
+		}
+		return { kind: "found", analysis: data };
 	} catch {
-		return null;
+		return {
+			kind: "error",
+			message: "Could not reach the backend to load stored analysis.",
+		};
 	}
 }
 
@@ -89,10 +132,14 @@ function analysisErrorMessage(status: number): string {
 }
 
 /**
- * Run (or re-run) Stockfish over a stored game, then load what it persisted.
- * The run is synchronous server-side, so the request gets a long timeout.
+ * Queue (or re-queue) Stockfish over a stored game.
+ *
+ * The server answers 202 with the PENDING row immediately — the run is a
+ * background job. Callers follow it by polling `fetchStoredAnalysis` or by
+ * listening on the `game:{gameId}` socket room, never by holding a request
+ * open for a whole-game search.
  */
-export async function runAnalysis(
+export async function startAnalysis(
 	gameId: string,
 	depth = 16,
 ): Promise<StoredAnalysis> {
@@ -100,17 +147,56 @@ export async function runAnalysis(
 	const res = await fetch(path, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", ...authHeaders() },
-		signal: AbortSignal.timeout(10 * 60_000),
+		signal: AbortSignal.timeout(15_000),
 	}).catch(() => {
 		throw new Error("Could not reach the backend to start analysis.");
 	});
 	if (!res.ok) throw new Error(analysisErrorMessage(res.status));
 
+	// Re-read the row so the caller gets the full shape (moves array included)
+	// rather than the background receipt alone.
 	const stored = await fetchStoredAnalysis(gameId);
-	if (!stored) {
-		throw new Error("Analysis finished but its stored results could not be loaded.");
-	}
-	return stored;
+	if (stored.kind === "found") return stored.analysis;
+	if (stored.kind === "error") throw new Error(stored.message);
+	throw new Error("Analysis was queued but its stored status could not be loaded.");
+}
+
+/**
+ * Stop an in-flight run. The row becomes CANCELLED and keeps no results;
+ * `cancelled: false` means nothing was queued or running any more.
+ */
+export async function cancelAnalysis(
+	gameId: string,
+): Promise<{ cancelled: boolean }> {
+	const res = await fetch(
+		`${BASE}/api/analysis/${encodeURIComponent(gameId)}/cancel`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json", ...authHeaders() },
+			signal: AbortSignal.timeout(15_000),
+		},
+	).catch(() => {
+		throw new Error("Could not reach the backend to cancel the run.");
+	});
+	if (!res.ok) throw new Error(analysisErrorMessage(res.status));
+	return (await res.json()) as { cancelled: boolean };
+}
+
+/** Queue analysis for several games at once (backend caps the batch at 20). */
+export async function startBatchAnalysis(
+	gameIds: string[],
+	depth = 16,
+): Promise<{ queued: number }> {
+	const res = await fetch(`${BASE}/api/analysis/batch`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", ...authHeaders() },
+		body: JSON.stringify({ gameIds, depth }),
+		signal: AbortSignal.timeout(30_000),
+	}).catch(() => {
+		throw new Error("Could not reach the backend to queue analysis.");
+	});
+	if (!res.ok) throw new Error(analysisErrorMessage(res.status));
+	return (await res.json()) as { queued: number };
 }
 
 /** Backend health check used by the analysis workspace. */

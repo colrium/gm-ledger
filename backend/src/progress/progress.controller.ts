@@ -7,8 +7,7 @@ import {
 } from '@nestjs/swagger';
 import { ApiProperty } from '@nestjs/swagger';
 import { ProgressService } from './progress.service';
-import { PatternsService } from './patterns.service';
-import { SuggestionsService } from './suggestions.service';
+import { CoachingService } from './coaching.service';
 import { SummaryQueryDto, TimelineQueryDto } from './dto/progress.dto';
 import { IsString } from 'class-validator';
 import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
@@ -31,8 +30,7 @@ const AUTH_ERRORS = [
 export class ProgressController {
   constructor(
     private readonly progressService: ProgressService,
-    private readonly patterns: PatternsService,
-    private readonly suggestions: SuggestionsService,
+    private readonly coaching: CoachingService,
   ) {}
 
   @Get('timeline')
@@ -56,29 +54,38 @@ export class ProgressController {
     return this.progressService.summary(query.userId, since);
   }
 
-  @Get('patterns')
-  @ApiOperation({ summary: 'Blunder squares, phase profile, opening table' })
-  @ApiResponse({ status: 200, description: 'Pattern report for the dashboard' })
+  @Get('coaching')
+  @ApiOperation({
+    summary: 'Pattern report + prioritized suggestions (cached, read-only)',
+  })
+  @ApiResponse({ status: 200, description: '{ patterns, suggestions }' })
   @ApiResponse({ status: 401, description: AUTH_ERRORS[0].description, type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
-  getPatterns(@Query() query: UserQueryDto, @Req() req: AuthenticatedRequest) {
+  getCoaching(@Query() query: UserQueryDto, @Req() req: AuthenticatedRequest) {
     assertSelf(query.userId, req);
-    return this.patterns.report(query.userId);
+    return this.coaching.report(query.userId);
   }
 
-  @Get('suggestions')
-  @ApiOperation({ summary: 'Prioritized coaching suggestions (top ones seeded as goals)' })
-  @ApiResponse({ status: 200, description: '{ suggestions, seeded }' })
+  @Post('backfill')
+  @ApiOperation({
+    summary: 'Rebuild daily snapshots from each game\'s playedAt (idempotent)',
+  })
+  @ApiResponse({ status: 201, description: '{ days } — one row per UTC day with games' })
   @ApiResponse({ status: 401, description: AUTH_ERRORS[0].description, type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
-  getSuggestions(@Query() query: UserQueryDto, @Req() req: AuthenticatedRequest) {
+  backfill(@Query() query: UserQueryDto, @Req() req: AuthenticatedRequest) {
     assertSelf(query.userId, req);
-    return this.suggestions.suggest(query.userId);
+    return this.progressService.backfillSnapshots(query.userId);
   }
 
   @Post('snapshot')
-  @ApiOperation({ summary: "Record today's snapshot now (e.g. after a sync)" })
-  @ApiResponse({ status: 201, description: 'Upserted ProgressSnapshot' })
+  @ApiOperation({
+    summary: "Record today's snapshot now (no-op if nothing was played today)",
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Upserted ProgressSnapshot, or empty when the day has no games',
+  })
   @ApiResponse({ status: 401, description: AUTH_ERRORS[0].description, type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
   snapshot(@Query() query: UserQueryDto, @Req() req: AuthenticatedRequest) {

@@ -38,7 +38,7 @@ app/
     Chessboard/          # board grid, squares, icon-font pieces, promotion dialog
     Game/                # composed view: board + position info + history + FEN
   store/                 # zustand stores (openings selection, UI state)
-  utils/socket.ts        # Socket.IO connection to the backend
+  utils/socket.ts        # Socket.IO (bearer-token handshake) for analysis progress
 ```
 
 ### How the board works

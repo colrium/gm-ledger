@@ -41,7 +41,7 @@ async function main() {
       });
 
   const account = await prisma.platformAccount.upsert({
-    where: { platform_username: { platform: 'CHESS_COM', username: 'gml-dev' } },
+    where: { userId_platform_username: { userId: user.id, platform: 'CHESS_COM', username: 'gml-dev' } },
     create: { userId: user.id, platform: 'CHESS_COM', username: 'gml-dev' },
     update: {},
   });
@@ -51,7 +51,7 @@ async function main() {
     chess.loadPgn(sample.pgn);
     await prisma.game.upsert({
       where: {
-        platform_externalId: { platform: 'CHESS_COM', externalId: `seed-${i + 1}` },
+        accountId_externalId: { accountId: account.id, externalId: `seed-${i + 1}` },
       },
       create: {
         accountId: account.id,

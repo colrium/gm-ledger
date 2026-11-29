@@ -12,6 +12,8 @@ export interface LinkedAccount {
 	lastSyncedAt?: string;
 	/** Games imported through this account (server count, when known). */
 	gameCount?: number;
+	/** A private-import token is stored on the server (never the token). */
+	hasToken?: boolean;
 }
 
 interface AccountState {

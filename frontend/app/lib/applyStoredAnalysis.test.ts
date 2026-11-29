@@ -7,7 +7,8 @@ import { STARTING_FEN } from "@/app/core/types";
 const ROW = {
 	ply: 0,
 	san: "e4",
-	uci: "e2e4",
+	bestMove: "e2e4",
+	playedUci: "e2e4",
 	fenBefore: STARTING_FEN,
 	evalBefore: 0.3,
 	evalAfter: 0.2,

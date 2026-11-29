@@ -29,8 +29,9 @@ model PlatformAccount {
   user   User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   games  Game[]
 
-  @@unique([platform, username])
+  @@unique([userId, platform, username])
   @@index([userId])
+  @@index([platform, username])
 }
 
 model User {
@@ -69,6 +70,9 @@ model Game {
   rated         Boolean?
   whiteUsername String?
   blackUsername String?
+  /// Player ratings reported by the platform (or the PGN Elo headers).
+  whiteRating   Int?
+  blackRating   Int?
   result        GameResult?
   openingName   String?
   playedAt      DateTime?
@@ -80,8 +84,9 @@ model Game {
   account  PlatformAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
   analysis GameAnalysis?
 
-  @@unique([platform, externalId])
+  @@unique([accountId, externalId])
   @@index([accountId, playedAt])
+  @@index([platform, externalId])
 }
 
 model GameAnalysis {
@@ -90,6 +95,8 @@ model GameAnalysis {
   userId      String
   status      AnalysisStatus @default(PENDING)
   depth       Int      @default(18)
+  /// Engine build that produced the run (`id name` from UCI).
+  engineVersion String?
 
   // Aggregate results
   accuracyWhite Float?
@@ -114,7 +121,12 @@ model MoveAnalysis {
   analysisId String
   ply      Int
   san      String
-  uci      String?
+  /// Engine's best move in `fenBefore` (the arrow for this ply), UCI.
+  bestMove String? @map("uci")
+  /// The move actually played at this ply, UCI.
+  playedUci String?
+  /// Principal variation from `fenBefore`, space-separated UCI.
+  pv       String?
   fenBefore String
   evalBefore Float
   evalAfter  Float
@@ -202,20 +214,25 @@ model PuzzleAttempt {
   @@index([puzzleId])
 }
 
-/// Cached engine evaluation for a position (FEN + depth).
+/// Cached engine evaluation for a position (FEN + depth + engine build).
 /// Lets re-analysis of overlapping lines skip redundant Stockfish work.
+/// The engine build is part of the key: a Stockfish upgrade must not mix old
+/// and new scores inside one game.
 model EvalCache {
   id       String   @id @default(cuid())
   fen      String
   depth    Int
+  /// Engine identity (`id name` from UCI); "unknown" before a handshake.
+  engineVersion String @default("unknown")
   cp       Int?
   mate     Int?
   bestMove String?
   pv       String?
   createdAt DateTime @default(now())
 
-  @@unique([fen, depth])
+  @@unique([fen, depth, engineVersion])
   @@index([fen])
+  @@index([createdAt])
 }
 
 enum Platform {
@@ -255,6 +272,8 @@ enum AnalysisStatus {
   RUNNING
   COMPLETED
   FAILED
+  /// Stopped on purpose via the cancel endpoint (not an engine failure).
+  CANCELLED
 }
 
 enum MoveClassification {

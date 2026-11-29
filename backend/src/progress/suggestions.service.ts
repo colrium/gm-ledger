@@ -1,8 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { PatternsService, type PatternReport } from './patterns.service';
+import type { PatternReport } from './patterns.service';
+import { buildWeaknesses } from './weaknesses';
 
 export interface Suggestion {
+  /** Stable id (`kind:key`); also the goal target when adopted. */
+  id: string;
   title: string;
   detail: string;
   priority: number; // lower = more important
@@ -12,27 +15,26 @@ export interface Suggestion {
    * `GET /api/puzzles/next?theme=` accepts it). Absent for `info` suggestions.
    */
   puzzleTheme?: string;
+  /** The weakness this suggestion coaches (same as `id` for actionable ones). */
+  weaknessId?: string;
 }
 
 /**
- * Suggestion engine v1: deterministic rules over the pattern report.
- * Top actionable suggestions are persisted as `CoachingGoal` seeds
- * (skipped when an ACTIVE goal with the same title already exists).
+ * Suggestion engine: one tailored suggestion per detected weakness, in the
+ * weakness profile's severity order. Detection lives in `weaknesses.ts`; this
+ * service only adds the feed shape and the goal-seeding write.
  */
 @Injectable()
 export class SuggestionsService {
   private readonly logger = new Logger(SuggestionsService.name);
 
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly patterns: PatternsService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  async suggest(userId: string): Promise<{ suggestions: Suggestion[]; seeded: number }> {
-    const report = await this.patterns.report(userId);
-    const suggestions = this.buildRules(report);
-    suggestions.sort((a, b) => a.priority - b.priority);
-
+  /**
+   * Persist the top actionable suggestions as ACTIVE goals, skipping titles
+   * that are already active. Called from the write path only — never a GET.
+   */
+  async seedGoals(userId: string, suggestions: Suggestion[]): Promise<number> {
     let seeded = 0;
     for (const s of suggestions.slice(0, 3)) {
       if (s.kind === 'info') continue;
@@ -43,23 +45,29 @@ export class SuggestionsService {
       if (existing) continue;
       try {
         await this.prisma.coachingGoal.create({
-          data: { userId, title: s.title, description: s.detail },
+          data: {
+            userId,
+            title: s.title,
+            description: s.detail,
+            // The same id the dashboard gives the suggestion, so a seeded goal
+            // renders as already adopted instead of inviteable a second time.
+            target: s.id,
+          },
         });
         seeded++;
       } catch (err) {
         this.logger.warn(`Goal seed failed: ${(err as Error).message}`);
       }
     }
-    return { suggestions, seeded };
+    return seeded;
   }
 
   /** Pure rule evaluation — unit-testable without a database. */
   buildRules(report: PatternReport): Suggestion[] {
-    const out: Suggestion[] = [];
-
     if (report.gamesAnalyzed === 0) {
       return [
         {
+          id: 'info:first-games',
           title: 'Sync and analyze your first games',
           detail: 'Link a platform account, import games, and run analysis to unlock patterns.',
           priority: 0,
@@ -68,64 +76,26 @@ export class SuggestionsService {
       ];
     }
 
-    const worstPhase = [...report.phaseProfile].sort(
-      (a, b) => b.avgCentipawnLoss - a.avgCentipawnLoss,
-    )[0];
-    if (worstPhase && worstPhase.moves >= 5 && worstPhase.avgCentipawnLoss >= 60) {
-      out.push({
-        title: `Tighten up your ${worstPhase.phase} play`,
-        detail: `Averaging ${worstPhase.avgCentipawnLoss} centipawns lost per ${worstPhase.phase} move across ${worstPhase.moves} moves — review ${worstPhase.phase} mistakes first.`,
-        priority: 1,
-        kind: 'phase',
-        // The three phase names are also Lichess puzzle themes.
-        puzzleTheme: worstPhase.phase,
-      });
-    }
-
-    const topSquare = report.blunderSquares[0];
-    if (topSquare && topSquare.count >= 2) {
-      out.push({
-        title: `Blunders cluster on ${topSquare.square}`,
-        detail: `${topSquare.count} blunders landed on ${topSquare.square}. Drill tactics motifs around that square and double-check moves landing there.`,
-        priority: 2,
-        kind: 'blunder-square',
-        puzzleTheme: 'hangingPiece',
-      });
-    }
-
-    const weakOpening = report.openings
-      .filter((o) => o.games >= 3 && o.winRate !== null && o.winRate < 40)
-      .sort((a, b) => (a.winRate ?? 100) - (b.winRate ?? 100))[0];
-    if (weakOpening) {
-      out.push({
-        title: `Review your ${weakOpening.name}`,
-        detail: `${weakOpening.wins}W–${weakOpening.losses}L across ${weakOpening.games} games (${weakOpening.winRate}% win rate). Study the key plans and typical tactics for this line.`,
-        priority: 3,
-        kind: 'opening',
-        puzzleTheme: 'opening',
-      });
-    }
-
-    const accuracies = report.openings.flatMap((o) =>
-      o.avgAccuracy !== null ? [o.avgAccuracy] : [],
-    );
-    const avg = accuracies.length
-      ? accuracies.reduce((a, b) => a + b, 0) / accuracies.length
-      : null;
-    if (avg !== null && avg < 75) {
-      out.push({
-        title: 'Cut the simple blunders',
-        detail: `Average accuracy of ${Math.round(avg * 10) / 10}% points to one-move oversights. Before each move, ask: what changed, and what is my opponent threatening?`,
-        priority: 4,
-        kind: 'accuracy',
-        puzzleTheme: 'oneMove',
-      });
-    }
+    const out: Suggestion[] = buildWeaknesses(report)
+      .slice(0, 3)
+      .map((weakness, index) => ({
+        id: weakness.id,
+        weaknessId: weakness.id,
+        title: weakness.title,
+        detail: weakness.detail,
+        priority: index + 1,
+        kind: weakness.kind,
+        ...(weakness.coaching.drillTheme
+          ? { puzzleTheme: weakness.coaching.drillTheme }
+          : {}),
+      }));
 
     if (out.length === 0) {
       out.push({
+        id: 'info:baseline',
         title: 'Solid baseline — keep the volume up',
-        detail: 'No dominant weakness in the current sample. Play more rated games so subtler patterns can emerge.',
+        detail:
+          'No dominant weakness in the current sample. Play more rated games so subtler patterns can emerge.',
         priority: 10,
         kind: 'info',
       });

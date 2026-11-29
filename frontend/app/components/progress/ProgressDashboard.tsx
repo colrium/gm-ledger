@@ -61,12 +61,14 @@ export function ProgressDashboard() {
 	const [snapshots, setSnapshots] = useState<ProgressSnapshot[] | null>(null);
 	const [summary, setSummary] = useState<ProgressSummary | null>(null);
 	const [loading, setLoading] = useState(false);
-	const [loaded, setLoaded] = useState(false);
+	const [loadedFor, setLoadedFor] = useState<string | null>(null);
 
 	useEffect(() => {
-		// Progress is per user: without a session there is nothing to read.
+		// Progress is per user: fetch as soon as there is a session. The linked
+		// account cache is a separate, slower store, so gating on it left a fresh
+		// profile showing samples even though the server had real snapshots.
 		const uid = userId;
-		if (!uid || accounts.length === 0 || loaded) return;
+		if (!uid || loadedFor === uid) return;
 		let cancelled = false;
 		(async () => {
 			setLoading(true);
@@ -78,12 +80,12 @@ export function ProgressDashboard() {
 			setSnapshots(timeline ?? []);
 			setSummary(sum);
 			setLoading(false);
-			setLoaded(true);
+			setLoadedFor(uid);
 		})();
 		return () => {
 			cancelled = true;
 		};
-	}, [accounts.length, loaded, userId]);
+	}, [loadedFor, userId]);
 
 	const connected = accounts.length > 0;
 	const hasRealData = (snapshots?.length ?? 0) > 0;
@@ -119,7 +121,7 @@ export function ProgressDashboard() {
 
 			{/* Sample figures are shown only when there is nothing real yet, and
 			    they are labelled every time they appear. */}
-			{!connected && (
+			{!connected && !hasRealData && (
 				<EmptyState
 					title="Connect a chess.com or Lichess account to track your own progress"
 					body="Until then, this surface shows synthetic sample figures so you can see what GML measures. They describe nobody."
@@ -162,7 +164,7 @@ export function ProgressDashboard() {
 								label: "Win rate",
 								value:
 									liveSummary?.winRate != null
-										? `${(liveSummary.winRate * 100).toFixed(0)}%`
+										? `${liveSummary.winRate.toFixed(0)}%`
 										: "—",
 							},
 						]}
@@ -181,7 +183,7 @@ export function ProgressDashboard() {
 								},
 								{
 									label: "Win rate",
-									value: `${(SAMPLE_SUMMARY.winRate * 100).toFixed(0)}%`,
+								value: `${SAMPLE_SUMMARY.winRate.toFixed(0)}%`,
 								},
 							]}
 						/>

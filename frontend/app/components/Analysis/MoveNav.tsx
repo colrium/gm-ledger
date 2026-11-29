@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Icon } from "@/app/components/icons";
 import { plySeverities } from "@/app/lib/evalMath";
-import { SEVERITY_LABEL, SEVERITY_VAR } from "@/app/lib/severity";
+import { isError, SEVERITY_LABEL, SEVERITY_VAR } from "@/app/lib/severity";
 import { useAnalysisStore } from "@/app/store/analysisStore";
 
 /**
@@ -60,6 +60,27 @@ export function MoveNav() {
 		() => plySeverities(evals, moves.length),
 		[evals, moves.length],
 	);
+
+	/** Plies the graph marks: mistakes and blunders, in game order. */
+	const errorPlies = useMemo(
+		() =>
+			Object.entries(severities)
+				.filter(([, severity]) => isError(severity))
+				.map(([ply]) => Number(ply))
+				.sort((a, b) => a - b),
+		[severities],
+	);
+
+	const jumpToError = (direction: 1 | -1) => {
+		const target =
+			direction === 1
+				? errorPlies.find((ply) => ply > currentPly)
+				: [...errorPlies].reverse().find((ply) => ply < currentPly);
+		if (target !== undefined) goToPly(target);
+	};
+
+	const hasPrevError = errorPlies.some((ply) => ply < currentPly);
+	const hasNextError = errorPlies.some((ply) => ply > currentPly);
 
 	const listRef = useRef<HTMLDivElement>(null);
 
@@ -150,15 +171,39 @@ export function MoveNav() {
 				{transport("prev", "Previous move", prev, atStart)}
 				{transport("next", "Next move", next, atEnd)}
 				{transport("last", "Last move", last, atEnd)}
-				<button
-					type="button"
-					onClick={flipOrientation}
-					aria-label="Flip board"
-					title="Flip board (F)"
-					className="ml-auto flex h-8 w-8 items-center justify-center rounded-[3px] border border-seam bg-raised text-muted transition-colors hover:border-seam-strong hover:text-ink"
-				>
-					<Icon name="flip" size={15} />
-				</button>
+				<div className="ml-auto flex items-center gap-1">
+					<button
+						type="button"
+						onClick={() => jumpToError(-1)}
+						disabled={!hasPrevError}
+						aria-label="Previous mistake"
+						title="Previous mistake or blunder"
+						className="flex h-8 items-center gap-1 rounded-[3px] border border-seam bg-raised px-2 text-[11px] text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+					>
+						<Icon name="prev" size={13} />
+						mistake
+					</button>
+					<button
+						type="button"
+						onClick={() => jumpToError(1)}
+						disabled={!hasNextError}
+						aria-label="Next mistake"
+						title="Next mistake or blunder"
+						className="flex h-8 items-center gap-1 rounded-[3px] border border-seam bg-raised px-2 text-[11px] text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+					>
+						mistake
+						<Icon name="next" size={13} />
+					</button>
+					<button
+						type="button"
+						onClick={flipOrientation}
+						aria-label="Flip board"
+						title="Flip board (F)"
+						className="flex h-8 w-8 items-center justify-center rounded-[3px] border border-seam bg-raised text-muted transition-colors hover:border-seam-strong hover:text-ink"
+					>
+						<Icon name="flip" size={15} />
+					</button>
+				</div>
 			</div>
 
 			<div

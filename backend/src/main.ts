@@ -1,10 +1,28 @@
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, type INestApplicationContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { IoAdapter } from '@nestjs/platform-socket.io';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { HttpErrorFilter } from './common/http-error.filter';
 import type { AppConfig } from './config/app.config';
+
+/** Socket.IO ignores `app.enableCors`; give the gateway the same allow-list. */
+class CorsIoAdapter extends IoAdapter {
+  constructor(
+    app: INestApplicationContext,
+    private readonly origins: string[],
+  ) {
+    super(app);
+  }
+
+  createIOServer(port: number, options?: Record<string, unknown>) {
+    return super.createIOServer(port, {
+      ...options,
+      cors: { origin: this.origins },
+    });
+  }
+}
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -21,10 +39,12 @@ async function bootstrap() {
 
   const config = app.get(ConfigService);
   const appConfig = config.get<AppConfig>('app', { infer: true });
-  app.enableCors({
-    origin: appConfig?.corsOrigins ?? ['http://localhost:3000'],
-    credentials: true,
-  });
+  const corsOrigins = appConfig?.corsOrigins ?? [
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+  ];
+  app.enableCors({ origin: corsOrigins, credentials: true });
+  app.useWebSocketAdapter(new CorsIoAdapter(app, corsOrigins));
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('GML API')

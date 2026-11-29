@@ -7,12 +7,16 @@ import { PlatformConnect } from "./PlatformConnect";
 const mocks = vi.hoisted(() => ({
 	listAccounts: vi.fn(),
 	unlinkAccount: vi.fn(),
+	setPlatformToken: vi.fn(),
+	clearPlatformToken: vi.fn(),
 }));
 
 vi.mock("@/app/lib/api", () => ({
 	api: {
 		listAccounts: mocks.listAccounts,
 		unlinkAccount: mocks.unlinkAccount,
+		setPlatformToken: mocks.setPlatformToken,
+		clearPlatformToken: mocks.clearPlatformToken,
 	},
 }));
 
@@ -29,8 +33,12 @@ describe("PlatformConnect", () => {
 	beforeEach(() => {
 		mocks.listAccounts.mockReset();
 		mocks.unlinkAccount.mockReset();
+		mocks.setPlatformToken.mockReset();
+		mocks.clearPlatformToken.mockReset();
 		mocks.listAccounts.mockResolvedValue([SERVER_ACCOUNT]);
 		mocks.unlinkAccount.mockResolvedValue({ deleted: true, gamesDeleted: 3 });
+		mocks.setPlatformToken.mockResolvedValue({ id: "acc-1" });
+		mocks.clearPlatformToken.mockResolvedValue({ id: "acc-1" });
 		useAccountStore.setState({
 			userId: "user-1",
 			accountsOwner: "user-1",
@@ -60,5 +68,52 @@ describe("PlatformConnect", () => {
 		expect(await screen.findByText(/3 imported games removed/)).toBeInTheDocument();
 		expect(screen.queryByText("bob")).not.toBeInTheDocument();
 		expect(useAccountStore.getState().accounts).toEqual([]);
+	});
+
+	it("stores a Lichess token from the account row", async () => {
+		const user = userEvent.setup();
+		mocks.listAccounts.mockResolvedValue([
+			{ ...SERVER_ACCOUNT, platform: "LICHESS", hasToken: false },
+		]);
+		render(<PlatformConnect />);
+		await screen.findByText("bob");
+
+		await user.type(
+			screen.getByLabelText("Lichess token"),
+			"lip_abcdefgh",
+		);
+		await user.click(screen.getByRole("button", { name: "Save token" }));
+
+		await waitFor(() =>
+			expect(mocks.setPlatformToken).toHaveBeenCalledWith(
+				"user-1",
+				"LICHESS",
+				"bob",
+				"lip_abcdefgh",
+			),
+		);
+		expect(await screen.findByText(/token saved/i)).toBeInTheDocument();
+	});
+
+	it("offers removal when the server reports a stored token", async () => {
+		const user = userEvent.setup();
+		mocks.listAccounts.mockResolvedValue([
+			{ ...SERVER_ACCOUNT, platform: "LICHESS", hasToken: true },
+		]);
+		render(<PlatformConnect />);
+		await screen.findByText("bob");
+
+		expect(
+			screen.getByText(/Private-game token saved/i),
+		).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Remove token" }));
+
+		await waitFor(() =>
+			expect(mocks.clearPlatformToken).toHaveBeenCalledWith(
+				"user-1",
+				"LICHESS",
+				"bob",
+			),
+		);
 	});
 });

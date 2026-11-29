@@ -104,11 +104,29 @@ export class GamesService {
       where,
       orderBy: [{ playedAt: 'desc' }, { id: 'desc' }],
       take: take + 1,
+      // The library shows each game's analysis state; COMPLETED is what makes
+      // a game's stored review readable, so the row carries that status.
+      include: {
+        analysis: {
+          select: {
+            status: true,
+            accuracyWhite: true,
+            accuracyBlack: true,
+          },
+        },
+      },
       ...(filter.skip && !cursor ? { skip: filter.skip } : {}),
     });
 
     const hasMore = rows.length > take;
-    const data = hasMore ? rows.slice(0, take) : rows;
+    const page = hasMore ? rows.slice(0, take) : rows;
+    const data = page.map((game) => ({
+      ...game,
+      hasAnalysis: game.analysis?.status === 'COMPLETED',
+      analysisStatus: game.analysis?.status ?? null,
+      accuracyWhite: game.analysis?.accuracyWhite ?? null,
+      accuracyBlack: game.analysis?.accuracyBlack ?? null,
+    }));
     const last = data[data.length - 1];
     return {
       data,

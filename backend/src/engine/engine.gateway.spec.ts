@@ -1,0 +1,169 @@
+import { EngineGateway } from './engine.gateway';
+import type { AuthService } from '../auth/auth.service';
+import type { PrismaService } from '../prisma/prisma.service';
+
+type FakeClient = {
+  handshake: { auth: Record<string, unknown>; headers: Record<string, string> };
+  data: Record<string, unknown>;
+  emit: jest.Mock;
+  disconnect: jest.Mock;
+  join: jest.Mock;
+  leave: jest.Mock;
+};
+
+function client(token?: string): FakeClient {
+  return {
+    handshake: {
+      auth: token ? { token } : {},
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    },
+    data: {},
+    emit: jest.fn(),
+    disconnect: jest.fn(),
+    join: jest.fn().mockResolvedValue(undefined),
+    leave: jest.fn().mockResolvedValue(undefined),
+  };
+}
+
+function setup() {
+  const auth = { verify: jest.fn().mockReturnValue({ userId: 'user_1' }) };
+  const prisma = {
+    user: { findUnique: jest.fn().mockResolvedValue({ id: 'user_1' }) },
+    game: { findFirst: jest.fn().mockResolvedValue({ id: 'game_1' }) },
+  };
+  const gateway = new EngineGateway(
+    auth as unknown as AuthService,
+    prisma as unknown as PrismaService,
+  );
+  return { gateway, auth, prisma };
+}
+
+type Middleware = (
+  socket: FakeClient,
+  next: (err?: Error) => void,
+) => Promise<void>;
+
+/** Register the handshake middleware on a fake server and return it. */
+function handshake(gateway: EngineGateway): Middleware {
+  const registered: { fn: Middleware | null } = { fn: null };
+  gateway.afterInit({
+    use: (fn: Middleware) => {
+      registered.fn = fn;
+    },
+  } as never);
+  const middleware = registered.fn;
+  if (!middleware) throw new Error('handshake middleware was not registered');
+  return middleware;
+}
+
+describe('EngineGateway authentication', () => {
+  it('rejects a handshake without a token', async () => {
+    const { gateway, auth } = setup();
+    const next = jest.fn();
+
+    await handshake(gateway)(client(), next);
+
+    expect(auth.verify).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+  });
+
+  it('rejects a handshake whose token does not verify', async () => {
+    const { gateway, auth } = setup();
+    auth.verify.mockReturnValue(null);
+    const next = jest.fn();
+
+    await handshake(gateway)(client('gml.forged.token.sig'), next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+  });
+
+  it('rejects a signed token whose user no longer exists', async () => {
+    const { gateway, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(null);
+    const next = jest.fn();
+
+    await handshake(gateway)(client('gml.ghost.9999999999.sig'), next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+  });
+
+  it('binds a verified token to the user id before connect', async () => {
+    const { gateway, auth, prisma } = setup();
+    const socket = client('valid');
+    const next = jest.fn();
+
+    await handshake(gateway)(socket, next);
+
+    expect(auth.verify).toHaveBeenCalledWith('valid');
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { id: 'user_1' },
+      select: { id: true },
+    });
+    expect(socket.data.userId).toBe('user_1');
+    expect(next).toHaveBeenCalledWith();
+  });
+});
+
+describe('EngineGateway subscriptions', () => {
+  it('joins the room for a game the user owns', async () => {
+    const { gateway, prisma } = setup();
+    const socket = client('valid');
+    await handshake(gateway)(socket, jest.fn());
+
+    const ack = await gateway.handleSubscribe(socket as never, { gameId: 'game_1' });
+
+    expect(prisma.game.findFirst).toHaveBeenCalledWith({
+      where: { id: 'game_1', account: { userId: 'user_1' } },
+      select: { id: true },
+    });
+    expect(socket.join).toHaveBeenCalledWith('game:game_1');
+    expect(ack).toEqual({ subscribed: 'game_1' });
+  });
+
+  it('refuses a game owned by someone else, without saying whether it exists', async () => {
+    const { gateway, prisma } = setup();
+    prisma.game.findFirst.mockResolvedValue(null);
+    const socket = client('valid');
+    await handshake(gateway)(socket, jest.fn());
+
+    const ack = await gateway.handleSubscribe(socket as never, {
+      gameId: 'someone-elses-game',
+    });
+
+    expect(socket.join).not.toHaveBeenCalled();
+    expect(socket.emit).toHaveBeenCalledWith('analyze:error', {
+      message: 'You can only follow your own games',
+    });
+    expect(ack).toEqual({ subscribed: null });
+  });
+
+  it('refuses an unauthenticated subscription', async () => {
+    const { gateway } = setup();
+    const socket = client();
+
+    const ack = await gateway.handleSubscribe(socket as never, { gameId: 'game_1' });
+
+    expect(socket.join).not.toHaveBeenCalled();
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+    expect(ack).toEqual({ subscribed: null });
+  });
+
+  it('leaves the room on unsubscribe', () => {
+    const { gateway } = setup();
+    const socket = client('valid');
+
+    gateway.handleUnsubscribe(socket as never, { gameId: 'game_1' });
+
+    expect(socket.leave).toHaveBeenCalledWith('game:game_1');
+  });
+
+  it('exposes no client-triggered analysis handler (no queue bypass)', () => {
+    const proto = EngineGateway.prototype as unknown as Record<string, unknown>;
+    expect(proto.handleAnalyzeRequest).toBeUndefined();
+    expect(
+      ['analyze:request', 'analyze:run'].some((name) =>
+        Object.getOwnPropertyNames(proto).some((key) => key.includes(name)),
+      ),
+    ).toBe(false);
+  });
+});

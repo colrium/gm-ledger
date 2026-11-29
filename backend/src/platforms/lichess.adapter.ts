@@ -111,6 +111,8 @@ export class LichessAdapter {
           rated: headers.Rated === '1',
           whiteUsername: headers.White,
           blackUsername: headers.Black,
+          whiteRating: this.parseElo(headers.WhiteElo),
+          blackRating: this.parseElo(headers.BlackElo),
           result: this.mapResult(headers.Result),
           variant: headers.Variant || 'Standard',
           openingName: headers.Opening,
@@ -135,6 +137,12 @@ export class LichessAdapter {
       if (match) headers[match[1]] = match[2];
     }
     return headers;
+  }
+
+  /** `WhiteElo`/`BlackElo` are PGN strings and may be "?" for guests. */
+  private parseElo(value?: string): number | undefined {
+    const elo = Number(value);
+    return Number.isFinite(elo) && elo > 0 ? Math.round(elo) : undefined;
   }
 
   private buildPgn(headers: Record<string, string>, moves: string[]): string {

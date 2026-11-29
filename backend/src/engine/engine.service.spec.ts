@@ -13,12 +13,29 @@ describe('EngineService (helpers, no engine required)', () => {
   });
 
   it('classifies centipawn losses into buckets', () => {
-    expect(service.classifyMove(0, 0.5, 0.5)).toBe('BEST');
-    expect(service.classifyMove(15, 0.5, 0.35)).toBe('EXCELLENT');
-    expect(service.classifyMove(40, 0.5, 0.1)).toBe('GOOD');
-    expect(service.classifyMove(80, 0.5, -0.3)).toBe('INACCURACY');
-    expect(service.classifyMove(200, 0.5, -1.5)).toBe('MISTAKE');
-    expect(service.classifyMove(500, 2, -3)).toBe('BLUNDER');
+    expect(service.classifyMove(0, 0.5, 0.5, 'w')).toBe('BEST');
+    expect(service.classifyMove(15, 0.5, 0.35, 'w')).toBe('EXCELLENT');
+    expect(service.classifyMove(40, 0.5, 0.1, 'w')).toBe('GOOD');
+    expect(service.classifyMove(80, 0.5, -0.3, 'w')).toBe('INACCURACY');
+    expect(service.classifyMove(200, 0.5, -1.5, 'w')).toBe('MISTAKE');
+    expect(service.classifyMove(500, 2, -3, 'w')).toBe('BLUNDER');
+  });
+
+  it('does not call a move a blunder when the result was already decided', () => {
+    // +9.0 → +6.0: 300cp lost, but White still wins by six pawns.
+    expect(service.classifyMove(300, 9, 6, 'w')).toBe('INACCURACY');
+    // Same drop for Black: already lost by nine, still lost by six.
+    expect(service.classifyMove(300, 9, 6, 'b')).toBe('INACCURACY');
+    // Losing further in an already-lost position is not a blunder either.
+    expect(service.classifyMove(400, -9, -13, 'w')).toBe('INACCURACY');
+  });
+
+  it('keeps full severity when the move changes the result', () => {
+    // +9.0 → +1.0 throws the win away.
+    expect(service.classifyMove(800, 9, 1, 'w')).toBe('BLUNDER');
+    // A quiet position still scores normally.
+    expect(service.classifyMove(120, 0.4, -0.8, 'w')).toBe('MISTAKE');
+    expect(service.classifyMove(300, 0.4, -2.6, 'w')).toBe('BLUNDER');
   });
 
   it('converts side-to-move cp to white-centric pawns', () => {
@@ -52,7 +69,8 @@ describe('EngineService (helpers, no engine required)', () => {
     const move = (evalBefore: number, evalAfter: number, cpl: number) => ({
       ply: 0,
       san: 'e4',
-      uci: 'e2e4',
+      playedUci: 'e2e4',
+      bestMove: 'e2e4',
       fenBefore: '',
       evalBefore,
       evalAfter,

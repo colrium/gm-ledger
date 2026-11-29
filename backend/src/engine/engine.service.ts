@@ -5,12 +5,18 @@ import {
   type EngineEvaluation,
 } from './stockfish.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { AnalysisCancelledError } from '../common/analysis-cancelled.error';
 import type { MoveClassification } from '@prisma/client';
 
 export interface MoveEval {
   ply: number;
   san: string;
-  uci: string;
+  /** The move actually played at this ply, UCI. */
+  playedUci: string;
+  /** Engine's best move in `fenBefore`, UCI (the arrow for this ply). */
+  bestMove: string;
+  /** Principal variation from `fenBefore`, UCI. */
+  pv?: string[];
   fenBefore: string;
   evalBefore: number; // white-centric pawns
   evalAfter: number; // white-centric pawns
@@ -25,14 +31,18 @@ export interface PgnAnalysisResult {
   blunderCount: number;
   mistakeCount: number;
   inaccuracyCount: number;
-  /** Share of plies served from EvalCache (0–1). */
+  /** Share of positions served from EvalCache (0–1). */
   cacheHitRate?: number;
+  /** Engine build that produced these scores. */
+  engineVersion: string;
 }
 
 export interface AnalyseOptions {
   depth?: number;
   /** Skip the eval cache (e.g. for benchmarking). */
   skipCache?: boolean;
+  /** Aborts between plies; used by `POST /api/analysis/:gameId/cancel`. */
+  signal?: AbortSignal;
   /** Called after each ply completes: (done, total). */
   onProgress?: (done: number, total: number) => void;
 }
@@ -72,39 +82,67 @@ export class EngineService {
   ): Promise<PgnAnalysisResult> {
     const chess = new Chess();
     const fens: string[] = [chess.fen()];
+    const played: string[] = [];
     for (const san of sanMoves) {
-      chess.move(san);
+      // chess.js owns the move; we only record what it applied, in UCI.
+      const move = chess.move(san);
+      played.push(
+        move ? `${move.from}${move.to}${move.promotion ?? ''}` : '',
+      );
       fens.push(chess.fen());
     }
 
     const moves: MoveEval[] = [];
     let cacheHits = 0;
     let cacheLookups = 0;
+    const count = (evaluation: EngineEvaluation & { fromCache?: boolean }) => {
+      cacheLookups++;
+      if (evaluation.fromCache) cacheHits++;
+    };
+
+    // Each position is the `after` of one ply and the `before` of the next, so
+    // it is evaluated once and carried forward. Evaluating fens[ply] and
+    // fens[ply + 1] per ply analysed the same position twice.
+    let before = await this.evaluateCached(fens[0], depth, options.skipCache);
+    count(before);
     for (let ply = 0; ply < sanMoves.length; ply++) {
+      if (options.signal?.aborted) throw new AnalysisCancelledError();
       const fenBefore = fens[ply];
-      const [before, after] = await Promise.all([
-        this.evaluateCached(fenBefore, depth, options.skipCache),
-        this.evaluateCached(fens[ply + 1], depth, options.skipCache),
-      ]);
-      cacheLookups += 2;
-      cacheHits += [before, after].filter((e) => e.fromCache).length;
+      const after = await this.evaluateCached(
+        fens[ply + 1],
+        depth,
+        options.skipCache,
+      );
+      // Re-check after the engine call: cancelling while a position was being
+      // searched must not add one more completed ply to the run.
+      if (options.signal?.aborted) throw new AnalysisCancelledError();
+      count(after);
 
       const evalBefore = this.toWhiteCentiPawns(before, fenBefore);
       const evalAfter = this.toWhiteCentiPawns(after, fens[ply + 1]);
-      const mover = fenBefore.split(' ')[1] === 'w' ? 1 : -1;
-      const lossRaw = (evalBefore - evalAfter) * mover * 100;
+      const mover = fenBefore.split(' ')[1] === 'w' ? 'w' : 'b';
+      const sign = mover === 'w' ? 1 : -1;
+      const lossRaw = (evalBefore - evalAfter) * sign * 100;
       const centipawnLoss = Math.max(0, Math.round(lossRaw));
 
       moves.push({
         ply,
         san: sanMoves[ply],
-        uci: before.bestMove ?? '',
+        playedUci: played[ply] ?? '',
+        bestMove: before.bestMove ?? '',
+        ...(before.pv ? { pv: before.pv } : {}),
         fenBefore,
         evalBefore,
         evalAfter,
         centipawnLoss,
-        classification: this.classifyMove(centipawnLoss, evalBefore, evalAfter),
+        classification: this.classifyMove(
+          centipawnLoss,
+          evalBefore,
+          evalAfter,
+          mover,
+        ),
       });
+      before = after;
       options.onProgress?.(ply + 1, sanMoves.length);
     }
 
@@ -121,21 +159,67 @@ export class EngineService {
         (m) => m.classification === 'INACCURACY',
       ).length,
       cacheHitRate: cacheLookups > 0 ? cacheHits / cacheLookups : 0,
+      engineVersion: this.engineVersion(),
     };
   }
 
-  /** Threshold-based classification (mirrors common chess-site heuristics). */
+  /**
+   * Threshold classification, adjusted for the position's own result.
+   *
+   * Centipawn loss alone calls +9.0 → +6.0 a 300cp BLUNDER even though the
+   * mover is still winning by six pawns. When the move does not change the
+   * outcome — the mover was already decided-winning and still is, or already
+   * decided-lost and still is — severity is capped at INACCURACY. A move that
+   * changes that state (+9.0 → +1.0, or +9.0 → mate against) keeps its weight.
+   * `evalBefore`/`evalAfter` are white-centric; `mover` picks the sign.
+   */
   classifyMove(
     centipawnLoss: number,
-    _evalBefore: number,
-    _evalAfter: number,
+    evalBefore: number,
+    evalAfter: number,
+    mover: 'w' | 'b',
   ): MoveClassification {
+    const sign = mover === 'w' ? 1 : -1;
+    const before = evalBefore * sign;
+    const after = evalAfter * sign;
+    const DECIDED = 4;
+    // A mate score (clamped to ±20 pawns) is never softened: walking into mate
+    // from an already-lost position is still the worst move on the board.
+    const mateScore = Math.abs(evalAfter) >= 19;
+    const stillDecided =
+      !mateScore &&
+      ((before >= DECIDED && after >= DECIDED) ||
+        (before <= -DECIDED && after <= -DECIDED));
+    const severity = this.lossSeverity(centipawnLoss);
+    return stillDecided
+      ? this.minSeverity(severity, 'INACCURACY')
+      : severity;
+  }
+
+  /** Plain centipawn-loss buckets, before any position context. */
+  private lossSeverity(centipawnLoss: number): MoveClassification {
     if (centipawnLoss < 10) return 'BEST';
     if (centipawnLoss < 25) return 'EXCELLENT';
     if (centipawnLoss < 50) return 'GOOD';
     if (centipawnLoss < 100) return 'INACCURACY';
     if (centipawnLoss < 250) return 'MISTAKE';
     return 'BLUNDER';
+  }
+
+  /** The less severe of two classifications. */
+  private minSeverity(
+    a: MoveClassification,
+    b: MoveClassification,
+  ): MoveClassification {
+    const order: MoveClassification[] = [
+      'BEST',
+      'EXCELLENT',
+      'GOOD',
+      'INACCURACY',
+      'MISTAKE',
+      'BLUNDER',
+    ];
+    return order.indexOf(a) <= order.indexOf(b) ? a : b;
   }
 
   /**
@@ -171,19 +255,41 @@ export class EngineService {
     return Math.round((sum / relevant.length) * 10) / 10;
   }
 
+  /** Engine build identity used to key cached evaluations. */
+  private engineVersion(): string {
+    return this.stockfish.getEngineName() ?? 'unknown';
+  }
+
+  /**
+   * Delete cached evaluations older than `maxAgeDays` (the analysis cache has
+   * no natural bound otherwise: every run adds ~2 rows per ply). Runs nightly
+   * via `EvalCacheMaintenanceService`; returns the number of rows removed.
+   */
+  async pruneEvalCache(maxAgeDays = 90): Promise<number> {
+    const cutoff = new Date(Date.now() - maxAgeDays * 24 * 60 * 60_000);
+    const { count } = await this.prisma.evalCache.deleteMany({
+      where: { createdAt: { lt: cutoff } },
+    });
+    return count;
+  }
+
   /**
    * Evaluate with EvalCache lookup. Cached rows store side-to-move cp/mate
-   * exactly as Stockfish reported them.
+   * exactly as Stockfish reported them, keyed by engine build so an upgrade
+   * cannot serve an old build's score inside a new run.
    */
   private async evaluateCached(
     fen: string,
     depth: number,
     skipCache = false,
   ): Promise<EngineEvaluation & { fromCache?: boolean }> {
+    const engineVersion = this.engineVersion();
     if (!skipCache) {
       try {
         const cached = await this.prisma.evalCache.findUnique({
-          where: { fen_depth: { fen, depth } },
+          where: {
+            fen_depth_engineVersion: { fen, depth, engineVersion },
+          },
         });
         if (cached) {
           return {
@@ -205,10 +311,11 @@ export class EngineService {
 
     try {
       await this.prisma.evalCache.upsert({
-        where: { fen_depth: { fen, depth } },
+        where: { fen_depth_engineVersion: { fen, depth, engineVersion } },
         create: {
           fen,
           depth,
+          engineVersion,
           cp: fresh.cp,
           mate: fresh.mate,
           bestMove: fresh.bestMove,

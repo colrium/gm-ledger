@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/app/components/icons";
 import { api, type GameSummary } from "@/app/lib/api";
+import { startBatchAnalysis } from "@/app/lib/analysisApi";
 import { SAMPLE_LIBRARY } from "@/app/lib/sampleData";
-import { useLinkedAccounts } from "@/app/store/accountStore";
+import { toLinkedAccounts } from "@/app/lib/linkedAccounts";
+import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
 import {
 	Badge,
 	Button,
@@ -79,10 +81,15 @@ function Segmented<T extends string>({
  */
 export function GameLibrary() {
 	const accounts = useLinkedAccounts();
+	const { userId, setAccounts } = useAccountStore();
+	const [hydrating, setHydrating] = useState(false);
 	const [games, setGames] = useState<GameSummary[] | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [loadedFor, setLoadedFor] = useState<string>("");
+	const [batch, setBatch] = useState<{ queued: number } | null>(null);
+	const [batchError, setBatchError] = useState<string | null>(null);
+	const [queueing, setQueueing] = useState(false);
 
 	const [speedFilter, setSpeedFilter] = useState<SpeedFilter>("all");
 	const [query, setQuery] = useState("");
@@ -90,21 +97,61 @@ export function GameLibrary() {
 		key: "playedAt",
 		dir: "desc",
 	});
+	/** Rendered rows: the whole imported archive is loaded, shown 100 at a time. */
+	const [visible, setVisible] = useState(100);
 
-	const account = accounts[0];
+	useEffect(() => {
+		setVisible(100);
+	}, [loadedFor, speedFilter, query, sort.key, sort.dir]);
 
+	const accountLabel = (a: (typeof accounts)[number]) =>
+		`${a.platform === "CHESS_COM" ? "chess.com" : "Lichess"} · ${a.username}`;
+
+	/**
+	 * A fresh browser has an empty local cache even while the server knows the
+	 * user's links (e.g. after signing in on another device), which used to show
+	 * "No linked account yet" over a full archive. Ask the server first.
+	 */
+	useEffect(() => {
+		if (!userId || accounts.length > 0) return;
+		let cancelled = false;
+		setHydrating(true);
+		api
+			.listAccounts(userId)
+			.then((rows) => {
+				if (!cancelled) setAccounts(toLinkedAccounts(rows));
+			})
+			.catch(() => {
+				/* offline: the unlinked state stays, as before */
+			})
+			.finally(() => {
+				if (!cancelled) setHydrating(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [userId, accounts.length, setAccounts]);
+
+	/**
+	 * Read every linked account, not just the first: connecting a second
+	 * platform must not hide the games imported through it.
+	 */
 	const load = async () => {
-		if (!account) return;
+		if (accounts.length === 0) return;
 		setLoading(true);
 		setError(null);
 		try {
-			const list = await api.listGames(
-				account.accountId ?? account.username,
+			const pages = await Promise.all(
+				accounts.map((a) => api.listGames(a.accountId ?? a.username)),
 			);
+			const seen = new Set<string>();
+			const list = pages.flat().filter((g) => {
+				if (seen.has(g.id)) return false;
+				seen.add(g.id);
+				return true;
+			});
 			setGames(list);
-			setLoadedFor(
-				`${account.platform === "CHESS_COM" ? "chess.com" : "Lichess"} · ${account.username}`,
-			);
+			setLoadedFor(accounts.map(accountLabel).join(" + "));
 		} catch (err) {
 			setError(
 				`${(err as Error).message}. Is the backend running, or has this account synced yet?`,
@@ -112,6 +159,85 @@ export function GameLibrary() {
 			setGames([]);
 		} finally {
 			setLoading(false);
+		}
+	};
+
+	/** Games the batch button can start: no completed run and nothing in flight. */
+	const unanalysed = useMemo(
+		() =>
+			(games ?? [])
+				.filter(
+					(g) =>
+						g.analysisStatus !== "COMPLETED" &&
+						g.analysisStatus !== "PENDING" &&
+						g.analysisStatus !== "RUNNING",
+				)
+				.slice(0, 10),
+		[games],
+	);
+
+	const hasInFlight = (games ?? []).some(
+		(g) => g.analysisStatus === "PENDING" || g.analysisStatus === "RUNNING",
+	);
+
+	/**
+	 * Show the archive as soon as the links are known — including the list just
+	 * hydrated from the server — instead of waiting for a "Load games" click.
+	 */
+	useEffect(() => {
+		if (accounts.length === 0 || loadedFor) return;
+		void load();
+		// `load` closes over the current accounts; the labels are the trigger.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [accounts.map(accountLabel).join(" + "), loadedFor]);
+
+	/**
+	 * While the queue is working through a batch, refresh so queued → running →
+	 * analyzed is visible without pressing Refresh after every game.
+	 */
+	useEffect(() => {
+		if (!hasInFlight) return;
+		const timer = setInterval(() => {
+			void load();
+		}, 5_000);
+		return () => clearInterval(timer);
+		// `load` closes over the current account; the boolean is the real trigger.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [hasInFlight]);
+
+	const analyseRecent = async () => {
+		if (unanalysed.length === 0) return;
+		setQueueing(true);
+		setBatchError(null);
+		setBatch(null);
+		try {
+			const result = await startBatchAnalysis(
+				unanalysed.map((g) => g.id),
+			);
+			setBatch(result);
+			void load();
+		} catch (err) {
+			setBatchError((err as Error).message);
+		} finally {
+			setQueueing(false);
+		}
+	};
+
+	/** The library's one status vocabulary, shared with the analysis panel. */
+	const analysisCell = (game: GameSummary) => {
+		switch (game.analysisStatus) {
+			case "COMPLETED":
+				return <Badge tone="best">Analyzed</Badge>;
+			case "RUNNING":
+				return <Badge tone="accent">Running</Badge>;
+			case "PENDING":
+				return <Badge>Queued</Badge>;
+			case "FAILED":
+				return <Badge tone="blunder">Failed</Badge>;
+			case "CANCELLED":
+				return <Badge tone="inaccuracy">Cancelled</Badge>;
+			default:
+				return <span className="text-xs text-dim">Not yet</span>;
 		}
 	};
 
@@ -193,7 +319,7 @@ export function GameLibrary() {
 
 	return (
 		<div className="flex flex-col gap-4">
-			{accounts.length === 0 ? (
+			{accounts.length === 0 && !hydrating ? (
 				<>
 					<EmptyState
 						title="No linked account yet"
@@ -367,18 +493,36 @@ export function GameLibrary() {
 					<Panel>
 						<PanelHeader
 							action={
-								<Button
-									size="sm"
-									onClick={load}
-									disabled={loading || !account}
-								>
-									<Icon name="refresh" size={13} />
-									{loading
-										? "Loading…"
-										: games
-											? "Refresh"
-											: "Load games"}
-								</Button>
+								<div className="flex items-center gap-2">
+									<Button
+										size="sm"
+										onClick={analyseRecent}
+										disabled={
+											queueing || unanalysed.length === 0
+										}
+										title={
+											unanalysed.length === 0
+												? "Every loaded game is analysed or already queued"
+												: `Queue the ${unanalysed.length} most recent unanalysed game(s)`
+										}
+									>
+										{queueing
+											? "Queueing…"
+											: `Analyse recent ${unanalysed.length || ""}`.trim()}
+									</Button>
+									<Button
+										size="sm"
+										onClick={load}
+										disabled={loading || accounts.length === 0}
+									>
+										<Icon name="refresh" size={13} />
+										{loading
+											? "Loading…"
+											: games
+												? "Refresh"
+												: "Load games"}
+									</Button>
+								</div>
 							}
 						>
 							{loadedFor ? `Games · ${loadedFor}` : "Games"}
@@ -388,6 +532,20 @@ export function GameLibrary() {
 							{error && (
 								<div className="px-4 pt-4">
 									<Message kind="err">{error}</Message>
+								</div>
+							)}
+
+							{batch && (
+								<div className="px-4 pt-4">
+									<Message kind="info">
+										Queued {batch.queued} game(s) for analysis. The queue runs
+										one at a time; this list refreshes as each finishes.
+									</Message>
+								</div>
+							)}
+							{batchError && (
+								<div className="px-4 pt-4">
+									<Message kind="err">{batchError}</Message>
 								</div>
 							)}
 
@@ -401,9 +559,9 @@ export function GameLibrary() {
 								<div className="p-4">
 									<EmptyState
 										title="Games have not been loaded"
-										body={`Load the archive for ${
-											account?.username ?? "your account"
-										}. Loading reads the games you already imported — it does not re-sync from the platform.`}
+										body={`Load the archive for ${accounts
+											.map((a) => a.username)
+											.join(" and ")}. Loading reads the games you already imported — it does not re-sync from the platform.`}
 									/>
 								</div>
 							) : filtered.length === 0 ? (
@@ -464,7 +622,7 @@ export function GameLibrary() {
 											</tr>
 										</thead>
 										<tbody className="divide-y divide-seam">
-											{filtered.slice(0, 100).map((g) => (
+											{filtered.slice(0, visible).map((g) => (
 												<tr
 													key={g.id}
 													className="transition-colors hover:bg-raised/60"
@@ -509,15 +667,7 @@ export function GameLibrary() {
 															"—"}
 													</td>
 													<td className="whitespace-nowrap px-3 py-2">
-														{g.hasAnalysis ? (
-															<Badge tone="best">
-																Analyzed
-															</Badge>
-														) : (
-															<span className="text-xs text-dim">
-																Not yet
-															</span>
-														)}
+														{analysisCell(g)}
 													</td>
 													<td className="px-3 py-2 text-right">
 														<Link
@@ -535,6 +685,20 @@ export function GameLibrary() {
 											))}
 										</tbody>
 									</table>
+								</div>
+							)}
+							{games !== null && filtered.length > visible && (
+								<div className="flex flex-wrap items-center justify-between gap-3 border-t border-seam px-3 py-2">
+									<p className="text-xs text-dim">
+										Showing {visible} of {filtered.length} games.
+									</p>
+									<Button
+										size="sm"
+										variant="secondary"
+										onClick={() => setVisible((v) => v + 200)}
+									>
+										Show more
+									</Button>
 								</div>
 							)}
 						</PanelBody>

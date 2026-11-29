@@ -61,4 +61,78 @@ describe('ChessComAdapter', () => {
       variant: 'Standard',
     });
   });
+
+  const archiveGame = (url: string, endTime: number) => ({
+    url,
+    pgn: '1. e4 *',
+    time_class: 'rapid',
+    rules: 'chess',
+    white: { username: 'bob', result: 'win' },
+    black: { username: 'ann', result: 'resigned' },
+    end_time: endTime,
+  });
+
+  it('walks every archive when no max is given (full first import)', async () => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ username: 'bob' }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          archives: [
+            'https://api.chess.com/pub/player/bob/games/2026/10',
+            'https://api.chess.com/pub/player/bob/games/2026/11',
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          games: [
+            archiveGame('https://www.chess.com/game/live/1', 1790000000),
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          games: [
+            archiveGame('https://www.chess.com/game/live/2', 1792000000),
+          ],
+        }),
+      );
+
+    const games = await new ChessComAdapter().fetchGames('bob');
+
+    // Both months are read, newest first: a first import is the whole archive.
+    expect(games.map((g) => g.externalId)).toEqual([
+      'https://www.chess.com/game/live/2',
+      'https://www.chess.com/game/live/1',
+    ]);
+  });
+
+  it('stops early only when a caller explicitly caps the request', async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ username: 'bob' }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          archives: [
+            'https://api.chess.com/pub/player/bob/games/2026/10',
+            'https://api.chess.com/pub/player/bob/games/2026/11',
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          games: [
+            archiveGame('https://www.chess.com/game/live/1', 1790000000),
+            archiveGame('https://www.chess.com/game/live/2', 1792000000),
+          ],
+        }),
+      );
+
+    const games = await new ChessComAdapter().fetchGames('bob', { max: 1 });
+
+    expect(games).toHaveLength(1);
+    // The second archive was never requested.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

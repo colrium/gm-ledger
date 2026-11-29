@@ -9,6 +9,8 @@ export interface AppConfig {
   engineHashMb: number;
   engineThreads: number;
   enginePoolSize: number;
+  /** Age after which cached evaluations are pruned (nightly job). */
+  evalCacheTtlDays: number;
   /** Import non-standard variants (Chess960, etc.) when true. */
   allowVariants: boolean;
   /** HMAC secret for login tokens (set APP_SECRET in production). */
@@ -59,7 +61,9 @@ export const appConfig = registerAs(
   'app',
   (): AppConfig => ({
     port: parseNumber(process.env.PORT, 3001),
-    corsOrigins: (process.env.CORS_ORIGIN ?? 'http://localhost:3000')
+    corsOrigins: (
+      process.env.CORS_ORIGIN ?? 'http://localhost:3000,http://127.0.0.1:3000'
+    )
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
@@ -69,6 +73,7 @@ export const appConfig = registerAs(
     engineHashMb: parseNumber(process.env.ENGINE_HASH_MB, 256),
     engineThreads: parseNumber(process.env.ENGINE_THREADS, 2),
     enginePoolSize: parseNumber(process.env.ENGINE_POOL_SIZE, 2),
+    evalCacheTtlDays: parseNumber(process.env.EVAL_CACHE_TTL_DAYS, 90),
     allowVariants: (process.env.ALLOW_VARIANTS ?? 'false') === 'true',
     authSecret: process.env.APP_SECRET ?? 'dev-secret-change-me',
     authTokenTtlHours: parseNumber(process.env.AUTH_TOKEN_TTL_HOURS, 24 * 30),

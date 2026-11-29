@@ -7,7 +7,9 @@ const ROWS: StoredMoveAnalysis[] = [
 	{
 		ply: 0,
 		san: "e4",
-		uci: "e2e4",
+		bestMove: "e2e4",
+		playedUci: "e2e4",
+		pv: "e2e4 e7e5 g1f3",
 		fenBefore: STARTING_FEN,
 		evalBefore: 0.3,
 		evalAfter: 0.2,
@@ -17,7 +19,8 @@ const ROWS: StoredMoveAnalysis[] = [
 	{
 		ply: 1,
 		san: "e5",
-		uci: "e7e5",
+		bestMove: "e7e5",
+		playedUci: "e7e5",
 		fenBefore: "after-e4",
 		evalBefore: 0.2,
 		evalAfter: 0.25,
@@ -39,5 +42,11 @@ describe("evalRecordFromAnalysis", () => {
 		// (after e4) is Black's suggestion from row 1, not White's from row 0.
 		expect(evals[0]?.bestMove).toBe("e2e4");
 		expect(evals[1]?.bestMove).toBe("e7e5");
+	});
+
+	it("carries each ply's engine line onto the same position", () => {
+		const evals = evalRecordFromAnalysis(["e4", "e5"], ROWS);
+		expect(evals[0]?.pv).toBe("e2e4 e7e5 g1f3");
+		expect(evals[1]?.pv).toBeUndefined();
 	});
 });

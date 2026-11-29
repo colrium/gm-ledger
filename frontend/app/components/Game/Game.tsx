@@ -12,7 +12,7 @@ export function ChessGame() {
 	const { orientation, flipOrientation, undo, reset, history } = useChessGame();
 
 	return (
-		<div className="mx-auto grid w-full max-w-[1180px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
 			<div className="flex w-full min-w-0 flex-col gap-3">
 				<Chessboard orientation={orientation} showCoordinates />
 				<div className="flex flex-wrap items-center gap-2">

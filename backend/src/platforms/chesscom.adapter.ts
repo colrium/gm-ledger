@@ -18,8 +18,8 @@ interface ChessComGame {
   time_class?: string;
   rated?: boolean;
   rules?: string; // "chess", "chess960", "bughouse", …
-  white: { username: string; result: string };
-  black: { username: string; result: string };
+  white: { username: string; result: string; rating?: number };
+  black: { username: string; result: string; rating?: number };
   end_time: number;
   eco?: string;
 }
@@ -42,15 +42,18 @@ export class ChessComAdapter {
     });
 
     const games: NormalizedGame[] = [];
-    for (const url of wanted) {
-      const body = await this.getJson<{ games?: ChessComGame[] }>(url);
+    for (let i = 0; i < wanted.length; i++) {
+      const body = await this.getJson<{ games?: ChessComGame[] }>(wanted[i]);
       for (const g of body.games ?? []) {
         const normalized = this.normalize(g);
         if (normalized.playedAt && normalized.playedAt.getTime() < since) continue;
         games.push(normalized);
       }
-      await sleep(REQUEST_GAP_MS);
+      // No `max` means the whole archive: a first import must store every
+      // game, not the newest page. A caller-supplied cap stops early instead.
       if (opts.max && games.length >= opts.max) break;
+      // Politeness gap between months; the last one needs no wait.
+      if (i < wanted.length - 1) await sleep(REQUEST_GAP_MS);
     }
 
     games.sort((a, b) => (b.playedAt?.getTime() ?? 0) - (a.playedAt?.getTime() ?? 0));
@@ -109,6 +112,8 @@ export class ChessComAdapter {
       rated: g.rated,
       whiteUsername: g.white.username,
       blackUsername: g.black.username,
+      whiteRating: g.white.rating,
+      blackRating: g.black.rating,
       result: this.mapResult(g.white.result),
       variant: g.rules === 'chess' || !g.rules ? 'Standard' : g.rules,
       playedAt: new Date(g.end_time * 1000),

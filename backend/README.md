@@ -41,7 +41,7 @@ npm run start:dev            # http://localhost:3001/api
 | ---------------- | ------------------------------------ | -------------------------- |
 | `DATABASE_URL`   | Prisma connection string             | `postgresql://gml:gml@localhost:5432/gml` |
 | `PORT`           | HTTP port                            | `3001`                     |
-| `CORS_ORIGIN`    | Comma-separated allowed origins      | `http://localhost:3000`    |
+| `CORS_ORIGIN`    | Comma-separated allowed origins      | `http://localhost:3000,http://127.0.0.1:3000` |
 | `STOCKFISH_PATH` | Path to the stockfish binary         | `stockfish` (on PATH)      |
 | `ENGINE_DEPTH`   | Default analysis depth               | `18`                       |
 | `ENGINE_HASH_MB` | Engine hash table size               | `256`                      |
@@ -97,21 +97,23 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/games`              | Store a game (validated PGN)             |
 | GET    | `/api/games/:id`          | Game detail incl. account + analysis     |
 | DELETE | `/api/games/:id`          | Delete a game                            |
-| POST   | `/api/analysis/:gameId/run` | Run (or re-run) Stockfish analysis     |
+| POST   | `/api/analysis/:gameId/run` | Start (or re-run) analysis — `202`; poll GET |
+| POST   | `/api/analysis/:gameId/cancel` | Cancel a queued/running analysis      |
+| POST   | `/api/analysis/batch`     | Queue up to 20 games (`202`)             |
 | GET    | `/api/analysis/:gameId`   | Analysis result incl. per-move data      |
 | GET    | `/api/progress/timeline`  | Progress snapshots for charts            |
 | GET    | `/api/progress/summary`   | Aggregate stats over a window            |
-| GET    | `/api/progress/patterns`  | Blunder squares, phase profile, openings |
-| GET    | `/api/progress/suggestions` | Prioritized coaching suggestions       |
-| POST   | `/api/progress/snapshot`  | Record today's snapshot now              |
-| GET    | `/api/goals`              | List coaching goals                      |
+| GET    | `/api/progress/coaching`  | Cached patterns + ranked weaknesses + suggestions |
+| POST   | `/api/progress/snapshot`  | Record today's snapshot (skipped if no games today) |
+| POST   | `/api/progress/backfill`  | Rebuild daily snapshots from game dates  |
+| GET    | `/api/goals`              | List coaching goals (`status` filter)    |
 | POST   | `/api/goals`              | Create a coaching goal                   |
 | PATCH  | `/api/goals/:id`          | Update a coaching goal                   |
 | DELETE | `/api/goals/:id`          | Delete a coaching goal                   |
-| GET    | `/api/platforms`          | List linked accounts (with game counts)  |
+| GET    | `/api/platforms`          | List linked accounts (`hasToken`, game counts) |
 | DELETE | `/api/platforms/:id`      | Unlink an account and its imported games |
 | POST   | `/api/platforms/link`     | Link a chess.com/Lichess account         |
-| POST   | `/api/platforms/sync`     | Import recent games from a platform      |
+| POST   | `/api/platforms/sync`     | Import a player's games (whole archive on the first sync) |
 | POST   | `/api/platforms/token`    | Store a Lichess OAuth token (private games) |
 | DELETE | `/api/platforms/token`    | Remove the stored platform token         |
 | GET    | `/api/puzzles/next`       | Next unsolved puzzle (theme/rating filters) |
@@ -133,16 +135,22 @@ index 1. `POST /api/puzzles/:id/attempt` replays that line with chess.js — a
 wrong move is never accepted, and only wrong moves plus the final solve are
 persisted. The user's `puzzleRating` moves on a solve only (win-only Elo, K=32).
 
-WebSocket namespace `/engine`:
+WebSocket (Socket.IO, same port, progress only — authenticated):
 
-- client emits `analyze:request` `{ pgn, depth? }`
-- server emits `analyze:progress` `{ done, total }`, `analyze:complete`, `analyze:error`
+- handshake: `io(url, { auth: { token } })` with the bearer token; without a valid
+  token the connection is refused with `connect_error` and no socket is created
+- client emits `analyze:subscribe` `{ gameId }` (only games the token owns) and
+  `analyze:unsubscribe`
+- server emits `analyze:progress` `{ gameId, done, total }`, `analyze:complete`, `analyze:error`
+- there is no client-triggered analysis event: start a run with
+  `POST /api/analysis/:gameId/run` (202) so it goes through the queue
 
 ## Data model (Prisma)
 
 `User` → `PlatformAccount` (chess.com/Lichess username) → `Game` (PGN) →
 `GameAnalysis` → `MoveAnalysis` (per-ply eval, centipawn loss, classification).
-`ProgressSnapshot` stores daily aggregates; `CoachingGoal` tracks improvement
+`ProgressSnapshot` stores daily aggregates (recorded nightly, on demand, and
+automatically after a sync or a completed analysis); `CoachingGoal` tracks improvement
 goals; `Opening` caches opening lines. `Puzzle` holds an imported Lichess
 puzzle and `PuzzleAttempt` one judged attempt (wrong move or solve).
 

@@ -53,7 +53,8 @@ export const SAMPLE_ACCURACY: SamplePoint[] = [
 export const SAMPLE_SUMMARY = {
 	gamesPlayed: 63,
 	averageAccuracy: 82.4,
-	winRate: 0.54,
+	// Percent (0–100), the same unit the progress API returns.
+	winRate: 54,
 };
 
 export const SAMPLE_PATTERNS: SamplePattern[] = [
@@ -162,6 +163,8 @@ export const SAMPLE_DEMO_PLY = 22;
 export const SAMPLE_GAME_META = {
 	title: "Anderssen–Kieseritzky",
 	detail: "London 1851 · The Immortal Game",
+	white: "Adolf Anderssen",
+	black: "Lionel Kieseritzky",
 	opening: "King's Gambit Accepted · Bishop's Gambit",
 	note: "Real game, stopped after 16.Nc3. The evaluations are illustrative sample figures, not engine output.",
 };

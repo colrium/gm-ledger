@@ -10,6 +10,7 @@ import { ConfigType } from '@nestjs/config';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
 import { OpeningsService } from '../openings/openings.service';
+import { ProgressService } from '../progress/progress.service';
 import { appConfig } from '../config/app.config';
 import { withoutAccountSecret } from '../common/public-account';
 import { ChessComAdapter } from './chesscom.adapter';
@@ -45,12 +46,13 @@ export class PlatformsService {
     private readonly openings: OpeningsService,
     @Inject(appConfig.KEY)
     private readonly config: ConfigType<typeof appConfig>,
+    private readonly progress: ProgressService,
   ) {}
 
   /** Ensure a PlatformAccount row exists for (userId, platform, username). */
   async linkAccount(userId: string, platform: PlatformName, username: string) {
     return this.prisma.platformAccount.upsert({
-      where: { platform_username: { platform, username } },
+      where: { userId_platform_username: { userId, platform, username } },
       create: { userId, platform, username },
       update: {},
     });
@@ -68,6 +70,9 @@ export class PlatformsService {
     });
     return accounts.map(({ _count, ...account }) => ({
       ...withoutAccountSecret(account),
+      // Whether a private-import token is stored, never the token itself, so
+      // Settings can offer "remove" without being able to read the secret.
+      hasToken: Boolean(account.lichessToken),
       gameCount: _count.games,
     }));
   }
@@ -127,24 +132,25 @@ export class PlatformsService {
    * Fetch games from a platform and upsert them into the DB.
    * Idempotent: games already present (unique platform+externalId) are
    * counted as skipped, so double-sync imports each game exactly once.
-   * Incremental: only games newer than the account's `lastSyncAt` cursor
-   * are requested; the cursor advances to the newest import.
+   * The first sync (no cursor) imports the player's **whole** archive, so
+   * linking a username fills the library immediately; later syncs ask only
+   * for games newer than the `lastSyncAt` cursor.
    */
   async syncGames(
     platform: PlatformName,
     username: string,
     userId: string,
-    max = 50,
+    max?: number,
   ): Promise<{ imported: number; skipped: number }> {
     const adapter = this.adapters[platform];
     // Fetch before linking: an unknown player must not leave an account row
     // (and its token/cursor) behind on a failed first sync.
     const existing = await this.prisma.platformAccount.findUnique({
-      where: { platform_username: { platform, username } },
+      where: { userId_platform_username: { userId, platform, username } },
       select: { lastSyncAt: true, lichessToken: true },
     });
     const opts: FetchOptions = {
-      max,
+      ...(max ? { max } : {}),
       ...(existing?.lastSyncAt ? { since: existing.lastSyncAt } : {}),
     };
 
@@ -170,6 +176,11 @@ export class PlatformsService {
     let newest: { at: Date; externalId: string } | null = null;
 
     for (const game of games) {
+      // Track the cursor from every game fetched, imported or not: an archive
+      // that is already stored must not be walked again on the next sync.
+      if (game.playedAt && (!newest || game.playedAt > newest.at)) {
+        newest = { at: game.playedAt, externalId: game.externalId };
+      }
       if (!game.pgn) {
         skipped++;
         continue;
@@ -182,7 +193,7 @@ export class PlatformsService {
       // Idempotency check against the unique constraint target.
       const duplicate = await this.prisma.game.findUnique({
         where: {
-          platform_externalId: { platform: game.platform, externalId: game.externalId },
+          accountId_externalId: { accountId: account.id, externalId: game.externalId },
         },
         select: { id: true },
       });
@@ -207,6 +218,8 @@ export class PlatformsService {
             rated: game.rated,
             whiteUsername: game.whiteUsername,
             blackUsername: game.blackUsername,
+            whiteRating: game.whiteRating,
+            blackRating: game.blackRating,
             result: this.toUserPerspective(game, username),
             openingName: game.openingName,
             playedAt: game.playedAt,
@@ -214,9 +227,6 @@ export class PlatformsService {
           },
         });
         imported++;
-        if (game.playedAt && (!newest || game.playedAt > newest.at)) {
-          newest = { at: game.playedAt, externalId: game.externalId };
-        }
       } catch (err) {
         this.logger.warn(
           `Failed to import game ${game.externalId}: ${(err as Error).message}`,
@@ -225,9 +235,8 @@ export class PlatformsService {
       }
     }
 
-    // Advance the incremental-sync cursor (even on all-skipped runs, so a
-    // failed-then-fixed import doesn't refetch forever — cursor only moves
-    // forward to games actually seen this run).
+    // Advance the incremental-sync cursor (even on all-skipped runs, so an
+    // unchanged archive isn't re-walked month by month every time).
     if (newest) {
       const current = account.lastSyncAt?.getTime() ?? 0;
       if (newest.at.getTime() >= current) {
@@ -237,6 +246,11 @@ export class PlatformsService {
         });
       }
     }
+
+    // The other moment real data appears: rebuild the daily rows now, so a
+    // newly imported archive charts weeks of history instead of starting at
+    // today (and the page leaves its sample state without the nightly job).
+    if (imported > 0) void this.progress.snapshotAfterChange(userId);
 
     return { imported, skipped };
   }

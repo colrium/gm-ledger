@@ -52,6 +52,7 @@ export function usePositionAnalysis() {
 						// i.e. the best move in the position BEFORE the move
 						// at this ply. Required by the best-move arrow.
 						bestMove: result.bestMove,
+						...(result.pv ? { pv: result.pv.join(" ") } : {}),
 						mate: result.mate,
 					});
 				}

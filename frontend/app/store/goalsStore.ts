@@ -31,6 +31,7 @@ interface GoalsState {
 		suggestionId?: string;
 	}) => Promise<boolean>;
 	removeGoal: (id: string) => Promise<void>;
+	completeGoal: (id: string) => Promise<void>;
 	reset: () => void;
 }
 
@@ -113,6 +114,21 @@ export const useGoalsStore = create<GoalsState>()((set, get) => ({
 			}));
 		} catch (err) {
 			set({ error: `Could not remove goal: ${(err as Error).message}` });
+		}
+	},
+
+	/** Mark a goal COMPLETED; the active list no longer shows it. */
+	completeGoal: async (id) => {
+		const userId = getCurrentUserId();
+		if (!userId) return;
+		try {
+			await goalsApi.update(userId, id, { status: "COMPLETED" });
+			set((state) => ({
+				goals: state.goals.filter((g) => g.id !== id),
+				error: null,
+			}));
+		} catch (err) {
+			set({ error: `Could not complete goal: ${(err as Error).message}` });
 		}
 	},
 

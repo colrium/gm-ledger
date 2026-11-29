@@ -3,7 +3,9 @@
 import { Icon } from "@/app/components/icons";
 import { PlatformConnect } from "@/app/components/settings/PlatformConnect";
 import { useBackendHealth } from "@/app/hooks/useBackendHealth";
+import { useMoveSounds } from "@/app/hooks/useMoveSounds";
 import { useTheme } from "@/app/hooks/useTheme";
+import { playMoveSound } from "@/app/lib/moveSound";
 import { useLinkedAccounts } from "@/app/store/accountStore";
 import { PageTitle, Panel, PanelBody, PanelHeader } from "@/app/components/ui";
 
@@ -13,6 +15,7 @@ import { PageTitle, Panel, PanelBody, PanelHeader } from "@/app/components/ui";
  */
 export default function SettingsPage() {
 	const [theme, setTheme] = useTheme();
+	const [moveSounds, setMoveSounds] = useMoveSounds();
 	const health = useBackendHealth();
 	const accounts = useLinkedAccounts();
 
@@ -20,10 +23,53 @@ export default function SettingsPage() {
 		<div className="mx-auto flex w-full max-w-[820px] flex-col gap-6 px-4 py-6 sm:px-6">
 			<PageTitle
 				title="Settings"
-				description="Accounts, connection and appearance."
+				description="Accounts, connection, sound and appearance."
 			/>
 
 			<PlatformConnect />
+
+			<Panel>
+				<PanelHeader>Sound</PanelHeader>
+				<PanelBody>
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<div>
+							<p className="text-sm font-medium text-ink">Move sounds</p>
+							<p className="text-xs text-muted">
+								A short click when a move is played, lower for a capture.
+								Applies to play, bot games and puzzles.
+							</p>
+						</div>
+						<div
+							role="group"
+							aria-label="Move sounds"
+							className="flex overflow-hidden rounded-[3px] border border-seam"
+						>
+							{([true, false] as const).map((enabled, i) => (
+								<button
+									key={String(enabled)}
+									type="button"
+									aria-pressed={moveSounds === enabled}
+									onClick={() => {
+										setMoveSounds(enabled);
+										// Turning it on previews the sound, so the toggle is audible.
+										if (enabled) playMoveSound();
+									}}
+									className={`flex h-8 items-center gap-1.5 px-3 text-sm font-medium transition-colors ${
+										i > 0 ? "border-l border-seam" : ""
+									} ${
+										moveSounds === enabled
+											? "bg-accent text-accent-ink"
+											: "bg-raised text-muted hover:text-ink"
+									}`}
+								>
+									<Icon name={enabled ? "sound" : "mute"} size={14} />
+									{enabled ? "On" : "Off"}
+								</button>
+							))}
+						</div>
+					</div>
+				</PanelBody>
+			</Panel>
 
 			<Panel>
 				<PanelHeader>Appearance</PanelHeader>

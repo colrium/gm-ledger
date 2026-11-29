@@ -3,16 +3,24 @@
 import { Chess } from "chess.js";
 import { create } from "zustand";
 import { STARTING_FEN } from "@/app/core/types";
+import type { GameDetail } from "@/app/lib/api";
 
 export interface AnalysisEval {
 	ply: number;
 	fen: string;
 	evalPawns: number; // white-centric
 	bestMove?: string;
+	/** Engine line from this position, space-separated UCI. */
+	pv?: string;
 	mate?: number;
 }
 
-export type AnalysisStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
+export type AnalysisStatus =
+	| "PENDING"
+	| "RUNNING"
+	| "COMPLETED"
+	| "FAILED"
+	| "CANCELLED";
 
 /** Aggregate of a persisted `GameAnalysis` row (no per-move data). */
 export interface AnalysisSummary {
@@ -42,6 +50,8 @@ interface AnalysisState {
 	isSample: boolean;
 	/** Backend game this workspace is showing (null for PGN / sample). */
 	sourceGameId: string | null;
+	/** Metadata for `sourceGameId` (players, platform, result, …). */
+	gameDetails: GameDetail | null;
 	/** Stored analysis summary for `sourceGameId`, when one exists. */
 	analysis: AnalysisSummary | null;
 	analysisLoading: boolean;
@@ -49,6 +59,7 @@ interface AnalysisState {
 
 	loadMoves: (moves: string[]) => void;
 	setSourceGameId: (gameId: string | null) => void;
+	setGameDetails: (game: GameDetail | null) => void;
 	setAnalysis: (analysis: AnalysisSummary | null) => void;
 	setAnalysisLoading: (v: boolean) => void;
 	setAnalysisError: (message: string | null) => void;
@@ -86,6 +97,7 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 	orientation: "w",
 	isSample: false,
 	sourceGameId: null,
+	gameDetails: null,
 	analysis: null,
 	analysisLoading: false,
 	analysisError: null,
@@ -99,12 +111,14 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
 			analyzing: false,
 			isSample: false,
 			sourceGameId: null,
+			gameDetails: null,
 			analysis: null,
 			analysisLoading: false,
 			analysisError: null,
 		}),
 
 	setSourceGameId: (sourceGameId) => set({ sourceGameId }),
+	setGameDetails: (gameDetails) => set({ gameDetails }),
 	setAnalysis: (analysis) => set({ analysis }),
 	setAnalysisLoading: (analysisLoading) => set({ analysisLoading }),
 	setAnalysisError: (analysisError) => set({ analysisError }),

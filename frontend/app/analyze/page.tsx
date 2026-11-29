@@ -16,6 +16,8 @@ function AnalyzeInner() {
 	const loadMoves = useAnalysisStore((s) => s.loadMoves);
 	const moves = useAnalysisStore((s) => s.moves);
 	const setSourceGameId = useAnalysisStore((s) => s.setSourceGameId);
+	const setGameDetails = useAnalysisStore((s) => s.setGameDetails);
+	const setAnalysisError = useAnalysisStore((s) => s.setAnalysisError);
 
 	/**
 	 * Load the game and any analysis the server already stored for it in one
@@ -36,9 +38,11 @@ function AnalyzeInner() {
 				const history = chess.history();
 				loadMoves(history);
 				setSourceGameId(gameId);
+				setGameDetails(game);
 				// Only a completed run may colour the graph; a failed run can leave
 				// stale move rows behind, and a running one has no results yet.
-				if (stored) applyStoredAnalysis(stored);
+				if (stored.kind === "found") applyStoredAnalysis(stored.analysis);
+				else if (stored.kind === "error") setAnalysisError(stored.message);
 			} catch {
 				// Backend unavailable — stay on the manual import flow.
 			}
@@ -46,7 +50,7 @@ function AnalyzeInner() {
 		return () => {
 			cancelled = true;
 		};
-	}, [gameId, loadMoves, setSourceGameId]);
+	}, [gameId, loadMoves, setSourceGameId, setGameDetails, setAnalysisError]);
 
 	/**
 	 * With nothing asked for and nothing loaded, put the study game on the

@@ -30,11 +30,12 @@ export function plyLoss(
 /**
  * Stored per-move rows → the workspace's eval map.
  *
- * `MoveAnalysis.uci` holds the engine's best move in `fenBefore`, which is what
- * `evals[ply].bestMove` (the arrow drawn at that ply) expects; `evalBefore` and
- * `evalAfter` are already white-centric pawns, exactly like the live engine
- * route. This is what lets the graph, the severity dots and the review panel
- * read from stored analysis instead of re-querying the engine per click.
+ * `MoveAnalysis.bestMove` holds the engine's best move in `fenBefore`, which is
+ * what `evals[ply].bestMove` (the arrow drawn at that ply) expects; `pv` is the
+ * engine line from the same position; `evalBefore` and `evalAfter` are already
+ * white-centric pawns, exactly like the live engine route. This is what lets
+ * the graph, the severity dots and the review panel read from stored analysis
+ * instead of re-querying the engine per click.
  */
 export function evalRecordFromAnalysis(
 	moves: string[],
@@ -46,7 +47,8 @@ export function evalRecordFromAnalysis(
 			ply: row.ply,
 			fen: row.fenBefore,
 			evalPawns: row.evalBefore,
-			...(row.uci ? { bestMove: row.uci } : {}),
+			...(row.bestMove ? { bestMove: row.bestMove } : {}),
+			...(row.pv ? { pv: row.pv } : {}),
 		};
 		out[row.ply + 1] = {
 			ply: row.ply + 1,

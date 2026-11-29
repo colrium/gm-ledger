@@ -66,7 +66,8 @@ describe("analysisStore", () => {
 			{
 				ply: 0,
 				san: "e4",
-				uci: "e2e4",
+				bestMove: "e2e4",
+				playedUci: "e2e4",
 				fenBefore: STARTING_FEN,
 				evalBefore: 0.3,
 				evalAfter: 0.2,
@@ -76,7 +77,8 @@ describe("analysisStore", () => {
 			{
 				ply: 1,
 				san: "e5",
-				uci: "e7e5",
+				bestMove: "e7e5",
+				playedUci: "e7e5",
 				fenBefore: fenAtPly(moves, 1),
 				evalBefore: 0.2,
 				evalAfter: 0.25,

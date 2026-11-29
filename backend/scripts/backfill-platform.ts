@@ -1,6 +1,11 @@
 import { PrismaClient } from '@prisma/client';
 import { OpeningsService } from '../src/openings/openings.service';
 import { PlatformsService } from '../src/platforms/platforms.service';
+import { ProgressService } from '../src/progress/progress.service';
+import { CoachingService } from '../src/progress/coaching.service';
+import { PatternsService } from '../src/progress/patterns.service';
+import { SuggestionsService } from '../src/progress/suggestions.service';
+import type { PrismaService } from '../src/prisma/prisma.service';
 
 /**
  * Import a user's full archive (paginated, throttled).
@@ -27,13 +32,17 @@ async function main() {
   }
 
   const prisma = new PrismaClient();
+  // Standalone script: bypass Nest DI with equivalent wiring.
+  const db = prisma as unknown as PrismaService;
   const service = new PlatformsService(
-    // Standalone script: bypass Nest DI with equivalent wiring.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    prisma as any,
+    db,
     new OpeningsService(),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     { allowVariants: process.env.ALLOW_VARIANTS === 'true' } as any,
+    new ProgressService(
+      db,
+      new CoachingService(db, new PatternsService(db), new SuggestionsService(db)),
+    ),
   );
   try {
     let totalImported = 0;

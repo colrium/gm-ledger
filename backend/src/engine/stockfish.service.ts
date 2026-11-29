@@ -142,6 +142,14 @@ export class StockfishService implements OnModuleInit, OnModuleDestroy {
     return promise;
   }
 
+  /**
+   * Identity of the engine build (`id name` in UCI), once a worker has
+   * handshook. Used to key the eval cache so an upgrade cannot mix scores.
+   */
+  getEngineName(): string | null {
+    return this.workers.find((w) => w.engineName)?.engineName ?? null;
+  }
+
   /** Pool status for health checks and diagnostics. */
   getStatus(): { workers: number; busy: number; queued: number } {
     return {
@@ -209,6 +217,8 @@ interface WorkerOptions {
 class EngineWorker {
   busy = false;
   ready = false;
+  /** `id name` reported during the UCI handshake, e.g. "Stockfish 17.1". */
+  engineName: string | null = null;
   private proc: ChildProcessWithoutNullStreams;
   private stopped = false;
   private readyWaiters: (() => void)[] = [];
@@ -242,6 +252,9 @@ class EngineWorker {
         const line = raw.trim();
         if (!line) continue;
         if (!this.ready) {
+          if (line.startsWith('id name ')) {
+            this.engineName = line.slice('id name '.length).trim();
+          }
           if (line === 'uciok') sawUciOk = true;
           if (line === 'readyok' && sawUciOk) {
             this.ready = true;

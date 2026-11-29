@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ChessProvider } from "@/app/core/ChessGameContext";
 import { Chessboard } from "./Chessboard";
 import { PositionInfo } from "./PositionInfo";
+import { BestMoveArrow } from "../Analysis/BestMoveArrow";
 
 function wrapper({ children }: { children: ReactNode }) {
 	return <ChessProvider>{children}</ChessProvider>;
@@ -16,6 +17,87 @@ describe("Chessboard", () => {
 		expect(screen.getByRole("button", { name: "e4" })).toBeInTheDocument();
 		// 8*8 = 64 square buttons.
 		expect(screen.getAllByRole("button")).toHaveLength(64);
+	});
+
+	it("anchors the best-move arrow to the board, not the player panels", () => {
+		const { container } = render(
+			<Chessboard
+				boardOverlay={
+					<BestMoveArrow bestMoveUci="e2e4" bestMoveSan="e4" />
+				}
+				playerDetails={{
+					white: { name: "White player" },
+					black: { name: "Black player" },
+				}}
+			/>,
+			{ wrapper },
+		);
+
+		const arrow = screen.getByRole("img", { name: "Engine's best move: e4" });
+		expect(arrow.parentElement).toBe(
+			container.querySelector(".chessboard"),
+		);
+	});
+
+	it("shows only the positive material advantage for each player", () => {
+		const playerDetails = {
+			white: { name: "White player" },
+			black: { name: "Black player" },
+		};
+		const whiteAdvantageFen = "7k/8/8/8/8/8/8/KQ6 w - - 0 1";
+
+		render(
+			<Chessboard position={whiteAdvantageFen} playerDetails={playerDetails} />,
+			{ wrapper },
+		);
+
+		const whitePanel = screen.getByRole("region", {
+			name: "White player details",
+		});
+		const blackPanel = screen.getByRole("region", {
+			name: "Black player details",
+		});
+
+		expect(within(whitePanel).getByText("+9 pts")).toBeInTheDocument();
+		expect(within(blackPanel).queryByText(/pts/)).not.toBeInTheDocument();
+	});
+
+	it("shows no material points when neither player has an advantage", () => {
+		const playerDetails = {
+			white: { name: "White player" },
+			black: { name: "Black player" },
+		};
+		const equalMaterialFen = "7k/8/8/8/8/8/8/K7 w - - 0 1";
+
+		render(
+			<Chessboard position={equalMaterialFen} playerDetails={playerDetails} />,
+			{ wrapper },
+		);
+
+		expect(screen.queryByText(/pts/)).not.toBeInTheDocument();
+	});
+
+	it("shows the positive advantage for Black when Black is ahead", () => {
+		const playerDetails = {
+			white: { name: "White player" },
+			black: { name: "Black player" },
+		};
+		const blackAdvantageFen = "kq6/8/8/8/8/8/8/K7 w - - 0 1";
+
+		render(
+			<Chessboard position={blackAdvantageFen} playerDetails={playerDetails} />,
+			{ wrapper },
+		);
+
+		const blackPanel = screen.getByRole("region", {
+			name: "Black player details",
+		});
+		const whitePanel = screen.getByRole("region", {
+			name: "White player details",
+		});
+
+		expect(within(blackPanel).getByText("+9 pts")).toBeInTheDocument();
+		expect(within(whitePanel).queryByText(/pts/)).not.toBeInTheDocument();
 	});
 
 	it("performs click-to-move: select e2, move to e4", async () => {

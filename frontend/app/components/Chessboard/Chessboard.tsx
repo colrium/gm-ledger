@@ -1,4 +1,3 @@
-// @ts-nocheck
 "use client";
 
 import React, {
@@ -10,6 +9,8 @@ import React, {
 	useRef,
 	useState,
 } from "react";
+import type { ReactNode } from "react";
+import Image from "next/image";
 import { Chess, type Square } from "chess.js";
 import type {
 	BoardTheme,
@@ -53,6 +54,8 @@ interface ChessboardProps {
 	onMoveAttempt?: (from: Square, to: Square) => boolean;
 	/** Optional player and game metadata rendered above and below the board. */
 	playerDetails?: BoardPlayerDetails;
+	/** Optional content overlaid on the board, such as an engine arrow. */
+	boardOverlay?: ReactNode;
 }
 
 export interface BoardPlayer {
@@ -141,13 +144,13 @@ function gameFacts(details: BoardGameDetails | undefined): string[] {
 function PlayerPanel({
 	colour,
 	player,
-	material,
+	materialAdvantage,
 	captured,
 	game,
 }: {
 	colour: PieceColor;
 	player: BoardPlayer;
-	material: number;
+	materialAdvantage: number;
 	captured: PieceType[];
 	game?: BoardGameDetails;
 }) {
@@ -161,10 +164,13 @@ function PlayerPanel({
 		>
 			<div className="board-player-identity">
 				{player.avatarUrl ? (
-					<img
+					<Image
 						src={player.avatarUrl}
 						alt={player.label ?? colourName}
 						className="board-player-avatar"
+						width={32}
+						height={32}
+						unoptimized
 					/>
 				) : (
 					<span className="board-player-avatar" aria-hidden="true">
@@ -205,12 +211,14 @@ function PlayerPanel({
 								))}
 							</span>
 						)}
-						<span
-							className="font-mono text-[11px] text-dim"
-							title="Material on board"
-						>
-							{material} pts
-						</span>
+						{materialAdvantage > 0 && (
+							<span
+								className="font-mono text-[11px] text-dim"
+								title="Material advantage"
+							>
+								+{materialAdvantage} pts
+							</span>
+						)}
 					</div>
 				</div>
 			</div>
@@ -348,6 +356,7 @@ export function Chessboard({
 	onMovePlayed,
 	onMoveAttempt,
 	playerDetails,
+	boardOverlay,
 }: ChessboardProps) {
 	const ctx = useContext(ChessGameContext);
 	const fen = position ?? ctx?.fen ?? STARTING_FEN;
@@ -398,8 +407,14 @@ export function Chessboard({
 			);
 		};
 		return {
-			w: { points: points.w, captured: captured("w") },
-			b: { points: points.b, captured: captured("b") },
+			w: {
+				advantage: points.w - points.b,
+				captured: captured("w"),
+			},
+			b: {
+				advantage: points.b - points.w,
+				captured: captured("b"),
+			},
 		};
 	}, [board]);
 
@@ -595,7 +610,7 @@ export function Chessboard({
 				<PlayerPanel
 					colour={topColour}
 					player={playerFor(topColour)!}
-					material={material[topColour].points}
+					materialAdvantage={material[topColour].advantage}
 					captured={material[topColour].captured}
 				/>
 			)}
@@ -604,6 +619,7 @@ export function Chessboard({
 					className={`chessboard orientation-${orientation} theme-${theme}`}
 				>
 					{grid}
+					{boardOverlay}
 				</div>
 				{pendingPromotion && completePromotion && cancelPromotion && (
 					<PromotionDialog
@@ -617,7 +633,7 @@ export function Chessboard({
 				<PlayerPanel
 					colour={bottomColour}
 					player={playerFor(bottomColour)!}
-					material={material[bottomColour].points}
+					materialAdvantage={material[bottomColour].advantage}
 					captured={material[bottomColour].captured}
 					game={playerDetails.game}
 				/>

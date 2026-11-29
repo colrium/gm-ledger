@@ -242,26 +242,122 @@ export function AnalysisWorkspace() {
 		<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] lg:items-start">
 			{/* Board stage. The board always gets the width; the rail sits flush
 			    against it and drops above it on narrow screens. */}
-			<div className="flex w-full min-w-0 flex-col gap-3 md:flex-row lg:sticky lg:top-20">
-				<EvalBar evalPawns={evalAfter} className="md:hidden lg:block" />
-				<div className="relative w-full min-w-0">
+			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
+				<div className="flex w-full flex-col gap-3 md:flex-row">
 					<EvalBar
 						evalPawns={evalAfter}
-						className="hidden md:flex lg:hidden"
+						className="md:hidden lg:block"
 					/>
-					<Chessboard
-						position={fenAtPly}
-						orientation={orientation}
-						lastMove={lastMove}
-						showCoordinates
-						playerDetails={boardPlayers}
-					/>
-					<BestMoveArrow
-						bestMoveUci={bestMoveForCurrent}
-						orientation={orientation}
-						bestMoveSan={bestMoveSan}
-					/>
+					<div className="relative w-full min-w-0">
+						<EvalBar
+							evalPawns={evalAfter}
+							className="hidden md:flex lg:hidden"
+						/>
+						<Chessboard
+							position={fenAtPly}
+							orientation={orientation}
+							lastMove={lastMove}
+							showCoordinates
+							playerDetails={boardPlayers}
+							boardOverlay={
+								<BestMoveArrow
+									bestMoveUci={bestMoveForCurrent}
+									orientation={orientation}
+									bestMoveSan={bestMoveSan}
+								/>
+							}
+						/>
+					</div>
 				</div>
+
+				{/* What the reviewed game feeds: the patterns behind it and the goals
+			    they become. Below the board, never competing with it. */}
+				{isSample && (
+					<div className="mt-6 grid grid-cols-1 gap-4 border-t border-seam pt-6 lg:grid-cols-2">
+						<Panel>
+							<PanelHeader
+								action={<Badge tone="inaccuracy">Sample</Badge>}
+							>
+								Patterns
+							</PanelHeader>
+							<PanelBody className="px-0 py-0">
+								<ul className="divide-y divide-seam">
+									{SAMPLE_PATTERNS.map((pattern) => (
+										<li
+											key={pattern.id}
+											className="px-4 py-3"
+										>
+											<div className="flex items-start gap-2">
+												<span
+													aria-hidden="true"
+													className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+													style={{
+														background:
+															SEVERITY_VAR[
+																pattern.severity ===
+																"high"
+																	? "BLUNDER"
+																	: pattern.severity ===
+																		  "medium"
+																		? "MISTAKE"
+																		: "BEST"
+															],
+													}}
+												/>
+												<div className="min-w-0">
+													<p className="text-sm font-medium text-ink">
+														{pattern.title}
+													</p>
+													<p className="mt-0.5 text-xs text-muted">
+														{pattern.detail}
+													</p>
+												</div>
+											</div>
+										</li>
+									))}
+								</ul>
+							</PanelBody>
+						</Panel>
+
+						<Panel>
+							<PanelHeader
+								action={
+									<Link href="/progress">
+										<span className="text-xs font-medium text-accent hover:underline">
+											All goals
+										</span>
+									</Link>
+								}
+							>
+								Coaching goals
+							</PanelHeader>
+							<PanelBody className="px-0 py-0">
+								<ul className="divide-y divide-seam">
+									{SAMPLE_GOALS.map((goal) => (
+										<li
+											key={goal.id}
+											className="flex items-start gap-2.5 px-4 py-3"
+										>
+											<Icon
+												name="check"
+												size={14}
+												className="mt-0.5 shrink-0 text-dim"
+											/>
+											<div className="min-w-0">
+												<p className="text-sm text-ink">
+													{goal.title}
+												</p>
+												<p className="mt-0.5 text-xs text-muted">
+													{goal.detail}
+												</p>
+											</div>
+										</li>
+									))}
+								</ul>
+							</PanelBody>
+						</Panel>
+					</div>
+				)}
 			</div>
 
 			{/* Panel column: the answer to "what happened here", then the means. */}
@@ -446,92 +542,6 @@ export function AnalysisWorkspace() {
 					</PanelBody>
 				</Panel>
 			</div>
-
-			{/* What the reviewed game feeds: the patterns behind it and the goals
-			    they become. Below the board, never competing with it. */}
-			{isSample && (
-				<div className="mt-6 grid grid-cols-1 gap-4 border-t border-seam pt-6 lg:grid-cols-2">
-					<Panel>
-						<PanelHeader
-							action={<Badge tone="inaccuracy">Sample</Badge>}
-						>
-							Patterns
-						</PanelHeader>
-						<PanelBody className="px-0 py-0">
-							<ul className="divide-y divide-seam">
-								{SAMPLE_PATTERNS.map((pattern) => (
-									<li key={pattern.id} className="px-4 py-3">
-										<div className="flex items-start gap-2">
-											<span
-												aria-hidden="true"
-												className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
-												style={{
-													background:
-														SEVERITY_VAR[
-															pattern.severity ===
-															"high"
-																? "BLUNDER"
-																: pattern.severity ===
-																	  "medium"
-																	? "MISTAKE"
-																	: "BEST"
-														],
-												}}
-											/>
-											<div className="min-w-0">
-												<p className="text-sm font-medium text-ink">
-													{pattern.title}
-												</p>
-												<p className="mt-0.5 text-xs text-muted">
-													{pattern.detail}
-												</p>
-											</div>
-										</div>
-									</li>
-								))}
-							</ul>
-						</PanelBody>
-					</Panel>
-
-					<Panel>
-						<PanelHeader
-							action={
-								<Link href="/progress">
-									<span className="text-xs font-medium text-accent hover:underline">
-										All goals
-									</span>
-								</Link>
-							}
-						>
-							Coaching goals
-						</PanelHeader>
-						<PanelBody className="px-0 py-0">
-							<ul className="divide-y divide-seam">
-								{SAMPLE_GOALS.map((goal) => (
-									<li
-										key={goal.id}
-										className="flex items-start gap-2.5 px-4 py-3"
-									>
-										<Icon
-											name="check"
-											size={14}
-											className="mt-0.5 shrink-0 text-dim"
-										/>
-										<div className="min-w-0">
-											<p className="text-sm text-ink">
-												{goal.title}
-											</p>
-											<p className="mt-0.5 text-xs text-muted">
-												{goal.detail}
-											</p>
-										</div>
-									</li>
-								))}
-							</ul>
-						</PanelBody>
-					</Panel>
-				</div>
-			)}
 		</div>
 	);
 }

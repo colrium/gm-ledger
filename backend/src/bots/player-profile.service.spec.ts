@@ -179,6 +179,7 @@ describe('PlayerProfileService.play', () => {
 
     expect(move.san).toBe('d4');
     expect(move.rating).toBe(1600);
+    expect(move.source).toBe('tree');
     expect(stockfish.evaluate).not.toHaveBeenCalled();
   });
 
@@ -232,6 +233,7 @@ describe('PlayerProfileService.play', () => {
 
     expect(stockfish.evaluate).toHaveBeenCalledTimes(1);
     expect(move.san).toBe('e5');
+    expect(move.source).toBe('engine');
     jest.restoreAllMocks();
   });
 

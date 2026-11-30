@@ -160,10 +160,10 @@ function PlayerPanel({
 
 	return (
 		<section
-			className="board-player-panel"
+			className={`board-player-panel ${colour === "w" ? "bg-white! text-black! " : "bg-black! text-white"}!`}
 			aria-label={`${colourName} player details`}
 		>
-			<div className="board-player-identity">
+			<div className={`board-player-identity `}>
 				{player.avatarUrl ? (
 					<Image
 						src={player.avatarUrl}
@@ -174,7 +174,10 @@ function PlayerPanel({
 						unoptimized
 					/>
 				) : (
-					<span className="board-player-avatar" aria-hidden="true">
+					<span
+						className={`board-player-avatar ${colour === "w" ? "bg-gray-300! border-gray-400! text-black! " : "bg-gray-600 text-white"}`}
+						aria-hidden="true"
+					>
 						{initials(player.name)}
 					</span>
 				)}
@@ -183,12 +186,16 @@ function PlayerPanel({
 						className="flex flex-row items-center gap-2"
 						aria-hidden="true"
 					>
-						<span className="truncate text-sm font-medium text-ink">
+						<span
+							className={`truncate text-sm font-medium ${colour === "w" ? "text-black! " : "text-white"}`}
+						>
 							{player.name}
 						</span>
-                        {typeof player.rating === "number" && <span className="text-[11px] text-dim">
-                            {`· ${player.rating}`}
-                        </span>}
+						{typeof player.rating === "number" && (
+							<span className="text-[11px] text-dim">
+								{`· ${player.rating}`}
+							</span>
+						)}
 						<span className="text-[10px] text-dim">
 							{player.label ?? colourName}
 						</span>
@@ -207,7 +214,7 @@ function PlayerPanel({
 									<span
 										key={`${piece}-${index}`}
 										aria-hidden="true"
-										className={`piece-icon default-theme ${PIECE_ICON_CLASS[piece]} board-captured-piece board-captured-${colour === "w" ? "b" : "w"}`}
+										className={`piece-icon default-theme ${PIECE_ICON_CLASS[piece]} board-captured-piece board-captured-${colour === "w" ? "b" : "w"} piece-${colour === "w" ? "black" : "white"}`}
 									/>
 								))}
 							</span>

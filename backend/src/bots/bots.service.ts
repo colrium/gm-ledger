@@ -28,6 +28,8 @@ export interface BotMove {
   fen: string;
   rating: number;
   depth: number;
+  /** Where the move came from, for profile bots only. */
+  source?: 'tree' | 'engine';
 }
 
 /**

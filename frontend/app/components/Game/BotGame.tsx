@@ -103,6 +103,11 @@ export function BotGame() {
 	const [building, setBuilding] = useState(false);
 	const [buildError, setBuildError] = useState<string | null>(null);
 	const [buildNote, setBuildNote] = useState<string | null>(null);
+	// Bot replies this game, so the panel can say whether a move came from the
+	// profile's opening tree or from the engine.
+	const [botReplies, setBotReplies] = useState<
+		{ san: string; source: "tree" | "engine" }[]
+	>([]);
 
 	// Lives outside render: the token outlives a re-render, and a new game
 	// invalidates whatever the engine was working on.
@@ -182,6 +187,7 @@ export function BotGame() {
 		setError(null);
 		setSaveError(null);
 		setSavedGameId(null);
+		setBotReplies([]);
 		reset();
 	}, [reset]);
 
@@ -209,33 +215,44 @@ export function BotGame() {
 	 * keeps a double click to one request; a small sample comes back as the
 	 * backend's own explanation.
 	 */
-	const buildProfile = async (event: React.FormEvent) => {
-		event.preventDefault();
-		const name = profileName.trim();
-		if (!name || building) return;
+	const runBuild = async (name: string, select: boolean) => {
 		setBuilding(true);
 		setBuildError(null);
 		setBuildNote(null);
 		try {
 			const result = await buildProfileBot(name);
 			setBots(await listBots());
-			chooseBot(result.bot.id);
-			setProfileName("");
+			if (select) chooseBot(result.bot.id);
 			setBuildNote(
-				`Built ${result.bot.label} (${result.bot.rating} Elo).` +
+				`${select ? "Built" : "Rebuilt"} ${result.bot.label} (${result.bot.rating} Elo).` +
 					(result.queued > 0
 						? ` ${result.queued} games are being analysed; rebuild later for a fuller error model.`
 						: ""),
 			);
+			return true;
 		} catch (err) {
 			setBuildError(
 				err instanceof BotApiError
 					? err.message
 					: "Could not build that profile.",
 			);
+			return false;
 		} finally {
 			setBuilding(false);
 		}
+	};
+
+	const buildProfile = async (event: React.FormEvent) => {
+		event.preventDefault();
+		const name = profileName.trim();
+		if (!name || building) return;
+		if (await runBuild(name, true)) setProfileName("");
+	};
+
+	/** Rebuild the selected profile without leaving or restarting the game. */
+	const rebuildProfile = async () => {
+		if (!bot || building) return;
+		await runBuild(bot.label, false);
 	};
 
 	/**
@@ -261,10 +278,15 @@ export function BotGame() {
 				const applied = makeMoveSan(reply.san);
 				if (!applied) {
 					guard.current.forget(fen);
-					setError(
-						"The bot returned a move that is not legal here. Retry, or start a new game.",
-					);
-				}
+											setError(
+							"The bot returned a move that is not legal here. Retry, or start a new game.",
+						);
+					} else {
+						setBotReplies((prev) => [
+							...prev,
+							{ san: reply.san, source: reply.source ?? "engine" },
+						]);
+					}
 			} catch (err) {
 				if (cancelled || !guard.current.isCurrent(token)) return;
 				guard.current.forget(fen);
@@ -329,6 +351,8 @@ export function BotGame() {
 		setError(null);
 		setSaveError(null);
 		setSavedGameId(null);
+		// `undo` pops the player's move and the bot's reply together.
+		setBotReplies((prev) => prev.slice(0, -1));
 		undo();
 	};
 
@@ -404,6 +428,10 @@ export function BotGame() {
 		}
 	};
 
+	const isProfileBot = botId.startsWith("profile:");
+	const lastBotReply = botReplies[botReplies.length - 1] ?? null;
+	const treeReplies = botReplies.filter((r) => r.source === "tree").length;
+
 	const status = resigned
 		? "You resigned."
 		: gameOver
@@ -454,6 +482,18 @@ export function BotGame() {
 					</Button>
 					<span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
 						{thinking && <Spinner size="sm" label="Bot thinking" />}
+						{isProfileBot && lastBotReply && (
+							<Badge
+								tone={lastBotReply.source === "tree" ? "accent" : "neutral"}
+								title={
+									lastBotReply.source === "tree"
+										? `From ${bot?.label ?? "the player"}'s games`
+										: "Chosen by the engine"
+								}
+							>
+								{lastBotReply.source === "tree" ? "From openings" : "Engine pick"}
+							</Badge>
+						)}
 						{status}
 					</span>
 				</div>
@@ -547,6 +587,28 @@ export function BotGame() {
 									<p className="text-xs leading-relaxed text-muted">
 										{bot.description}
 									</p>
+								)}
+
+								{isProfileBot && (
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<p className="text-xs text-dim">
+											{botReplies.length === 0
+												? "No replies yet this game."
+												: `${treeReplies} from openings, ${
+														botReplies.length - treeReplies
+													} from the engine.`}
+										</p>
+										<Button
+											size="sm"
+											variant="secondary"
+											onClick={() => void rebuildProfile()}
+											disabled={building}
+											title="Recompute this profile from your archive"
+										>
+											<Icon name="refresh" size={13} />
+											{building ? "Rebuilding…" : "Rebuild"}
+										</Button>
+									</div>
 								)}
 
 								<form

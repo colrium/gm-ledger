@@ -336,6 +336,38 @@ describe("BotGame", () => {
 		);
 	});
 
+	it("labels profile replies by origin and rebuilds the selected profile in place", async () => {
+		mocks.listBots.mockResolvedValue([BOT, PROFILE_BOT]);
+		mocks.requestBotMove
+			.mockResolvedValueOnce({ ...reply("e5"), botId: PROFILE_BOT.id, source: "tree" })
+			.mockResolvedValueOnce({ ...reply("Nf6"), botId: PROFILE_BOT.id, source: "engine" });
+		const user = userEvent.setup();
+
+		renderBotGame();
+		const select = await screen.findByRole("combobox");
+		await user.selectOptions(select, PROFILE_BOT.id);
+
+		await playE4(user);
+		await screen.findByText("e5");
+		expect(await screen.findByText("From openings")).toBeInTheDocument();
+
+		await clickSquare(user, "g1");
+		await clickSquare(user, "f3");
+		await screen.findByText("Nf6");
+		expect(await screen.findByText("Engine pick")).toBeInTheDocument();
+		expect(
+			screen.getByText("1 from openings, 1 from the engine."),
+		).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Rebuild" }));
+		await waitFor(() =>
+			expect(mocks.buildProfileBot).toHaveBeenCalledWith("Rival"),
+		);
+		await screen.findByText(/Rebuilt Rival \(1720 Elo\)/);
+		// A rebuild refreshes the profile, it does not restart the game.
+		expect(screen.getByText("e5")).toBeInTheDocument();
+	});
+
 	it("builds one profile per submit and preselects the result", async () => {
 		mocks.listBots.mockResolvedValue([BOT, PROFILE_BOT]);
 		let resolveBuild: (value: unknown) => void = () => {};

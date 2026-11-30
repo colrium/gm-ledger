@@ -247,6 +247,7 @@ export class PlayerProfileService {
             fen: chess.fen(),
             rating: profile.rating,
             depth: 0,
+            source: 'tree',
           };
         }
       }
@@ -287,6 +288,7 @@ export class PlayerProfileService {
       fen: chess.fen(),
       rating: profile.rating,
       depth: evaluation.depth,
+      source: 'engine',
     };
   }
 

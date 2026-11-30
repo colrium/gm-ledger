@@ -127,7 +127,7 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/puzzles/:id/hint`   | Reveal the next hint level (1-3) for the current solve |
 | GET    | `/api/puzzles/stats`      | Solved/streak/rating, session counts, timing, themes |
 | GET    | `/api/bots`               | Static bots, then the caller's `profile:<username>` bots |
-| POST   | `/api/bots/move`          | Bot reply to a FEN (60 req/min)          |
+| POST   | `/api/bots/move`          | Bot reply to a FEN, with `source` for profile bots (60 req/min) |
 | POST   | `/api/bots/profile/:username` | Build a profile bot from the archive (5 req/min) |
 
 ## Bounded collections
@@ -218,7 +218,10 @@ WebSocket (Socket.IO, same port, progress only — authenticated):
 `GET /api/bots` returns four static opponents (`club-player`, `learner`,
 `club-competitor`, `advanced`), each a Stockfish search limited by
 `UCI_LimitStrength` + `UCI_Elo`. `POST /api/bots/move { fen, botId }` answers
-with one legal move; the client owns the game.
+with one legal move; the client owns the game. A `profile:` reply also carries
+`source: tree` or `source: engine`, so the arena can show where the move came
+from. The build endpoint is idempotent per user and username, so the arena's
+rebuild action is the same `POST /api/bots/profile/:username` call again.
 
 `POST /api/bots/profile/:username` builds a `profile:<username>` bot from games
 already in the caller's archive. Stockfish cannot copy a style, so the profile

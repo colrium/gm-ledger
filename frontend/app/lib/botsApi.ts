@@ -27,6 +27,8 @@ export interface BotMove {
 	fen: string;
 	rating: number;
 	depth: number;
+	/** Profile bots only: their stored opening choice, or an engine pick. */
+	source?: "tree" | "engine";
 }
 
 /** A bot request failure that carries the HTTP status it came from. */

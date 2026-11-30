@@ -71,7 +71,11 @@ export class BotsController {
       'Returns a legal move for the side to move, played at the bot\'s ' +
       'handicapped strength. Stateless — the caller keeps the game.',
   })
-  @ApiResponse({ status: 201, description: 'Bot move (uci, san, resulting fen, rating, depth)' })
+  @ApiResponse({
+    status: 201,
+    description:
+      'Bot move (uci, san, resulting fen, rating, depth); a profile bot also says whether the move came from its opening tree or the engine',
+  })
   @ApiResponse({ status: 400, description: 'Invalid FEN or the position is already over', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 404, description: 'Unknown bot id', type: ErrorEnvelopeDto })

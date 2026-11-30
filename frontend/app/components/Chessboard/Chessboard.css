@@ -80,7 +80,12 @@
 }
 
 .board-captured-b {
+	font-palette: --black-default-icons;
 	color: #14181d;
+}
+
+.board-captured-b:before {
+	color: #14181d !important;
 	filter: drop-shadow(0 1px 1px rgb(255 255 255 / 0.28));
 }
 

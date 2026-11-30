@@ -13,6 +13,7 @@ import {
 	getStoredSession,
 	type AuthSession,
 } from "@/app/lib/auth";
+import { recordPathname } from "@/app/lib/routeTracking";
 import { useAccountStore } from "@/app/store/accountStore";
 
 const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
@@ -31,6 +32,9 @@ const isActive = (pathname: string, href: string) =>
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const pathname = usePathname();
 	const health = useBackendHealth();
+	// Idempotent: records real client-side route changes so /library can tell
+	// an arrival from a direct load. Repeated renders of one path are no-ops.
+	recordPathname(pathname);
 	const [theme, setTheme] = useTheme();
 	// Read once on mount: the login modal updates it via onSession.
 	const [session, setSession] = useState<AuthSession | null>(null);

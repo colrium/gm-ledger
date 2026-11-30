@@ -2,6 +2,7 @@
 
 import { Icon } from "@/app/components/icons";
 import { PlatformConnect } from "@/app/components/settings/PlatformConnect";
+import { useAutoResync } from "@/app/hooks/useAutoResync";
 import { useBackendHealth } from "@/app/hooks/useBackendHealth";
 import { useMoveSounds } from "@/app/hooks/useMoveSounds";
 import { useTheme } from "@/app/hooks/useTheme";
@@ -16,6 +17,7 @@ import { PageTitle, Panel, PanelBody, PanelHeader } from "@/app/components/ui";
 export default function SettingsPage() {
 	const [theme, setTheme] = useTheme();
 	const [moveSounds, setMoveSounds] = useMoveSounds();
+	const [autoResync, setAutoResync] = useAutoResync();
 	const health = useBackendHealth();
 	const accounts = useLinkedAccounts();
 
@@ -27,6 +29,45 @@ export default function SettingsPage() {
 			/>
 
 			<PlatformConnect />
+
+			<Panel>
+				<PanelHeader>Library</PanelHeader>
+				<PanelBody>
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<div>
+							<p className="text-sm font-medium text-ink">Auto-resync</p>
+							<p className="text-xs text-muted">
+								Sync connected accounts when you open the library or press
+								Refresh. Off by default; the first import of a large archive
+								can take a while.
+							</p>
+						</div>
+						<div
+							role="group"
+							aria-label="Auto-resync"
+							className="flex overflow-hidden rounded-[3px] border border-seam"
+						>
+							{([true, false] as const).map((enabled, i) => (
+								<button
+									key={String(enabled)}
+									type="button"
+									aria-pressed={autoResync === enabled}
+									onClick={() => setAutoResync(enabled)}
+									className={`flex h-8 items-center gap-1.5 px-3 text-sm font-medium transition-colors ${
+										i > 0 ? "border-l border-seam" : ""
+									} ${
+										autoResync === enabled
+											? "bg-accent text-accent-ink"
+											: "bg-raised text-muted hover:text-ink"
+									}`}
+								>
+									{enabled ? "On" : "Off"}
+								</button>
+							))}
+						</div>
+					</div>
+				</PanelBody>
+			</Panel>
 
 			<Panel>
 				<PanelHeader>Sound</PanelHeader>

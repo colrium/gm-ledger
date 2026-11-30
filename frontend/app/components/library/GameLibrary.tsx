@@ -10,7 +10,10 @@ import {
 	type GameSummary,
 	type PlatformName,
 } from "@/app/lib/api";
+import { resyncAccounts, describeResync } from "@/app/lib/accountSync";
 import { startBatchAnalysis } from "@/app/lib/analysisApi";
+import { autoResyncEnabled } from "@/app/lib/autoResync";
+import { libraryEntryCount } from "@/app/lib/routeTracking";
 import { SAMPLE_LIBRARY } from "@/app/lib/sampleData";
 import { toLinkedAccounts } from "@/app/lib/linkedAccounts";
 import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
@@ -131,10 +134,18 @@ export function GameLibrary() {
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [refreshToken, setRefreshToken] = useState(0);
+	const [resyncing, setResyncing] = useState(false);
+	const [syncNote, setSyncNote] = useState<{
+		kind: "info" | "err";
+		text: string;
+	} | null>(null);
+	/** True when this mount arrived here from another route. */
+	const entrySyncPending = useRef(libraryEntryCount() > 0);
 	const [batch, setBatch] = useState<{ queued: number } | null>(null);
 	const [batchError, setBatchError] = useState<string | null>(null);
 	const [queueing, setQueueing] = useState(false);
 	const loadInFlight = useRef(0);
+	const reload = useCallback(() => setRefreshToken((n) => n + 1), []);
 
 	const [platform, setPlatform] = useState<PlatformFilter>("all");
 	const [speedFilter, setSpeedFilter] = useState<SpeedFilter>("all");
@@ -195,6 +206,38 @@ export function GameLibrary() {
 			cancelled = true;
 		};
 	}, [userId, accounts.length, setAccounts]);
+
+	/**
+	 * One background resync per arrival from another route, never on a direct
+	 * load. The library stays usable while it runs; a page reload follows only
+	 * when the sync actually imported something.
+	 *
+	 * The run is deliberately not cancellable: StrictMode mounts, cleans up and
+	 * mounts again, so a cleanup flag would abandon this run with the Refresh
+	 * button stuck on "Syncing…" and nothing reloaded after the import.
+	 */
+	useEffect(() => {
+		if (!entrySyncPending.current) return;
+		// Cleared in a ref, not state: a state change here would rerun the
+		// effect and its cleanup would cancel the sync it just started.
+		entrySyncPending.current = false;
+		if (!userId || !autoResyncEnabled()) return;
+		setResyncing(true);
+		resyncAccounts(userId)
+			.then((summary) => {
+				if (summary.accounts > 0) {
+					setSyncNote({ kind: "info", text: describeResync(summary) });
+					if (summary.imported > 0) reload();
+				}
+			})
+			.catch((err) => {
+				setSyncNote({
+					kind: "err",
+					text: `Could not resync accounts: ${(err as Error).message}`,
+				});
+			})
+			.finally(() => setResyncing(false));
+	}, [userId, reload]);
 
 	/** Fetch exactly one page for the current cursor and filters. */
 	useEffect(() => {
@@ -257,7 +300,33 @@ export function GameLibrary() {
 		refreshToken,
 	]);
 
-	const refresh = () => setRefreshToken((n) => n + 1);
+	/**
+	 * Refresh the library. With auto-resync on this finishes the account sync
+	 * before fetching, so the page reflects what was just imported. Filters,
+	 * sort and page are kept; a failed sync still loads the page.
+	 */
+	const refreshLibrary = async () => {
+		if (autoResyncEnabled() && userId) {
+			setResyncing(true);
+			setSyncNote({ kind: "info", text: "Syncing connected accounts…" });
+			try {
+				const summary = await resyncAccounts(userId);
+				setSyncNote(
+					summary.accounts > 0
+						? { kind: "info", text: describeResync(summary) }
+						: null,
+				);
+			} catch (err) {
+				setSyncNote({
+					kind: "err",
+					text: `Could not resync accounts: ${(err as Error).message}`,
+				});
+			} finally {
+				setResyncing(false);
+			}
+		}
+		reload();
+	};
 
 	/** Games the batch button can start, scoped to the page on screen. */
 	const unanalysed = useMemo(
@@ -283,7 +352,7 @@ export function GameLibrary() {
 			setBatch(result);
 			// One deliberate refresh: the queue is asynchronous, so polling is
 			// not restored just to watch the badges change.
-			refresh();
+			reload();
 		} catch (err) {
 			setBatchError((err as Error).message);
 		} finally {
@@ -384,7 +453,9 @@ export function GameLibrary() {
 							<Button
 								size="sm"
 								onClick={analyseRecent}
-								disabled={queueing || unanalysed.length === 0 || loading}
+								disabled={
+									queueing || unanalysed.length === 0 || loading || resyncing
+								}
 								title={
 									unanalysed.length === 0
 										? "Every game on this page is analysed or already queued"
@@ -395,9 +466,13 @@ export function GameLibrary() {
 									? "Queueing…"
 									: `Analyse ${unanalysed.length || ""}`.trim()}
 							</Button>
-							<Button size="sm" onClick={refresh} disabled={loading}>
+							<Button
+								size="sm"
+								onClick={() => void refreshLibrary()}
+								disabled={loading || resyncing}
+							>
 								<Icon name="refresh" size={13} />
-								{loading ? "Loading…" : "Refresh"}
+								{resyncing ? "Syncing…" : loading ? "Loading…" : "Refresh"}
 							</Button>
 						</div>
 					}
@@ -422,6 +497,13 @@ export function GameLibrary() {
 					{batchError && (
 						<div className="px-4 pt-4">
 							<Message kind="err">{batchError}</Message>
+						</div>
+					)}
+					{syncNote && (
+						<div className="px-4 pt-4">
+							<Message kind={syncNote.kind === "err" ? "err" : "info"}>
+								{syncNote.text}
+							</Message>
 						</div>
 					)}
 

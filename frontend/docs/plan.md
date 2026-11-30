@@ -906,3 +906,109 @@ Milestone 12.
 - Not checked: no browser click-through of `/puzzles`; verification is
   component tests plus the backend live probe (hints 1-3, wrong move, solve,
   409/403 paths).
+
+---
+
+## Milestone 12: Automatic account resync
+
+Keep the library current without making the player visit Settings. When
+auto-resync is enabled, entering `/library` from another route resyncs every
+connected account in the background, and the library's Refresh button resyncs
+before it fetches the page. The feature is opt-in: its setting is off by
+default.
+
+This uses the existing backend `POST /api/platforms/sync` for each account, so
+no schema or API change is needed.
+
+- [x] Add an Auto-resync preference with its own storage key and change event,
+      defaulting to **off**, plus a hook in the style of the theme and move-sound
+      preferences so Settings and the library read the same value across tabs.
+- [x] Track client-side route entries into `/library` in the app shell. A
+      direct load of `/library` (or a browser refresh) must not count as a route
+      change; only a navigation from another route does.
+- [x] Add a shared resync helper that reads the server's linked accounts, syncs
+      them one at a time through `api.syncGames`, refreshes the account cache
+      with the server's timestamps and counts, and reports imported, skipped
+      and per-account failures without aborting the other accounts.
+- [x] On entering `/library` with auto-resync enabled and a signed-in user,
+      run the resync in the background, keep the library usable, and reload the
+      current page if new games were imported. Show a short status line and
+      never resync when the preference is off or the user is signed out.
+- [x] Change Refresh to await the account resync first when auto-resync is on,
+      then fetch one page. Keep the current filters, sort and page, disable the
+      button while syncing, and still fetch when a sync fails. With the setting
+      off, Refresh keeps its current local-only behaviour.
+- [x] Add the setting to Settings with an accessible On/Off control and copy
+      that states the default and that a first import can take a while.
+- [x] Tests: preference default and persistence, route-entry detection,
+      resync-before-fetch ordering on Refresh, no sync when disabled, partial
+      account failures, and the entry resync reloading after imports. Extend the
+      existing library API mocks rather than contacting a backend.
+
+**Acceptance**: with Auto-resync off (the default), navigating to the library
+and pressing Refresh behave exactly as before. With it on, arriving at the
+library from another route triggers one resync of all connected accounts, and
+pressing Refresh completes that resync before loading the library page. A
+failed account does not block the others or the page load.
+
+**Notes** (2026-11-30, planning): the frontend already has a per-account
+`api.syncGames` call and Settings exposes a manual resync, but nothing ties
+syncs to library navigation. The App Router has no route-change event, so the
+shell records pathname changes in a tiny module store and the library consumes
+the resulting entry count. The resync helper reads accounts from the server
+instead of the localStorage cache, because a fresh browser can enter the
+library before the account cache hydrates.
+
+**Notes** (2026-11-30, implementation):
+- Preference: `app/lib/autoResync.ts` owns `gml-auto-resync` (`"on"`/`"off"`,
+  **off** when absent) and `gml-auto-resync-change`; `app/hooks/useAutoResync.ts`
+  mirrors the theme/move-sound pattern (cross-tab `storage` plus the local
+  event) and is used by Settings. The library reads `autoResyncEnabled()` at
+  the moment of an action, so a change on another tab applies without a reload.
+- Route detection: `app/lib/routeTracking.ts` keeps the current and previous
+  pathname and counts arrivals at `/library` from another route.
+  `AppShell` calls `recordPathname(pathname)` during render; the call is
+  idempotent, so repeated renders and development double renders do not count,
+  and a direct load (no previous path) never counts. The library captures the
+  count once per mount in a ref, so a remount after navigation resyncs and its
+  own state updates cannot retrigger it.
+- Resync helper: `app/lib/accountSync.ts` reads accounts from the server (not
+  the localStorage cache, which is empty in a fresh browser), calls
+  `api.syncGames` for each one sequentially, updates `markSynced`, then reloads
+  the account list so timestamps and game counts come from the server. One
+  account's failure is recorded in `summary.failed` and does not stop the rest.
+- Library: arriving from another route with the setting on starts a background
+  resync (the page stays usable), shows a status line, and reloads the current
+  page only when `imported > 0`. Pressing Refresh with the setting on awaits
+  the same helper before fetching, keeps filters/sort/page, disables the button
+  and shows "Syncing…", and still fetches when the sync fails. With the setting
+  off, Refresh is the original local-only reload. Batch analysis uses the local
+  `reload()`, not the syncing Refresh, so queueing does not hit the platforms.
+- Settings: a Library panel with an accessible On/Off group explains that the
+  feature is off by default and that a first import can take a while.
+- Tests: `autoResync.test.ts` (3: default/invalid, persistence, event),
+  `accountSync.test.ts` (2: partial failure plus cache refresh and summary,
+  empty account list), `routeTracking.test.ts` (3: direct load, one arrival
+  despite repeated renders, each return), `GameLibrary.test.tsx` now 8
+  (Refresh local when off, resync-before-fetch ordering, one entry resync plus
+  reload after imports, no entry resync when off). Checks: `tsc` 0, Vitest
+  151/151, `next build` green, ESLint 0 errors (2 known React Compiler
+  warnings).
+- Gotcha for the next agent: the entry trigger lives in the app shell, not in
+  a navigation event. If a future layout stops rendering `AppShell`, route
+  entries stop being recorded. Do not move the pending flag into state: doing
+  so changes the effect's dependencies and its cleanup cancels the sync.
+- Not checked: no browser click-through of the Settings toggle or a live sync
+  against chess.com/Lichess. Verification is component and unit tests with the
+  API mocked.
+
+**Notes** (2026-11-30, fix): the entry resync used a `cancelled` cleanup flag,
+but StrictMode mounts, cleans up and mounts again while the pending ref stays
+consumed, so the second run returned early and the first run's `then`/`finally`
+were dropped. The button stayed on "Syncing…" and imported games never
+reloaded. The background run is now not cancellable: its state updates belong to
+the only mount that owns the work, it always clears `resyncing`, and it still
+reloads the page when `imported > 0`. Refresh also no longer returns early on
+`resyncing` (the button is disabled anyway), so a click can never be swallowed.
+A StrictMode regression test covers the reload and the button reset. Checks:
+`tsc` 0, Vitest 152/152, `next build` green, ESLint 0 errors.

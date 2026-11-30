@@ -1,19 +1,27 @@
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { GameSummary } from "@/app/lib/api";
+import type { GameSummary, PlatformAccountSummary } from "@/app/lib/api";
+import { setAutoResyncPreference } from "@/app/lib/autoResync";
+import {
+	recordPathname,
+	resetRouteTracking,
+} from "@/app/lib/routeTracking";
 import { useAccountStore } from "@/app/store/accountStore";
 import { GameLibrary } from "./GameLibrary";
 
 const mocks = vi.hoisted(() => ({
 	listGamesPage: vi.fn(),
 	listAccounts: vi.fn(),
+	syncGames: vi.fn(),
 }));
 
 vi.mock("@/app/lib/api", () => ({
 	api: {
 		listGamesPage: mocks.listGamesPage,
 		listAccounts: mocks.listAccounts,
+		syncGames: mocks.syncGames,
 	},
 }));
 
@@ -38,6 +46,15 @@ function games(count: number, prefix: string): GameSummary[] {
 	}));
 }
 
+const ACCOUNT_ROW: PlatformAccountSummary = {
+	id: "acc-1",
+	platform: "LICHESS",
+	username: "anna",
+	lastSyncAt: null,
+	createdAt: "2026-01-01T00:00:00.000Z",
+	gameCount: 25,
+};
+
 async function settle() {
 	await waitFor(() => expect(mocks.listGamesPage).toHaveBeenCalled());
 }
@@ -46,6 +63,10 @@ describe("GameLibrary", () => {
 	beforeEach(() => {
 		mocks.listGamesPage.mockReset();
 		mocks.listAccounts.mockReset();
+		mocks.syncGames.mockReset();
+		mocks.listAccounts.mockResolvedValue([ACCOUNT_ROW]);
+		setAutoResyncPreference(false);
+		resetRouteTracking();
 		useAccountStore.setState({
 			userId: "user-1",
 			accountsOwner: "user-1",
@@ -123,6 +144,117 @@ describe("GameLibrary", () => {
 			}),
 		);
 		expect(await screen.findByText("Page 1")).toBeInTheDocument();
+	}, 15000);
+
+	it("keeps Refresh local when auto-resync is off", async () => {
+		const user = userEvent.setup();
+		mocks.listGamesPage.mockResolvedValue({
+			data: games(20, "a"),
+			nextCursor: "cursor-2",
+		});
+
+		render(<GameLibrary />);
+		await settle();
+		await screen.findByText("Page 1");
+		mocks.listGamesPage.mockClear();
+
+		await user.click(screen.getByRole("button", { name: /refresh/i }));
+
+		await waitFor(() => expect(mocks.listGamesPage).toHaveBeenCalledTimes(1));
+		expect(mocks.syncGames).not.toHaveBeenCalled();
+	}, 15000);
+
+	it("resyncs before loading the page when Refresh is pressed", async () => {
+		const user = userEvent.setup();
+		setAutoResyncPreference(true);
+		mocks.syncGames.mockResolvedValue({ imported: 2, skipped: 18 });
+		mocks.listGamesPage.mockResolvedValue({
+			data: games(20, "a"),
+			nextCursor: "cursor-2",
+		});
+
+		render(<GameLibrary />);
+		await settle();
+		await screen.findByText("Page 1");
+		mocks.listGamesPage.mockClear();
+
+		await user.click(screen.getByRole("button", { name: /refresh/i }));
+
+		await waitFor(() => expect(mocks.listGamesPage).toHaveBeenCalledTimes(1));
+		expect(mocks.syncGames).toHaveBeenCalledWith("user-1", "LICHESS", "anna");
+		expect(mocks.syncGames.mock.invocationCallOrder[0]).toBeLessThan(
+			mocks.listGamesPage.mock.invocationCallOrder[0],
+		);
+		expect(
+			await screen.findByText(/Resynced 1 of 1 account/),
+		).toBeInTheDocument();
+	}, 15000);
+
+	it("resyncs once when the route enters the library", async () => {
+		setAutoResyncPreference(true);
+		recordPathname("/settings");
+		recordPathname("/library");
+		mocks.syncGames.mockResolvedValue({ imported: 2, skipped: 18 });
+		mocks.listGamesPage.mockResolvedValue({
+			data: games(20, "a"),
+			nextCursor: "cursor-2",
+		});
+
+		render(<GameLibrary />);
+
+		await waitFor(() => expect(mocks.syncGames).toHaveBeenCalledTimes(1));
+		expect(
+			await screen.findByText(/Resynced 1 of 1 account/),
+		).toBeInTheDocument();
+		// The initial page plus one reload after the import.
+		await waitFor(() => expect(mocks.listGamesPage).toHaveBeenCalledTimes(2));
+	}, 15000);
+
+	it("clears the Syncing state and reloads after a StrictMode remount", async () => {
+		setAutoResyncPreference(true);
+		recordPathname("/settings");
+		recordPathname("/library");
+		mocks.syncGames.mockResolvedValue({ imported: 2, skipped: 18 });
+		mocks.listGamesPage.mockResolvedValue({
+			data: games(20, "a"),
+			nextCursor: null,
+		});
+
+		render(
+			<StrictMode>
+				<GameLibrary />
+			</StrictMode>,
+		);
+
+		await waitFor(() => expect(mocks.syncGames).toHaveBeenCalledTimes(1));
+		const syncOrder = mocks.syncGames.mock.invocationCallOrder[0];
+		const lastLoad = () => {
+			const order = mocks.listGamesPage.mock.invocationCallOrder;
+			return order[order.length - 1];
+		};
+
+		// The import reloads the page even though the mount was torn down and
+		// recreated, and the button is handed back instead of staying disabled.
+		await waitFor(() => expect(lastLoad()).toBeGreaterThan(syncOrder));
+		expect(
+			await screen.findByRole("button", { name: /refresh/i }),
+		).toBeEnabled();
+	}, 15000);
+
+	it("does not resync on library entry when auto-resync is off", async () => {
+		recordPathname("/settings");
+		recordPathname("/library");
+		mocks.listGamesPage.mockResolvedValue({
+			data: games(20, "a"),
+			nextCursor: "cursor-2",
+		});
+
+		render(<GameLibrary />);
+		await settle();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(mocks.syncGames).not.toHaveBeenCalled();
+		expect(mocks.listGamesPage).toHaveBeenCalledTimes(1);
 	}, 15000);
 
 	it("keeps the signed-out library on labelled sample data", async () => {

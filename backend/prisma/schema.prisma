@@ -51,6 +51,7 @@ model User {
   progressSnapshots ProgressSnapshot[]
   coachingGoals  CoachingGoal[]
   puzzleAttempts PuzzleAttempt[]
+  puzzleSolveSessions PuzzleSolveSession[]
 }
 
 model Game {
@@ -194,6 +195,7 @@ model Puzzle {
   createdAt   DateTime @default(now())
 
   attempts PuzzleAttempt[]
+  solveSessions PuzzleSolveSession[]
 
   @@index([rating])
 }
@@ -213,6 +215,32 @@ model PuzzleAttempt {
   puzzle Puzzle @relation(fields: [puzzleId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+  @@index([puzzleId])
+}
+
+/// One server-owned solve of one puzzle. Created by `GET /api/puzzles/next`,
+/// advanced by attempts, and terminal exactly once (solved or abandoned).
+model PuzzleSolveSession {
+  id          String   @id @default(cuid())
+  userId      String
+  puzzleId    String
+  status      PuzzleSessionStatus @default(ACTIVE)
+  startedAt   DateTime @default(now())
+  /// Set when the session becomes SOLVED or ABANDONED.
+  completedAt DateTime?
+  /// Index into the stored solution `steps` of the player's next move.
+  step        Int      @default(1)
+  wrongMoves  Int      @default(0)
+  /// Highest hint level revealed (0 = none, 1..3 progressive).
+  hintLevel   Int      @default(0)
+  /// Server-measured duration, set when the session ends.
+  durationMs  Int?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  puzzle Puzzle @relation(fields: [puzzleId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([userId, startedAt])
   @@index([puzzleId])
 }
 
@@ -287,6 +315,12 @@ enum MoveClassification {
   BLUNDER
   BRILLIANT
   BOOK
+}
+
+enum PuzzleSessionStatus {
+  ACTIVE
+  SOLVED
+  ABANDONED
 }
 
 enum GoalStatus {

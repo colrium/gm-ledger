@@ -7,7 +7,7 @@ export class TimelineQueryDto {
   @IsString()
   userId!: string;
 
-  @ApiProperty({ required: false, minimum: 1, maximum: 365, default: 90 })
+  @ApiProperty({ required: false, minimum: 1, maximum: 365, default: 20 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()

@@ -7,6 +7,7 @@ import { PuzzleSolver } from "./PuzzleSolver";
 const mocks = vi.hoisted(() => ({
 	next: vi.fn(),
 	attempt: vi.fn(),
+	hint: vi.fn(),
 	stats: vi.fn(),
 }));
 
@@ -24,6 +25,7 @@ vi.mock("@/app/lib/puzzlesApi", () => {
 		puzzlesApi: {
 			next: mocks.next,
 			attempt: mocks.attempt,
+			hint: mocks.hint,
 			stats: mocks.stats,
 		},
 	};
@@ -38,6 +40,14 @@ const fenAfterE5 = (() => {
 	return chess.fen();
 })();
 
+const SESSION = {
+	sessionId: "s1",
+	status: "ACTIVE" as const,
+	elapsedMs: 0,
+	wrongMoves: 0,
+	hintsUsed: 0,
+};
+
 const PUZZLE = {
 	id: "p1",
 	fen: START,
@@ -47,7 +57,20 @@ const PUZZLE = {
 	gameUrl: null,
 	openingTags: [],
 	moveCount: 1,
+	sessionId: "s1",
+	session: SESSION,
 };
+
+function attemptResult(overrides: Record<string, unknown> = {}) {
+	return {
+		correct: false,
+		reply: null,
+		solved: false,
+		retries: 1,
+		session: { ...SESSION, wrongMoves: 1 },
+		...overrides,
+	};
+}
 
 const STATS = {
 	rating: 1216,
@@ -74,6 +97,7 @@ describe("PuzzleSolver", () => {
 	beforeEach(() => {
 		mocks.next.mockReset();
 		mocks.attempt.mockReset();
+		mocks.hint.mockReset();
 		mocks.stats.mockReset();
 		mocks.next.mockResolvedValue(PUZZLE);
 		mocks.stats.mockResolvedValue(STATS);
@@ -81,12 +105,7 @@ describe("PuzzleSolver", () => {
 
 	it("refuses a wrong move without advancing the board", async () => {
 		const user = userEvent.setup();
-		mocks.attempt.mockResolvedValue({
-			correct: false,
-			reply: null,
-			solved: false,
-			retries: 1,
-		});
+		mocks.attempt.mockResolvedValue(attemptResult());
 
 		render(<PuzzleSolver />);
 		await waitFor(() =>
@@ -97,9 +116,9 @@ describe("PuzzleSolver", () => {
 
 		await waitFor(() =>
 			expect(mocks.attempt).toHaveBeenCalledWith("p1", {
+				sessionId: "s1",
 				fen: START,
 				move: "a2a3",
-				durationMs: expect.any(Number) as number,
 			}),
 		);
 		expect(
@@ -113,12 +132,14 @@ describe("PuzzleSolver", () => {
 
 	it("applies the server's reply after a correct move", async () => {
 		const user = userEvent.setup();
-		mocks.attempt.mockResolvedValue({
-			correct: true,
-			reply: { uci: "e7e5", san: "e5", fen: fenAfterE5 },
-			solved: false,
-			retries: 0,
-		});
+		mocks.attempt.mockResolvedValue(
+			attemptResult({
+				correct: true,
+				reply: { uci: "e7e5", san: "e5", fen: fenAfterE5 },
+				retries: 0,
+				session: SESSION,
+			}),
+		);
 
 		render(<PuzzleSolver />);
 		await waitFor(() =>
@@ -135,16 +156,25 @@ describe("PuzzleSolver", () => {
 
 	it("shows the solution and advances to the next puzzle when solved", async () => {
 		const user = userEvent.setup();
-		mocks.attempt.mockResolvedValue({
-			correct: true,
-			reply: null,
-			solved: true,
-			retries: 2,
-			solution: [
-				{ san: "e4", uci: "e2e4" },
-				{ san: "e5", uci: "e7e5" },
-			],
-		});
+		mocks.attempt.mockResolvedValue(
+			attemptResult({
+				correct: true,
+				reply: null,
+				solved: true,
+				retries: 2,
+				durationMs: 12_000,
+				session: {
+					...SESSION,
+					status: "SOLVED",
+					elapsedMs: 12_000,
+					hintsUsed: 1,
+				},
+				solution: [
+					{ san: "e4", uci: "e2e4" },
+					{ san: "e5", uci: "e7e5" },
+				],
+			}),
+		);
 
 		render(<PuzzleSolver />);
 		await waitFor(() =>
@@ -155,13 +185,105 @@ describe("PuzzleSolver", () => {
 
 		expect(await screen.findByText("Solved.")).toBeInTheDocument();
 		expect(screen.getByText(/after 2 retries/)).toBeInTheDocument();
+		expect(
+			screen.getByText(/Solved in 0:12 after 2 retries, 1 hint used/),
+		).toBeInTheDocument();
 		expect(screen.getByText("e4")).toBeInTheDocument();
 
 		await user.click(screen.getAllByRole("button", { name: "Next puzzle" })[0]!);
 		await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(2));
 	});
 
-	it("explains an empty puzzle set instead of showing a board", async () => {
+	it("requests one hint per click and highlights the returned square", async () => {
+		const user = userEvent.setup();
+		mocks.hint
+			.mockResolvedValueOnce({
+				level: 1,
+				text: "The tactical idea is a fork.",
+				square: null,
+				session: { ...SESSION, hintsUsed: 1 },
+			})
+			.mockResolvedValueOnce({
+				level: 2,
+				text: "The piece to move is on e2.",
+				square: "e2",
+				session: { ...SESSION, hintsUsed: 2 },
+			});
+
+		render(<PuzzleSolver />);
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="e2"]')).toBeInTheDocument(),
+		);
+
+		await user.click(screen.getByRole("button", { name: /^Hint/ }));
+		expect(
+			await screen.findByText("The tactical idea is a fork."),
+		).toBeInTheDocument();
+		expect(mocks.hint).toHaveBeenCalledTimes(1);
+		expect(mocks.hint).toHaveBeenCalledWith("p1", "s1");
+
+		await user.click(screen.getByRole("button", { name: /^Hint/ }));
+		expect(
+			await screen.findByText("The piece to move is on e2."),
+		).toBeInTheDocument();
+		expect(mocks.hint).toHaveBeenCalledTimes(2);
+		expect(
+			document
+				.querySelector('[data-square="e2"]')
+				?.className.includes("square-hint"),
+		).toBe(true);
+		expect(
+			screen.getByRole("button", { name: /^Hint/ }),
+		).toHaveTextContent("1 left");
+	});
+
+	it("disables the hint action once all levels are used", async () => {
+		mocks.next.mockResolvedValue({
+			...PUZZLE,
+			session: { ...SESSION, hintsUsed: 3 },
+		});
+
+		render(<PuzzleSolver />);
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="e2"]')).toBeInTheDocument(),
+		);
+
+		expect(screen.getByRole("button", { name: /^Hint/ })).toBeDisabled();
+		expect(mocks.hint).not.toHaveBeenCalled();
+	});
+
+	it("shows the server's live metrics and resets the timer on Next", async () => {
+		const user = userEvent.setup();
+		mocks.next
+			.mockResolvedValueOnce({
+				...PUZZLE,
+				session: { ...SESSION, elapsedMs: 5000, wrongMoves: 2, hintsUsed: 1 },
+			})
+			.mockResolvedValueOnce({
+				...PUZZLE,
+				sessionId: "s2",
+				session: { ...SESSION, sessionId: "s2" },
+			});
+
+		render(<PuzzleSolver />);
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="e2"]')).toBeInTheDocument(),
+		);
+
+		expect(screen.getByLabelText(/Elapsed/)).toHaveTextContent("0:05");
+		expect(screen.getByText("Wrong moves").nextSibling).toHaveTextContent("2");
+		expect(screen.getByText("Hints used").nextSibling).toHaveTextContent("1");
+
+		await user.click(
+			screen.getAllByRole("button", { name: "Next puzzle" })[0]!,
+		);
+		await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(2));
+		await waitFor(() =>
+			expect(screen.getByLabelText(/Elapsed/)).toHaveTextContent("0:00"),
+		);
+	});
+
+	it("shows an empty puzzle set instead of a board", async () => {
 		const { PuzzleApiError } = await import("@/app/lib/puzzlesApi");
 		mocks.next.mockRejectedValue(
 			new PuzzleApiError("No puzzles available: run `npm run puzzles:import`"),

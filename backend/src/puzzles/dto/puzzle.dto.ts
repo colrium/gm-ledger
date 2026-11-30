@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsInt,
+  MinLength,
   IsOptional,
   IsString,
   Matches,
@@ -36,6 +37,11 @@ export class NextPuzzleQueryDto {
 }
 
 export class PuzzleAttemptDto {
+  @ApiProperty({ description: 'Session id returned by GET /api/puzzles/next' })
+  @IsString()
+  @MinLength(1)
+  sessionId!: string;
+
   @ApiProperty({
     description: 'Position the move was played in (the FEN the client shows).',
     example: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
@@ -49,12 +55,11 @@ export class PuzzleAttemptDto {
     message: 'move must be UCI (e.g. g1f3 or e7e8q)',
   })
   move!: string;
+}
 
-  @ApiProperty({ required: false, description: 'Time spent on this attempt, ms' })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(3_600_000)
-  durationMs?: number;
+export class PuzzleHintDto {
+  @ApiProperty({ description: 'Session id returned by GET /api/puzzles/next' })
+  @IsString()
+  @MinLength(1)
+  sessionId!: string;
 }

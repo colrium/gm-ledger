@@ -19,10 +19,16 @@ export interface UpdateGoalInput {
 export class GoalsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(userId: string, status?: GoalStatus) {
+  /**
+   * Newest goals first. Bounded like every other collection: 20 by default,
+   * 100 when a caller asks for a larger page. There is no cursor because a
+   * goal list is short-lived and the product never needs an archive walk.
+   */
+  list(userId: string, status?: GoalStatus, take = 20) {
     return this.prisma.coachingGoal.findMany({
       where: { userId, ...(status ? { status } : {}) },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(Math.max(Math.trunc(take), 1), 100),
     });
   }
 

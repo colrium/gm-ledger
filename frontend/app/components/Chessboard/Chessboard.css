@@ -353,3 +353,12 @@
 		font-size: 32px;
 	}
 }
+
+/* Puzzle hint: one square named by the server hint, in the accent colour. */
+.chessboard-square.square-hint::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border: 3px solid var(--accent);
+	pointer-events: none;
+}

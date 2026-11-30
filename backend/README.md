@@ -93,7 +93,7 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | GET    | `/api/openings`           | List known opening lines                 |
 | GET    | `/api/openings/search`    | Search openings by name/ECO              |
 | GET    | `/api/openings/detect`    | Detect opening from SAN move list        |
-| GET    | `/api/games`              | List games (cursor page + filters)       |
+| GET    | `/api/games`              | Page the library: 20 rows by default, cursor, filters, `sort=playedAt&dir=asc\|desc` |
 | POST   | `/api/games`              | Store a game (validated PGN)             |
 | GET    | `/api/games/:id`          | Game detail incl. account + analysis     |
 | DELETE | `/api/games/:id`          | Delete a game                            |
@@ -101,24 +101,53 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/analysis/:gameId/cancel` | Cancel a queued/running analysis      |
 | POST   | `/api/analysis/batch`     | Queue up to 20 games (`202`)             |
 | GET    | `/api/analysis/:gameId`   | Analysis result incl. per-move data      |
-| GET    | `/api/progress/timeline`  | Progress snapshots for charts            |
+| GET    | `/api/progress/timeline`  | Progress snapshots for charts (`take` 1-365, default 20) |
 | GET    | `/api/progress/summary`   | Aggregate stats over a window            |
 | GET    | `/api/progress/coaching`  | Cached patterns + ranked weaknesses + suggestions |
 | POST   | `/api/progress/snapshot`  | Record today's snapshot (skipped if no games today) |
 | POST   | `/api/progress/backfill`  | Rebuild daily snapshots from game dates  |
-| GET    | `/api/goals`              | List coaching goals (`status` filter)    |
+| GET    | `/api/goals`              | List coaching goals (`status` filter, `take` max 100) |
 | POST   | `/api/goals`              | Create a coaching goal                   |
 | PATCH  | `/api/goals/:id`          | Update a coaching goal                   |
 | DELETE | `/api/goals/:id`          | Delete a coaching goal                   |
-| GET    | `/api/platforms`          | List linked accounts (`hasToken`, game counts) |
+| GET    | `/api/platforms`          | List linked accounts (`hasToken`, game counts, `take` max 50) |
 | DELETE | `/api/platforms/:id`      | Unlink an account and its imported games |
 | POST   | `/api/platforms/link`     | Link a chess.com/Lichess account         |
 | POST   | `/api/platforms/sync`     | Import a player's games (whole archive on the first sync) |
 | POST   | `/api/platforms/token`    | Store a Lichess OAuth token (private games) |
 | DELETE | `/api/platforms/token`    | Remove the stored platform token         |
-| GET    | `/api/puzzles/next`       | Next unsolved puzzle (theme/rating filters) |
-| POST   | `/api/puzzles/:id/attempt` | Judge a move against the stored solution |
-| GET    | `/api/puzzles/stats`      | Solved count, streak, rating, themes     |
+| GET    | `/api/puzzles/next`       | Next unsolved puzzle + a server-owned solve session |
+| POST   | `/api/puzzles/:id/attempt` | Judge a move in a solve session (`sessionId` required) |
+| POST   | `/api/puzzles/:id/hint`   | Reveal the next hint level (1-3) for the current solve |
+| GET    | `/api/puzzles/stats`      | Solved/streak/rating, session counts, timing, themes |
+
+## Bounded collections
+
+Every authenticated collection is bounded. Details, defaults and the full
+audit live in [`docs/pagination.md`](docs/pagination.md).
+
+- `GET /api/games` is one user-owned stream across all linked accounts. It
+  returns `{ data, nextCursor }`, ordered by `(playedAt, id)` with missing
+  dates last. `take` defaults to **20** (maximum **100**); `nextCursor` is
+  null on the last page. Pass `accountId` to scope to one linked account.
+  Filters: `platform`, `timeClass`, `result`, `opening` (substring),
+  `since`, `until`. One sort key, `sort=playedAt`, with `dir=asc|desc`.
+  An unknown sort or a cursor issued for another sort/direction is a `400`.
+- `/api/goals` defaults to 20 goals (max 100); `/api/platforms` defaults to
+  20 accounts (max 50); `/api/progress/timeline` defaults to 20 snapshots
+  (max 365). Charts ask for the window they draw explicitly.
+
+```bash
+# First page (20 newest games for the signed-in user)
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:3001/api/games"
+
+# Next page
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:3001/api/games?cursor=$CURSOR"
+
+# Filtered, ascending, larger page
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:3001/api/games?platform=LICHESS&timeClass=BLITZ&opening=sicilian&sort=playedAt&dir=asc&take=50"
+```
 
 ## Puzzles
 
@@ -133,7 +162,37 @@ file is never committed. `Puzzle.fen` is the position *before* the opponent's
 setup move; `Puzzle.moves` is the full UCI line, so the player's first move is
 index 1. `POST /api/puzzles/:id/attempt` replays that line with chess.js — a
 wrong move is never accepted, and only wrong moves plus the final solve are
-persisted. The user's `puzzleRating` moves on a solve only (win-only Elo, K=32).
+persisted.
+
+### Solve sessions
+
+`GET /api/puzzles/next` opens a `PuzzleSolveSession` and returns its
+`sessionId` plus current metrics (`elapsedMs`, `wrongMoves`, `hintsUsed`).
+Any other ACTIVE session for that user is abandoned (status `ABANDONED`,
+final duration recorded). A session is valid for **two hours**; after that the
+next attempt answers `410` and marks it abandoned. An attempt or hint for
+another user's session is `403`; a session for another puzzle is `404`; a
+finished session is `409`.
+
+Every `POST /api/puzzles/:id/attempt` body is
+`{ sessionId, fen, move }`. The server checks the FEN against the session's
+current step and measures the duration from `startedAt`; a client-supplied
+duration is not accepted. The final correct move completes the session exactly
+once and returns `{ solved, durationMs, solution, session }`.
+
+`POST /api/puzzles/:id/hint` body is `{ sessionId }`. Levels are progressive
+and reveal only the current step:
+
+1. the idea (mate, capture, promotion, castling, check, or the puzzle theme),
+2. the source square,
+3. the destination square.
+
+No full UCI line or future move is returned. A solve with hint level 3
+(destination revealed) is recorded but does not change the rating. Levels 1-2
+still earn the normal win-only Elo (K=32). `GET /api/puzzles/stats` reports
+`attempts` (event rows) separately from `sessions`, `wrongMoves`,
+`averageSolveMs` and `averageHintsPerSolve`, so solved puzzles, sessions and
+wrong tries are never conflated.
 
 WebSocket (Socket.IO, same port, progress only — authenticated):
 

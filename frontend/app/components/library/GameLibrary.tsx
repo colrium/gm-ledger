@@ -2,22 +2,22 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PaginationState, SortingState } from "@tanstack/react-table";
 import { Icon } from "@/app/components/icons";
-import { api, type GameSummary } from "@/app/lib/api";
-import { startBatchAnalysis } from "@/app/lib/analysisApi";
 import {
-	endReasonLabel,
-	resultLabel,
-	resultToneClass,
-} from "@/app/lib/gameResult";
+	api,
+	type GameResult,
+	type GameSummary,
+	type PlatformName,
+} from "@/app/lib/api";
+import { startBatchAnalysis } from "@/app/lib/analysisApi";
 import { SAMPLE_LIBRARY } from "@/app/lib/sampleData";
 import { toLinkedAccounts } from "@/app/lib/linkedAccounts";
 import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
 import {
-	Badge,
 	Button,
+	DataTable,
 	EmptyState,
-	Input,
 	Message,
 	Panel,
 	PanelBody,
@@ -25,9 +25,13 @@ import {
 	SampleNotice,
 	Skeleton,
 } from "@/app/components/ui";
+import { gameColumns } from "./gameColumns";
 
 type SpeedFilter = "all" | "BULLET" | "BLITZ" | "RAPID" | "CLASSICAL";
-type SortKey = "playedAt" | "openingName" | "timeClass";
+type PlatformFilter = "all" | PlatformName;
+type ResultFilter = "all" | GameResult;
+
+const PAGE_SIZE = 20;
 
 const SPEEDS: { id: SpeedFilter; label: string }[] = [
 	{ id: "all", label: "All" },
@@ -37,7 +41,14 @@ const SPEEDS: { id: SpeedFilter; label: string }[] = [
 	{ id: "CLASSICAL", label: "Classical" },
 ];
 
-/** One segmented control, used for both filter rows. */
+const RESULTS: { id: ResultFilter; label: string }[] = [
+	{ id: "all", label: "Any result" },
+	{ id: "WIN", label: "Win" },
+	{ id: "LOSS", label: "Loss" },
+	{ id: "DRAW", label: "Draw" },
+];
+
+/** One segmented control, used for the time-class filter. */
 function Segmented<T extends string>({
 	options,
 	value,
@@ -79,48 +90,86 @@ function Segmented<T extends string>({
 	);
 }
 
+function sampleResult(score: string): GameResult {
+	if (score.startsWith("1")) return "WIN";
+	if (score.startsWith("0")) return "LOSS";
+	return "DRAW";
+}
+
+const SAMPLE_ROWS: GameSummary[] = SAMPLE_LIBRARY.map((game) => ({
+	id: game.id,
+	platform: "CHESS_COM",
+	externalId: game.id,
+	timeClass: game.timeClass,
+	whiteUsername: game.white,
+	blackUsername: game.black,
+	result: sampleResult(game.result),
+	endReason: game.endReason,
+	openingName: game.opening,
+	playedAt: game.playedAt,
+	hasAnalysis: game.hasAnalysis,
+	analysisStatus: game.hasAnalysis ? "COMPLETED" : null,
+}));
+
 /**
- * Game library: the imported archive as a sortable table, with filters that
- * scope exactly what the table shows. Every state is written out: unlinked,
- * unloaded, loading, failed, or filtered to nothing.
+ * Game library: one page of the signed-in user's imported archive, fetched
+ * from the server-scoped stream. Filters, sort and pagination all happen in
+ * the backend; this component never walks the whole archive and never slices
+ * a page it was given.
+ *
+ * Every state is written out: signed out / unlinked, hydrating, loading,
+ * failed, filtered to nothing, or a page of games.
  */
 export function GameLibrary() {
 	const accounts = useLinkedAccounts();
 	const { userId, setAccounts } = useAccountStore();
 	const [hydrating, setHydrating] = useState(false);
-	const [games, setGames] = useState<GameSummary[] | null>(null);
+	const [page, setPage] = useState<{
+		data: GameSummary[];
+		nextCursor: string | null;
+	} | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [loadedFor, setLoadedFor] = useState<string>("");
+	const [refreshToken, setRefreshToken] = useState(0);
 	const [batch, setBatch] = useState<{ queued: number } | null>(null);
 	const [batchError, setBatchError] = useState<string | null>(null);
 	const [queueing, setQueueing] = useState(false);
-	const loadInFlight = useRef<Promise<void> | null>(null);
+	const loadInFlight = useRef(0);
 
+	const [platform, setPlatform] = useState<PlatformFilter>("all");
 	const [speedFilter, setSpeedFilter] = useState<SpeedFilter>("all");
+	const [resultFilter, setResultFilter] = useState<ResultFilter>("all");
 	const [query, setQuery] = useState("");
-	const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({
-		key: "playedAt",
-		dir: "desc",
+	const [openingQuery, setOpeningQuery] = useState("");
+	const [sorting, setSorting] = useState<SortingState>([
+		{ id: "playedAt", desc: true },
+	]);
+	const [pagination, setPagination] = useState<PaginationState>({
+		pageIndex: 0,
+		pageSize: PAGE_SIZE,
 	});
-	/** Rendered rows: the whole imported archive is loaded, shown 100 at a time. */
-	const [visible, setVisible] = useState(100);
+	/** Cursor per page index; index 0 is always a fresh first page. */
+	const [cursors, setCursors] = useState<(string | null)[]>([null]);
 
+	const resetPage = useCallback(() => {
+		setPagination((state) => ({ ...state, pageIndex: 0 }));
+		setCursors([null]);
+	}, []);
+	const cursor = cursors[pagination.pageIndex] ?? null;
+	const pageIndex = pagination.pageIndex;
+	const pageSize = pagination.pageSize;
+	const sortDesc = sorting[0]?.desc !== false;
+
+	/** Debounce text before it becomes a first-page request. */
 	useEffect(() => {
-		setVisible(100);
-	}, [loadedFor, speedFilter, query, sort.key, sort.dir]);
-
-	const accountKey = useMemo(
-		() =>
-			accounts
-				.map(
-					(a) =>
-						`${a.platform === "CHESS_COM" ? "chess.com" : "Lichess"} · ${a.username}`,
-				)
-				.sort()
-				.join(" + "),
-		[accounts],
-	);
+		const next = query.trim();
+		if (next === openingQuery) return;
+		const timer = setTimeout(() => {
+			setOpeningQuery(next);
+			resetPage();
+		}, 300);
+		return () => clearTimeout(timer);
+	}, [query, openingQuery, resetPage]);
 
 	/**
 	 * A fresh browser has an empty local cache even while the server knows the
@@ -137,7 +186,7 @@ export function GameLibrary() {
 				if (!cancelled) setAccounts(toLinkedAccounts(rows));
 			})
 			.catch(() => {
-				/* offline: the unlinked state stays, as before */
+				/* offline: the unlinked state stays */
 			})
 			.finally(() => {
 				if (!cancelled) setHydrating(false);
@@ -147,81 +196,94 @@ export function GameLibrary() {
 		};
 	}, [userId, accounts.length, setAccounts]);
 
-	/**
-	 * Read every linked account, not just the first: connecting a second
-	 * platform must not hide the games imported through it.
-	 */
-	const load = useCallback(async () => {
-		if (accounts.length === 0) return;
-		if (loadInFlight.current) return loadInFlight.current;
+	/** Fetch exactly one page for the current cursor and filters. */
+	useEffect(() => {
+		if (!userId) {
+			setPage(null);
+			setLoading(false);
+			return;
+		}
+		let cancelled = false;
+		const requestId = ++loadInFlight.current;
+		setLoading(true);
+		setError(null);
 
-		const request = (async () => {
-			setLoading(true);
-			setError(null);
-			try {
-				const pages = await Promise.all(
-					accounts.map((a) => api.listGames(a.accountId ?? a.username)),
-				);
-				const seen = new Set<string>();
-				const list = pages.flat().filter((g) => {
-					if (seen.has(g.id)) return false;
-					seen.add(g.id);
-					return true;
+		api
+			.listGamesPage({
+				cursor,
+				take: pageSize,
+				platform: platform === "all" ? undefined : platform,
+				timeClass: speedFilter === "all" ? undefined : speedFilter,
+				result: resultFilter === "all" ? undefined : resultFilter,
+				opening: openingQuery || undefined,
+				sort: "playedAt",
+				dir: sortDesc ? "desc" : "asc",
+			})
+			.then((result) => {
+				if (cancelled || requestId !== loadInFlight.current) return;
+				setPage(result);
+				setCursors((previous) => {
+					const next = previous.slice(0, pageIndex + 1);
+					if (result.nextCursor) next[pageIndex + 1] = result.nextCursor;
+					return next;
 				});
-				setGames(list);
-				setLoadedFor(accountKey);
-			} catch (err) {
+			})
+			.catch((err) => {
+				if (cancelled || requestId !== loadInFlight.current) return;
 				setError(
 					`${(err as Error).message}. Is the backend running, or has this account synced yet?`,
 				);
-				setGames([]);
-			} finally {
-				setLoading(false);
-			}
-		})();
+				setPage({ data: [], nextCursor: null });
+			})
+			.finally(() => {
+				if (!cancelled && requestId === loadInFlight.current) {
+					setLoading(false);
+				}
+			});
 
-		loadInFlight.current = request;
-		try {
-			await request;
-		} finally {
-			if (loadInFlight.current === request) loadInFlight.current = null;
-		}
-	}, [accountKey, accounts]);
+		return () => {
+			cancelled = true;
+		};
+	}, [
+		userId,
+		cursor,
+		pageSize,
+		platform,
+		speedFilter,
+		resultFilter,
+		openingQuery,
+		sortDesc,
+		pageIndex,
+		refreshToken,
+	]);
 
-	/** Games the batch button can start: no completed run and nothing in flight. */
+	const refresh = () => setRefreshToken((n) => n + 1);
+
+	/** Games the batch button can start, scoped to the page on screen. */
 	const unanalysed = useMemo(
 		() =>
-			(games ?? [])
+			(page?.data ?? [])
 				.filter(
-					(g) =>
-						g.analysisStatus !== "COMPLETED" &&
-						g.analysisStatus !== "PENDING" &&
-						g.analysisStatus !== "RUNNING",
+					(game) =>
+						game.analysisStatus !== "COMPLETED" &&
+						game.analysisStatus !== "PENDING" &&
+						game.analysisStatus !== "RUNNING",
 				)
 				.slice(0, 10),
-		[games],
+		[page],
 	);
 
-	/**
-	 * Show the archive as soon as the links are known, including the list just
-	 * hydrated from the server, instead of waiting for a "Load games" click.
-	 */
-	useEffect(() => {
-		if (!accountKey || loadedFor === accountKey) return;
-		void load();
-	}, [accountKey, load, loadedFor]);
-
 	const analyseRecent = async () => {
-		if (unanalysed.length === 0) return;
+		if (unanalysed.length === 0 || !page) return;
 		setQueueing(true);
 		setBatchError(null);
 		setBatch(null);
 		try {
-			const result = await startBatchAnalysis(
-				unanalysed.map((g) => g.id),
-			);
+			const result = await startBatchAnalysis(unanalysed.map((g) => g.id));
 			setBatch(result);
-			await load();
+			// One deliberate refresh: the queue is asynchronous, so polling is
+			// not restored just to watch the badges change.
+			refresh();
 		} catch (err) {
 			setBatchError((err as Error).message);
 		} finally {
@@ -229,529 +291,250 @@ export function GameLibrary() {
 		}
 	};
 
-	/** The library's one status vocabulary, shared with the analysis panel. */
-	const analysisCell = (game: GameSummary) => {
-		switch (game.analysisStatus) {
-			case "COMPLETED":
-				return <Badge tone="best">Analyzed</Badge>;
-			case "RUNNING":
-				return <Badge tone="accent">Running</Badge>;
-			case "PENDING":
-				return <Badge>Queued</Badge>;
-			case "FAILED":
-				return <Badge tone="blunder">Failed</Badge>;
-			case "CANCELLED":
-				return <Badge tone="inaccuracy">Cancelled</Badge>;
-			default:
-				return <span className="text-xs text-dim">Not yet</span>;
+	const onPaginationChange = (updater: Parameters<typeof setPagination>[0]) => {
+		const next =
+			typeof updater === "function" ? updater(pagination) : updater;
+		if (next.pageSize !== pageSize) {
+			setPagination({ pageIndex: 0, pageSize: next.pageSize });
+			setCursors([null]);
+			return;
 		}
+		setPagination(next);
 	};
 
-	const filtered = useMemo(() => {
-		const rows = (games ?? []).filter((g) => {
-			if (
-				speedFilter !== "all" &&
-				(g.timeClass ?? "").toUpperCase() !== speedFilter
-			)
-				return false;
-			if (query) {
-				const q = query.toLowerCase();
-				const haystack =
-					`${g.whiteUsername ?? ""} ${g.blackUsername ?? ""} ${
-						g.openingName ?? ""
-					}`.toLowerCase();
-				if (!haystack.includes(q)) return false;
-			}
-			return true;
-		});
+	const onSortingChange = (updater: Parameters<typeof setSorting>[0]) => {
+		const next = typeof updater === "function" ? updater(sorting) : updater;
+		// The server has exactly one order; never leave the table "unsorted"
+		// while the rows still arrive in the previous direction.
+		setSorting(next.length > 0 ? next : [{ id: "playedAt", desc: true }]);
+		resetPage();
+	};
 
-		const dir = sort.dir === "asc" ? 1 : -1;
-		return rows.sort((a, b) => {
-			const av = String(a[sort.key] ?? "");
-			const bv = String(b[sort.key] ?? "");
-			return av.localeCompare(bv) * dir;
-		});
-	}, [games, speedFilter, query, sort]);
+	const signedOut = !userId;
+	const unlinked = !signedOut && !hydrating && accounts.length === 0;
 
-	const sortHeader = (
-		key: SortKey,
-		label: string,
-		align: "left" | "right" = "left",
-	) => {
-		const active = sort.key === key;
+	if (signedOut || unlinked) {
 		return (
-			<th
-				scope="col"
-				aria-sort={
-					active
-						? sort.dir === "asc"
-							? "ascending"
-							: "descending"
-						: "none"
-				}
-				className={`px-3 py-2 font-medium ${align === "right" ? "text-right" : "text-left"}`}
-			>
-				<button
-					type="button"
-					onClick={() =>
-						setSort((s) =>
-							s.key === key
-								? { key, dir: s.dir === "asc" ? "desc" : "asc" }
-								: {
-										key,
-										dir:
-											key === "playedAt" ? "desc" : "asc",
-									},
-						)
+			<div className="flex flex-col gap-4">
+				<EmptyState
+					title={signedOut ? "Sign in to see your games" : "No linked account yet"}
+					body={
+						signedOut
+							? "Your library is private to your account. Sign in from the top bar, then connect chess.com or Lichess."
+							: "GML reads your games from chess.com or Lichess. Connect a public username to import them: no password, ever."
 					}
-					className={`inline-flex items-center gap-1 text-[11px] uppercase tracking-[0.08em] transition-colors hover:text-ink ${
-						active ? "text-ink" : "text-dim"
-					}`}
-				>
-					{label}
-					<Icon
-						name="sort"
-						size={12}
-						className={`${
-							active
-								? `text-accent ${sort.dir === "asc" ? "rotate-180" : ""}`
-								: "opacity-40"
-						}`}
-					/>
-				</button>
-			</th>
-		);
-	};
-
-	return (
-		<div className="flex flex-col gap-4">
-			{accounts.length === 0 && !hydrating ? (
-				<>
-					<EmptyState
-						title="No linked account yet"
-						body="GML reads your games from chess.com or Lichess. Connect a public username to import them: no password, ever."
-						action={
+					action={
+						signedOut ? undefined : (
 							<Link href="/settings">
 								<Button size="sm" variant="primary">
 									Connect a platform
 								</Button>
 							</Link>
+						)
+					}
+				/>
+
+				<Panel>
+					<PanelHeader
+						action={
+							<Link href="/analyze">
+								<span className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
+									Open study game
+									<Icon name="next" size={12} />
+								</span>
+							</Link>
 						}
-					/>
-
-					{/* The table is the point of this screen, so it ships with
-					    sample rows rather than waiting for an account. */}
-					<Panel>
-						<PanelHeader
-							action={
-								<Link href="/analyze">
-									<span className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
-										Open study game
-										<Icon name="next" size={12} />
-									</span>
-								</Link>
-							}
-						>
-							Archive
-						</PanelHeader>
-						<PanelBody className="px-0 py-0">
-							<div className="px-4 pt-4">
+					>
+						Archive
+					</PanelHeader>
+					<PanelBody className="px-0 py-0">
+						<DataTable
+							columns={gameColumns}
+							data={SAMPLE_ROWS}
+							label="Sample games"
+							searchPlaceholder="Search sample opening"
+							enableClientSearch
+							enableSorting
+							notice={
 								<SampleNotice>
-									Synthetic games shown for layout only. No
-									account is connected and nothing here is a
-									real player&apos;s record.
+									Synthetic games shown for layout only. No account is
+									connected and nothing here is a real player&apos;s record.
 								</SampleNotice>
-							</div>
-							<div className="overflow-x-auto">
-								<table className="w-full border-collapse text-sm">
-									<thead className="border-y border-seam">
-										<tr className="text-dim">
-											<th
-												scope="col"
-												className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-											>
-												Played
-											</th>
-											<th
-												scope="col"
-												className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-											>
-												Game
-											</th>
-											<th
-												scope="col"
-												className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-											>
-																															Result
-																														</th>
-																														<th
-																															scope="col"
-																															className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-																														>
-																															Detail
-																														</th>
-																														<th
-																															scope="col"
-																															className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-																														>
-																															Opening
-											</th>
-											<th
-												scope="col"
-												className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-											>
-												Class
-											</th>
-											<th
-												scope="col"
-												className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-											>
-												Analysis
-											</th>
-											<th
-												scope="col"
-												className="px-3 py-2 text-right text-[11px] font-medium uppercase tracking-[0.08em]"
-											>
-												<span className="sr-only">
-													Open
-												</span>
-											</th>
-										</tr>
-									</thead>
-									<tbody className="divide-y divide-seam">
-										{SAMPLE_LIBRARY.map((g) => (
-											<tr
-												key={g.id}
-												className="transition-colors hover:bg-raised/60"
-											>
-												<td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-dim">
-													{new Date(
-														g.playedAt,
-													).toLocaleDateString(
-														undefined,
-														{
-															month: "short",
-															day: "numeric",
-															year: "2-digit",
-														},
-													)}
-												</td>
-												<td className="max-w-64 px-3 py-2">
-													<span className="block truncate text-ink">
-														{g.white} vs {g.black}
-													</span>
-												</td>
-												<td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted">
-													{g.result}
-												</td>
-												<td className="max-w-40 px-3 py-2 text-xs text-muted">
-													<span className="block truncate">
-												{endReasonLabel(g.endReason) ?? "Not available"}
-													</span>
-												</td>
-												<td className="max-w-56 px-3 py-2">
-													<span className="block truncate text-muted">
-														{g.opening}
-													</span>
-												</td>
-												<td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted">
-													{g.timeClass.toLowerCase()}
-												</td>
-												<td className="whitespace-nowrap px-3 py-2">
-													{g.hasAnalysis ? (
-														<Badge tone="best">
-															Analyzed
-														</Badge>
-													) : (
-														<span className="text-xs text-dim">
-															Not yet
-														</span>
-													)}
-												</td>
-												<td className="px-3 py-2 text-right">
-													<Link
-														href="/analyze"
-														className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-													>
-														Open
-														<Icon
-															name="next"
-															size={12}
-														/>
-													</Link>
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						</PanelBody>
-					</Panel>
-				</>
-			) : (
-				<>
-					<Panel>
-						<PanelBody className="flex flex-wrap items-center gap-x-4 gap-y-3">
-							<Segmented
-								label="Time class"
-								options={SPEEDS}
-								value={speedFilter}
-								onChange={setSpeedFilter}
-							/>
-							<Input
-								value={query}
-								onChange={(e) => setQuery(e.target.value)}
-								placeholder="Search player or opening"
-								aria-label="Search games"
-								className="h-7 w-full max-w-64 text-xs"
-							/>
-							{games !== null && (
-								<p className="ml-auto font-mono text-xs text-dim">
-									{filtered.length} of {games.length}
-								</p>
-							)}
-						</PanelBody>
-					</Panel>
-
-					<Panel>
-						<PanelHeader
-							action={
-								<div className="flex items-center gap-2">
-									<Button
-										size="sm"
-										onClick={analyseRecent}
-										disabled={
-											queueing || unanalysed.length === 0
-										}
-										title={
-											unanalysed.length === 0
-												? "Every loaded game is analysed or already queued"
-												: `Queue the ${unanalysed.length} most recent unanalysed game(s)`
-										}
-									>
-										{queueing
-											? "Queueing…"
-											: `Analyse recent ${unanalysed.length || ""}`.trim()}
-									</Button>
-									<Button
-										size="sm"
-										onClick={load}
-										disabled={loading || accounts.length === 0}
-									>
-										<Icon name="refresh" size={13} />
-										{loading
-											? "Loading…"
-											: games
-												? "Refresh"
-												: "Load games"}
-									</Button>
-								</div>
 							}
-						>
-							{loadedFor ? `Games · ${loadedFor}` : "Games"}
-						</PanelHeader>
+						/>
+					</PanelBody>
+				</Panel>
+			</div>
+		);
+	}
 
-						<PanelBody className="px-0 py-0">
-							{error && (
-								<div className="px-4 pt-4">
-									<Message kind="err">{error}</Message>
-								</div>
-							)}
+	const accountLabel = accounts
+		.map(
+			(account) =>
+				`${account.platform === "CHESS_COM" ? "chess.com" : "Lichess"} · ${account.username}`,
+		)
+		.join(" + ");
 
-							{batch && (
-								<div className="px-4 pt-4">
-									<Message kind="info">
-										Queued {batch.queued} game(s) for analysis. The queue runs
-										one at a time; refresh this list to see updated statuses.
-									</Message>
-								</div>
-							)}
-							{batchError && (
-								<div className="px-4 pt-4">
-									<Message kind="err">{batchError}</Message>
-								</div>
-							)}
+	return (
+		<div className="flex flex-col gap-4">
+			<Panel>
+				<PanelHeader
+					action={
+						<div className="flex items-center gap-2">
+							<Button
+								size="sm"
+								onClick={analyseRecent}
+								disabled={queueing || unanalysed.length === 0 || loading}
+								title={
+									unanalysed.length === 0
+										? "Every game on this page is analysed or already queued"
+										: `Queue the ${unanalysed.length} most recent unanalysed game(s) on this page`
+								}
+							>
+								{queueing
+									? "Queueing…"
+									: `Analyse ${unanalysed.length || ""}`.trim()}
+							</Button>
+							<Button size="sm" onClick={refresh} disabled={loading}>
+								<Icon name="refresh" size={13} />
+								{loading ? "Loading…" : "Refresh"}
+							</Button>
+						</div>
+					}
+				>
+					{accountLabel ? `Games · ${accountLabel}` : "Games"}
+				</PanelHeader>
+				<PanelBody className="px-0 py-0">
+					{error && (
+						<div className="px-4 pt-4">
+							<Message kind="err">{error}</Message>
+						</div>
+					)}
+					{batch && (
+						<div className="px-4 pt-4">
+							<Message kind="info">
+								Queued {batch.queued} game(s) for analysis. The queue runs one
+								at a time; analysis status updates on Refresh or when you
+								navigate back.
+							</Message>
+						</div>
+					)}
+					{batchError && (
+						<div className="px-4 pt-4">
+							<Message kind="err">{batchError}</Message>
+						</div>
+					)}
 
-							{loading && games === null ? (
-								<div className="flex flex-col gap-2 p-4">
-									{[0, 1, 2, 3, 4].map((i) => (
-										<Skeleton key={i} className="h-9" />
-									))}
-								</div>
-							) : games === null ? (
-								<div className="p-4">
-									<EmptyState
-										title="Games have not been loaded"
-										body={`Load the archive for ${accounts
-											.map((a) => a.username)
-											.join(" and ")}. Loading reads the games you already imported: it does not re-sync from the platform.`}
+					{loading && page === null ? (
+						<div className="flex flex-col gap-2 p-4">
+							{[0, 1, 2, 3, 4].map((i) => (
+								<Skeleton key={i} className="h-9" />
+							))}
+						</div>
+					) : (
+						<DataTable
+							columns={gameColumns}
+							data={page?.data ?? []}
+							label="Game library"
+							loading={loading}
+							search={{
+								value: query,
+								onChange: setQuery,
+								placeholder: "Search opening",
+								label: "Search games by opening",
+							}}
+							toolbar={
+								<>
+									<label className="flex items-center gap-1.5 text-xs text-dim">
+										Platform
+										<select
+											value={platform}
+											onChange={(e) => {
+												setPlatform(e.target.value as PlatformFilter);
+												resetPage();
+											}}
+											aria-label="Filter by platform"
+											className="h-7 rounded-[3px] border border-seam bg-inset px-1 text-xs text-ink"
+										>
+											<option value="all">All</option>
+											<option value="CHESS_COM">chess.com</option>
+											<option value="LICHESS">Lichess</option>
+										</select>
+									</label>
+									<Segmented
+										label="Time class"
+										options={SPEEDS}
+										value={speedFilter}
+										onChange={(value) => {
+											setSpeedFilter(value);
+											resetPage();
+										}}
 									/>
-								</div>
-							) : filtered.length === 0 ? (
-								<div className="p-4">
-									<EmptyState
-										title="No games match these filters"
-										body="Widen the time class or clear the search to see the rest of the archive."
-										action={
-											<Button
-												size="sm"
-												onClick={() => {
-													setSpeedFilter("all");
-													setQuery("");
-												}}
-											>
-												Clear filters
-											</Button>
-										}
-									/>
-								</div>
-							) : (
-								<div className="overflow-x-auto">
-									<table className="w-full border-collapse text-sm">
-										<thead className="border-b border-seam">
-											<tr className="text-dim">
-												{sortHeader(
-													"playedAt",
-													"Played",
-												)}
-												<th
-													scope="col"
-													className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-												>
-													Game
-												</th>
-												<th
-													scope="col"
-													className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-												>
-													Result
-												</th>
-												<th
-													scope="col"
-													className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-												>
-													Detail
-												</th>
-												{sortHeader(
-													"openingName",
-													"Opening",
-												)}
-												{sortHeader(
-													"timeClass",
-													"Class",
-												)}
-												<th
-													scope="col"
-													className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
-												>
-													Analysis
-												</th>
-												<th
-													scope="col"
-													className="px-3 py-2 text-right text-[11px] font-medium uppercase tracking-[0.08em]"
-												>
-													<span className="sr-only">
-														Open
-													</span>
-												</th>
-											</tr>
-										</thead>
-										<tbody className="divide-y divide-seam">
-											{filtered.slice(0, visible).map((g) => (
-												<tr
-													key={g.id}
-													className="transition-colors hover:bg-raised/60"
-												>
-													<td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-dim">
-														{g.playedAt
-															? new Date(
-																	g.playedAt,
-																).toLocaleDateString(
-																	undefined,
-																	{
-																		month: "short",
-																		day: "numeric",
-																		year: "2-digit",
-																	},
-																)
-															: "Not available"}
-													</td>
-													<td className="max-w-64 px-3 py-2">
-														<span className="block truncate text-ink">
-															{g.whiteUsername ??
-																"?"}{" "}
-															vs{" "}
-															{g.blackUsername ??
-																"?"}
-														</span>
-														<span className="text-xs text-dim">
-															{g.platform ===
-															"CHESS_COM"
-																? "chess.com"
-																: "Lichess"}
-														</span>
-													</td>
-													<td
-														className={`whitespace-nowrap px-3 py-2 text-xs font-medium ${resultToneClass(
-															g.result,
-														)}`}
-													>
-												{resultLabel(g.result) ?? "Not available"}
-													</td>
-													<td className="max-w-40 px-3 py-2 text-xs text-muted">
-														<span className="block truncate">
-															{endReasonLabel(g.endReason) ?? "Not available"}
-														</span>
-													</td>
-													<td className="max-w-56 px-3 py-2">
-														<span className="block truncate text-muted">
-															{g.openingName ??
-																"Unclassified"}
-														</span>
-													</td>
-													<td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted">
-														{g.timeClass?.toLowerCase() ??
-															"Not available"}
-													</td>
-													<td className="whitespace-nowrap px-3 py-2">
-														{analysisCell(g)}
-													</td>
-													<td className="px-3 py-2 text-right">
-														<Link
-															href={`/analyze?gameId=${g.id}`}
-															className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-														>
-															Open
-															<Icon
-																name="next"
-																size={12}
-															/>
-														</Link>
-													</td>
-												</tr>
+									<label className="flex items-center gap-1.5 text-xs text-dim">
+										Result
+										<select
+											value={resultFilter}
+											onChange={(e) => {
+												setResultFilter(e.target.value as ResultFilter);
+												resetPage();
+											}}
+											aria-label="Filter by result"
+											className="h-7 rounded-[3px] border border-seam bg-inset px-1 text-xs text-ink"
+										>
+											{RESULTS.map((option) => (
+												<option key={option.id} value={option.id}>
+													{option.label}
+												</option>
 											))}
-										</tbody>
-									</table>
-								</div>
-							)}
-							{games !== null && filtered.length > visible && (
-								<div className="flex flex-wrap items-center justify-between gap-3 border-t border-seam px-3 py-2">
-									<p className="text-xs text-dim">
-										Showing {visible} of {filtered.length} games.
-									</p>
-									<Button
-										size="sm"
-										variant="secondary"
-										onClick={() => setVisible((v) => v + 200)}
-									>
-										Show more
-									</Button>
-								</div>
-							)}
-						</PanelBody>
-					</Panel>
-				</>
-			)}
+										</select>
+									</label>
+								</>
+							}
+							enableSorting
+							manualSorting
+							sortingState={sorting}
+							onSortingChange={onSortingChange}
+							enableSelection
+							getRowId={(game) => game.id}
+							pagination={{
+								mode: "manual",
+								state: pagination,
+								pageCount: null,
+								canNext: Boolean(page?.nextCursor),
+								onPaginationChange,
+							}}
+							empty={
+								<span className="flex flex-col items-center gap-2">
+									{openingQuery ||
+									speedFilter !== "all" ||
+									resultFilter !== "all" ||
+									platform !== "all"
+										? "No games match these filters."
+										: "No games imported yet. Sync an account from Settings."}
+									{(openingQuery ||
+										speedFilter !== "all" ||
+										resultFilter !== "all" ||
+										platform !== "all") && (
+										<Button
+											size="sm"
+											onClick={() => {
+												setQuery("");
+												setOpeningQuery("");
+												setSpeedFilter("all");
+												setResultFilter("all");
+												setPlatform("all");
+												resetPage();
+											}}
+										>
+											Clear filters
+										</Button>
+									)}
+								</span>
+							}
+						/>
+					)}
+				</PanelBody>
+			</Panel>
 		</div>
 	);
 }

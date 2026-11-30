@@ -16,7 +16,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsEnum, IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 import { GoalStatus } from '@prisma/client';
 import { GoalsService } from './goals.service';
 import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
@@ -31,6 +32,14 @@ class ListGoalsQueryDto {
   @IsOptional()
   @IsEnum(GoalStatus)
   status?: GoalStatus;
+
+  @ApiProperty({ required: false, minimum: 1, maximum: 100, default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  take?: number;
 }
 
 class CreateGoalDto {
@@ -85,12 +94,12 @@ export class GoalsController {
 
   @Get()
   @ApiOperation({ summary: 'List coaching goals for the token owner' })
-  @ApiResponse({ status: 200, description: 'Goals, newest first' })
+  @ApiResponse({ status: 200, description: 'Goals, newest first (20 by default, max 100)' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
   list(@Query() query: ListGoalsQueryDto, @Req() req: AuthenticatedRequest) {
     assertSelf(query.userId, req);
-    return this.goals.list(query.userId, query.status);
+    return this.goals.list(query.userId, query.status, query.take);
   }
 
   @Post()

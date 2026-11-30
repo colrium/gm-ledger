@@ -759,42 +759,42 @@ Replace the library's hand-built table and full-archive fetch with a typed,
 reusable TanStack Table component. This milestone depends on backend Milestone
 11, which supplies the user-scoped, cursor-paginated games endpoint.
 
-- [ ] Install `@tanstack/react-table` and commit the dependency and lockfile
+- [x] Install `@tanstack/react-table` and commit the dependency and lockfile
       changes. Do not add a second table, pagination, or filtering library.
-- [ ] Add a generic client component at `app/components/ui/DataTable.tsx`. Its
+- [x] Add a generic client component at `app/components/ui/DataTable.tsx`. Its
       only mandatory props are `columns: ColumnDef<TData, unknown>[]` and
       `data: TData[]`. Export its option types so feature screens can remain
       fully typed without `any`.
-- [ ] Implement optional, composable features through explicit props:
+- [x] Implement optional, composable features through explicit props:
       client or controlled global search, column sorting, row selection,
       loading and empty states, a caller-supplied toolbar, optional row ids,
       and client or manual server pagination. Keep the table domain-agnostic;
       it must not import game, puzzle, or account types.
-- [ ] Make client pagination default to 20 rows per page. Render accessible
+- [x] Make client pagination default to 20 rows per page. Render accessible
       Previous, Next, page status, and page-size controls. In manual mode,
       accept controlled `PaginationState`, `pageCount`, and
       `onPaginationChange`; never slice data locally or infer that another
       server page exists.
-- [ ] Preserve keyboard and screen-reader semantics: semantic table markup,
+- [x] Preserve keyboard and screen-reader semantics: semantic table markup,
       sortable-header `aria-sort`, labelled search and selection controls,
       `aria-busy` while loading, and a status announcement when a server page
       changes.
-- [ ] Replace `GameLibrary`'s table markup with typed `ColumnDef<GameSummary>`
+- [x] Replace `GameLibrary`'s table markup with typed `ColumnDef<GameSummary>`
       definitions. Keep the existing result tone, analysis badge, detail,
       platform, and open-analysis link as cell renderers; move local layout
       code out of the page component rather than duplicating it inside
       `DataTable`.
-- [ ] Use the backend's user-scoped games endpoint in manual-pagination mode.
+- [x] Use the backend's user-scoped games endpoint in manual-pagination mode.
       Keep a cursor stack keyed by page index, reset it when server-side search,
       time class, result, platform, opening, or sort changes, and debounce text
       search before issuing a new first-page request. Fetch exactly one page on
       initial load, one page after an explicit Refresh, and one page for an
       intentional pagination or filter change. Do not restore polling.
-- [ ] Keep bulk "Analyse recent" scoped to the currently loaded page and
+- [x] Keep bulk "Analyse recent" scoped to the currently loaded page and
       refresh once after it queues work. Show an honest message that analysis
       status updates on Refresh or navigation rather than refetching in the
       background.
-- [ ] Add component tests for client pagination's 20-row default, sorting,
+- [x] Add component tests for client pagination's 20-row default, sorting,
       selection, loading and empty states, plus a library test that proves a
       page change sends one cursor request and a filter reset returns to page
       one. Mock API calls; do not require the backend for frontend unit tests.
@@ -809,6 +809,43 @@ accurate, but it is incompatible with bounded server pagination and can trigger
 request throttling. Do not paginate each account separately in the browser;
 backend Milestone 11 must establish one user-scoped ordered stream first.
 
+**Notes** (2026-11-30, implementation):
+- Added `@tanstack/react-table@8.21.3` (the only new dependency).
+  `app/components/ui/DataTable.tsx` is domain-agnostic: `columns` and `data`
+  are the only required props, with optional controlled/client search, sorting
+  (client or `manualSorting`), row selection, row ids, loading/empty states,
+  caller toolbar and client or manual pagination. Client pagination defaults
+  to 20 rows; manual mode never slices `data` and shows only the server's
+  cursor state (page count is `null` and Next is driven by `canNext`, because
+  `GET /api/games` exposes a cursor, not a total).
+- `/library` now fetches **one** server page per load or navigation through
+  `api.listGamesPage` (user-scoped, no `accountId`), keeps a cursor stack keyed
+  by page index, and resets it on platform/time-class/result/opening/sort
+  changes. Text search is debounced 300ms and becomes the `opening` filter.
+  Only the Played column is sortable because `playedAt` is the backend's one
+  sort key; no arrow promises a sort the server does not do, and the header
+  toggles asc/desc only (`enableSortingRemoval: false`) so the rows never carry
+  an order the header does not name.
+- Typed `ColumnDef<GameSummary>` renderers live in
+  `app/components/library/gameColumns.tsx` (result tone, analysis badge,
+  platform, end reason, opening, open link), not in `DataTable` or the page.
+  Selection is enabled with row ids, and the page-level "Analyse N" only queues
+  the unanalysed games on the loaded page, then refreshes once. The message
+  states that statuses update on Refresh/navigation; polling is not restored.
+- Accessibility: semantic table, `scope`/`aria-sort`, labelled search, filters
+  and row checkboxes, `aria-busy` while loading, and a polite live region for
+  page/row-count changes.
+- Tests: `DataTable.test.tsx` (6: 20-row default, sorting + aria-sort,
+  selection, loading/empty, manual mode does not slice, client search) and
+  `GameLibrary.test.tsx` (4: one request on mount, one cursor request per page
+  change, filter resets to page one, signed-out samples). API is mocked; no
+  backend needed.
+- The signed-out/unlinked library keeps the labelled sample table (now also
+  through `DataTable`). Checks: `tsc` 0, `vitest` 134/134, `next build` green.
+  Only ESLint warnings are React Compiler skipping `useReactTable` (documented
+  library limitation, no error).
+
+
 ---
 
 ## Milestone 11: Puzzle hints and solve-session telemetry
@@ -817,25 +854,25 @@ Give the puzzle trainer useful, server-authoritative hints while showing a live
 timer and clear attempt metrics. This milestone depends on backend Milestone
 12, which creates and owns a solve session.
 
-- [ ] Extend `puzzlesApi` types and calls for the session id returned by the
+- [x] Extend `puzzlesApi` types and calls for the session id returned by the
       next-puzzle response, hint requests, and server-provided session metrics.
       Do not calculate completion time or hint count as authoritative client
       data.
-- [ ] Start a display timer only after a puzzle and its session id load. Update
+- [x] Start a display timer only after a puzzle and its session id load. Update
       it at a modest interval, stop it on solve or failure, clear it on Next,
       filter change, unmount, and request cancellation, and format it accessibly
       as minutes and seconds.
-- [ ] Add a "Hint" action that requests the next allowed hint from the backend.
+- [x] Add a "Hint" action that requests the next allowed hint from the backend.
       Render its returned text and optional highlighted square without deriving
       solution moves in the browser. Disable it while loading, submitting, or
       after solve; announce a newly revealed hint through an `aria-live` region.
-- [ ] Show live session metrics in the puzzle panel: elapsed time, wrong-move
+- [x] Show live session metrics in the puzzle panel: elapsed time, wrong-move
       attempts, and hints used. The solution panel must repeat final duration,
       retries, and hint count so a user can review the solve honestly.
-- [ ] Preserve the current server-judged move flow: use chess.js only to form a
+- [x] Preserve the current server-judged move flow: use chess.js only to form a
       legal UCI candidate and render the returned board position. A hint must
       not bypass the attempt endpoint or locally mark a puzzle correct.
-- [ ] Add tests for timer reset and cleanup, one hint request per click,
+- [x] Add tests for timer reset and cleanup, one hint request per click,
       disabled states, returned-square rendering, and final metrics. Extend the
       existing wrong/correct/next tests so the session id is included on every
       server mutation.
@@ -849,3 +886,29 @@ match the server's stored solve session.
 `PuzzleAttempt` rows. That is insufficient for an honest solve timer or a
 single attempt count, so this UI must wait for the session contract in backend
 Milestone 12.
+
+**Notes** (2026-11-30, implementation):
+- `puzzlesApi` now carries the session contract: `Puzzle.sessionId` +
+  `session` metrics, `attempt({ sessionId, fen, move })` (no client
+  `durationMs`), `hint(puzzleId, sessionId)` and session metrics on every
+  result. The authority for time, wrong moves and hints is always the server;
+  the local clock is display-only and is reseeded from `session.elapsedMs`
+  after every attempt or hint.
+- `PuzzleSolver` starts the display timer only once a puzzle and session load,
+  ticks at 1s, stops on solve, and resets on Next/filter change/unmount. A
+  `puzzleToken` ref invalidates in-flight attempt/hint replies when the user
+  moves to another puzzle.
+- "Hint" requests one level at a time, disables while loading/submitting/solved
+  or after level 3, shows the returned text in an `aria-live` region, and
+  highlights the returned square with `square-hint` on the existing board.
+  The browser never derives a hint or marks a puzzle correct.
+- The panel shows live elapsed time, wrong moves and hints used, and the
+  solution panel repeats the final server duration, retries and hint count.
+  `formatDuration`/`durationLabel` live in `app/lib/puzzleTime.ts`.
+- Tests: `PuzzleSolver.test.tsx` (7: wrong move restore, server reply,
+  solve/next, one hint per click with square highlight, disabled at level 3,
+  live metrics + timer reset); `puzzleTime.test.ts` (2). Checks: `tsc` 0,
+  `vitest` 134/134, `next build` green.
+- Not checked: no browser click-through of `/puzzles`; verification is
+  component tests plus the backend live probe (hints 1-3, wrong move, solve,
+  409/403 paths).

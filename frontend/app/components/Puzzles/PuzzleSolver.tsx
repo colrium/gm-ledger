@@ -17,8 +17,10 @@ import {
 	PuzzleApiError,
 	puzzlesApi,
 	type Puzzle,
+	type PuzzleSession,
 	type PuzzleStats,
 } from "@/app/lib/puzzlesApi";
+import { durationLabel, formatDuration } from "@/app/lib/puzzleTime";
 import { playMoveSound } from "@/app/lib/moveSound";
 import { puzzleThemeLabel } from "@/app/lib/puzzleTheme";
 
@@ -71,23 +73,42 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 	const [solved, setSolved] = useState<{
 		solution: { san: string; uci: string }[];
 		retries: number;
+		durationMs?: number;
+		hints: number;
 	} | null>(null);
 	const [stats, setStats] = useState<PuzzleStats | null>(null);
+	/** Server-owned solve metrics for the puzzle on screen. */
+	const [session, setSession] = useState<PuzzleSession | null>(null);
+	/** Display timer, seeded from the server's elapsed value. */
+	const [elapsedMs, setElapsedMs] = useState(0);
+	const [hint, setHint] = useState<{
+		level: number;
+		text: string;
+		square: string | null;
+	} | null>(null);
+	const [hintLoading, setHintLoading] = useState(false);
+	const [hintError, setHintError] = useState<string | null>(null);
 	const [reload, setReload] = useState(0);
-	const startedAt = useRef(Date.now());
 	const wrongTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	/** Bumped whenever a different puzzle loads; stale replies are dropped. */
+	const puzzleToken = useRef(0);
 
 	const range = BANDS.find((b) => b.id === band) ?? BANDS[0]!;
 
 	/** Load the next puzzle whenever the filters change or "Next" is pressed. */
 	useEffect(() => {
 		let cancelled = false;
+		const token = ++puzzleToken.current;
 		setLoading(true);
 		setError(null);
 		setMessage(null);
 		setPuzzle(null);
 		setSolved(null);
 		setWrongSquare(null);
+		setHint(null);
+		setHintError(null);
+		setSession(null);
+		setElapsedMs(0);
 
 		puzzlesApi
 			.next({
@@ -96,14 +117,15 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 				...(range.max !== undefined ? { maxRating: range.max } : {}),
 			})
 			.then((next) => {
-				if (cancelled) return;
+				if (cancelled || token !== puzzleToken.current) return;
 				setPuzzle(next);
 				setFen(next.fen);
 				setLastMove([]);
-				startedAt.current = Date.now();
+				setSession(next.session);
+				setElapsedMs(next.session.elapsedMs);
 			})
 			.catch((err) => {
-				if (cancelled) return;
+				if (cancelled || token !== puzzleToken.current) return;
 				setError(
 					err instanceof PuzzleApiError
 						? err.message
@@ -132,6 +154,19 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 		refreshStats();
 	}, [refreshStats, reload]);
 
+	/**
+	 * Display timer only: it starts once a puzzle and its session have loaded,
+	 * stops on a terminal state, and the server's value replaces it after every
+	 * attempt or hint.
+	 */
+	useEffect(() => {
+		if (!puzzle || !session || session.status !== "ACTIVE" || solved) return;
+		const timer = setInterval(() => {
+			setElapsedMs((current) => current + 1000);
+		}, 1000);
+		return () => clearInterval(timer);
+	}, [puzzle, session, solved]);
+
 	useEffect(
 		() => () => {
 			if (wrongTimer.current) clearTimeout(wrongTimer.current);
@@ -157,12 +192,20 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 
 		setSubmitting(true);
 		setMessage(null);
+		const token = puzzleToken.current;
 		try {
 			const result = await puzzlesApi.attempt(puzzle.id, {
+				sessionId: puzzle.sessionId,
 				fen,
 				move: uci,
-				durationMs: Date.now() - startedAt.current,
 			});
+			// The user moved on to another puzzle while this was in flight.
+			if (token !== puzzleToken.current) return;
+			setSession(result.session);
+			setElapsedMs(result.session.elapsedMs);
+			// A hint is for the move that was just played; the next step needs
+			// its own hint.
+			setHint(null);
 
 			if (!result.correct) {
 				flashWrong(to);
@@ -187,12 +230,15 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 				setSolved({
 					solution: result.solution ?? [],
 					retries: result.retries,
+					durationMs: result.durationMs,
+					hints: result.session.hintsUsed,
 				});
 				refreshStats();
 			} else {
 				setMessage("Correct: keep going.");
 			}
 		} catch (err) {
+			if (token !== puzzleToken.current) return;
 			setMessage(
 				err instanceof PuzzleApiError
 					? err.message
@@ -200,6 +246,35 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 			);
 		} finally {
 			setSubmitting(false);
+		}
+	};
+
+	/** Ask the server for the next hint level. One request per click. */
+	const requestHint = async () => {
+		if (!puzzle || !session || hintLoading || submitting || solved) return;
+		if (session.hintsUsed >= 3) return;
+		setHintLoading(true);
+		setHintError(null);
+		const token = puzzleToken.current;
+		try {
+			const result = await puzzlesApi.hint(puzzle.id, puzzle.sessionId);
+			if (token !== puzzleToken.current) return;
+			setHint({
+				level: result.level,
+				text: result.text,
+				square: result.square,
+			});
+			setSession(result.session);
+			setElapsedMs(result.session.elapsedMs);
+		} catch (err) {
+			if (token !== puzzleToken.current) return;
+			setHintError(
+				err instanceof PuzzleApiError
+					? err.message
+					: "Could not load a hint. Try again.",
+			);
+		} finally {
+			setHintLoading(false);
 		}
 	};
 
@@ -230,9 +305,10 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						disabled={loading || submitting || Boolean(solved)}
 						playableColor={puzzle.playerColor}
 						lastMove={lastMove}
-						squareClasses={
-							wrongSquare ? { [wrongSquare]: "square-wrong" } : {}
-						}
+						squareClasses={{
+							...(wrongSquare ? { [wrongSquare]: "square-wrong" } : {}),
+							...(hint?.square ? { [hint.square]: "square-hint" } : {}),
+						}}
 						onMoveAttempt={onMoveAttempt}
 					/>
 				) : (
@@ -325,6 +401,47 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 							</label>
 						</div>
 
+						<div className="flex flex-col gap-2">
+							<div className="flex flex-wrap items-center gap-2">
+								<Button
+									size="sm"
+									variant="secondary"
+									onClick={requestHint}
+									disabled={
+										!puzzle ||
+										!session ||
+										hintLoading ||
+										submitting ||
+										Boolean(solved) ||
+										session.hintsUsed >= 3
+									}
+									title={
+										session && session.hintsUsed >= 3
+											? "All three hint levels for this move are shown"
+											: "Reveal the next hint level for this move"
+									}
+								>
+									{hintLoading
+										? "Hint loading…"
+										: `Hint${session ? ` (${3 - session.hintsUsed} left)` : ""}`}
+								</Button>
+								<span className="text-xs text-dim">
+									Hints come from the stored solution.
+								</span>
+							</div>
+							<div aria-live="polite" className="flex flex-col gap-1">
+								{hint && (
+									<Message kind="info">
+										<span className="mr-1 font-mono text-[11px] text-dim">
+											L{hint.level}
+										</span>
+										{hint.text}
+									</Message>
+								)}
+								{hintError && <Message kind="err">{hintError}</Message>}
+							</div>
+						</div>
+
 						{puzzle && (
 							<div className="flex flex-wrap gap-1.5">
 								{puzzle.themes.slice(0, 6).map((t) => (
@@ -338,6 +455,34 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 								? `You are ${puzzle.playerColor === "w" ? "White" : "Black"}. Find ${puzzle.moveCount === 1 ? "the move" : `a ${puzzle.moveCount}-move sequence`}.`
 								: "The server judges every move; a wrong answer leaves the position untouched."}
 						</p>
+
+						{session && (
+							<dl className="grid grid-cols-3 gap-3 border-t border-seam pt-3">
+								<div>
+									<dt className="text-[11px] text-dim">This solve</dt>
+									<dd className="font-mono text-sm font-medium text-ink">
+										<time
+											dateTime={`PT${Math.floor(elapsedMs / 1000)}S`}
+											aria-label={`Elapsed ${durationLabel(elapsedMs)}`}
+										>
+											{formatDuration(elapsedMs)}
+										</time>
+									</dd>
+								</div>
+								<div>
+									<dt className="text-[11px] text-dim">Wrong moves</dt>
+									<dd className="text-sm font-medium text-ink">
+										{session.wrongMoves}
+									</dd>
+								</div>
+								<div>
+									<dt className="text-[11px] text-dim">Hints used</dt>
+									<dd className="text-sm font-medium text-ink">
+										{session.hintsUsed}
+									</dd>
+								</div>
+							</dl>
+						)}
 
 						{stats && (
 							<dl className="grid grid-cols-3 gap-3 border-t border-seam pt-3">
@@ -375,11 +520,11 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						<PanelHeader>Solution</PanelHeader>
 						<PanelBody className="flex flex-col gap-3">
 							<p className="text-xs text-muted">
-								Solved
+								Solved in {formatDuration(solved.durationMs ?? elapsedMs)}
 								{solved.retries > 0
 									? ` after ${solved.retries} ${solved.retries === 1 ? "retry" : "retries"}`
 									: " first try"}
-								.
+								{`, ${solved.hints} ${solved.hints === 1 ? "hint" : "hints"} used.`}
 							</p>
 							<ol className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-ink">
 								{solved.solution.map((step, i) => (

@@ -8,6 +8,16 @@ import { authHeaders } from "./auth";
 
 const BASE = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:3001";
 
+export interface PuzzleSession {
+	sessionId: string;
+	status: "ACTIVE" | "SOLVED" | "ABANDONED";
+	/** Server-measured time since the session started. */
+	elapsedMs: number;
+	wrongMoves: number;
+	/** Highest hint level revealed (0 = none). */
+	hintsUsed: number;
+}
+
 export interface Puzzle {
 	id: string;
 	/** Position to solve (after the opponent's setup move). */
@@ -18,6 +28,17 @@ export interface Puzzle {
 	gameUrl: string | null;
 	openingTags: string[];
 	moveCount: number;
+	/** Opaque solve session opened by the server for this puzzle. */
+	sessionId: string;
+	session: PuzzleSession;
+}
+
+export interface PuzzleHint {
+	level: number;
+	text: string;
+	/** Square to highlight, when the level names one. */
+	square: string | null;
+	session: PuzzleSession;
 }
 
 export interface PuzzleReply {
@@ -31,7 +52,10 @@ export interface PuzzleAttemptResult {
 	reply: PuzzleReply | null;
 	solved: boolean;
 	retries: number;
+	/** Server-measured final duration, present when this attempt solved it. */
+	durationMs?: number;
 	solution?: { san: string; uci: string }[];
+	session: PuzzleSession;
 }
 
 export interface PuzzleThemeStats {
@@ -101,11 +125,18 @@ export const puzzlesApi = {
 	/** `fen` is the position the move was played in; the server judges it. */
 	attempt: (
 		puzzleId: string,
-		body: { fen: string; move: string; durationMs?: number },
+		body: { sessionId: string; fen: string; move: string },
 	) =>
 		request<PuzzleAttemptResult>(
 			`/api/puzzles/${encodeURIComponent(puzzleId)}/attempt`,
 			{ method: "POST", body: JSON.stringify(body) },
+		),
+
+	/** One progressive hint; the server decides the level and the wording. */
+	hint: (puzzleId: string, sessionId: string) =>
+		request<PuzzleHint>(
+			`/api/puzzles/${encodeURIComponent(puzzleId)}/hint`,
+			{ method: "POST", body: JSON.stringify({ sessionId }) },
 		),
 
 	stats: () => request<PuzzleStats>("/api/puzzles/stats"),

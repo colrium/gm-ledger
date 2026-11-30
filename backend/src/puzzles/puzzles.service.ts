@@ -1,5 +1,8 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  GoneException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -7,10 +10,18 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import {
   checkAttempt,
+  fenAtStep,
+  positionKey,
   replaySolution,
   solutionSan,
   type Solution,
 } from './puzzle-solution';
+import {
+  DESTINATION_HINT_LEVEL,
+  MAX_HINT_LEVEL,
+  hintFor,
+  type PuzzleHint,
+} from './puzzle-hint';
 
 /** Puzzle as the solver sees it — never includes the solution. */
 export interface PublicPuzzle {
@@ -24,6 +35,20 @@ export interface PublicPuzzle {
   openingTags: string[];
   /** Player moves to find. */
   moveCount: number;
+  /** Opaque id of the server-owned solve session for this puzzle. */
+  sessionId: string;
+  session: PuzzleSessionMetrics;
+}
+
+/** Server-owned facts about one solve. */
+export interface PuzzleSessionMetrics {
+  sessionId: string;
+  status: 'ACTIVE' | 'SOLVED' | 'ABANDONED';
+  /** Server-measured time since the session started. */
+  elapsedMs: number;
+  wrongMoves: number;
+  /** Highest hint level revealed (0 = none). */
+  hintsUsed: number;
 }
 
 export interface AttemptResult {
@@ -32,37 +57,77 @@ export interface AttemptResult {
   reply: { uci: string; san: string; fen: string } | null;
   solved: boolean;
   retries: number;
+  /** Final server-measured duration, present when this attempt solved it. */
+  durationMs?: number;
   /** Full solution in SAN once the puzzle is solved. */
   solution?: { san: string; uci: string }[];
+  session: PuzzleSessionMetrics;
+}
+
+export interface HintResult extends PuzzleHint {
+  session: PuzzleSessionMetrics;
 }
 
 export interface PuzzleStats {
   rating: number;
+  /** Distinct puzzles solved (event history). */
   solved: number;
+  /** Attempt rows: every wrong try plus each final solve. */
   attempts: number;
   accuracy: number;
   streak: number;
   bestStreak: number;
+  /** Server-owned solve sessions, by terminal state. */
+  sessions: {
+    total: number;
+    solved: number;
+    abandoned: number;
+    active: number;
+  };
+  /** Sum of wrong moves across every session. */
+  wrongMoves: number;
+  /** Average server duration of solved sessions. */
+  averageSolveMs: number | null;
+  /** Average hints used in solved sessions. */
+  averageHintsPerSolve: number | null;
   themes: { theme: string; attempted: number; solved: number; accuracy: number }[];
 }
 
-/** Wrong tries within this window belong to the same attempt. */
-const ATTEMPT_WINDOW_MS = 30 * 60 * 1000;
+/** An untouched session expires after two hours. */
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const ELO_K = 32;
+
+type SessionRow = {
+  id: string;
+  userId: string;
+  puzzleId: string;
+  status: 'ACTIVE' | 'SOLVED' | 'ABANDONED';
+  startedAt: Date;
+  completedAt: Date | null;
+  step: number;
+  wrongMoves: number;
+  hintLevel: number;
+  durationMs: number | null;
+};
 
 @Injectable()
 export class PuzzlesService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Pick an unsolved puzzle for the player. Deterministic given the player's
-   * attempt count (so it is testable) but rotates as they solve, so the same
-   * puzzle is not served twice in a row.
+   * Pick an unsolved puzzle for the player and open a solve session for it.
+   * Any other ACTIVE session the player left behind is abandoned first, so
+   * only one solve is in flight at a time. Deterministic given the player's
+   * attempt count but rotates as they solve, so the same puzzle is not served
+   * twice in a row.
    */
   async next(
     userId: string,
     query: { theme?: string; minRating?: number; maxRating?: number } = {},
   ): Promise<PublicPuzzle> {
+    const now = new Date();
+    await this.abandonActiveSessions(userId, now);
+
     const solved = await this.prisma.puzzleAttempt.findMany({
       where: { userId, solved: true },
       select: { puzzleId: true },
@@ -94,6 +159,10 @@ export class PuzzlesService {
     const puzzle = candidates[attempts % candidates.length]!;
     const solution = this.solutionFor(puzzle.fen, puzzle.moves);
 
+    const session = await this.prisma.puzzleSolveSession.create({
+      data: { userId, puzzleId: puzzle.id },
+    });
+
     return {
       id: puzzle.id,
       fen: solution.startFen,
@@ -103,23 +172,36 @@ export class PuzzlesService {
       gameUrl: puzzle.gameUrl,
       openingTags: puzzle.openingTags,
       moveCount: Math.ceil((solution.steps.length - 1) / 2),
+      sessionId: session.id,
+      session: this.metrics(session, now),
     };
   }
 
   /**
-   * Judge one player move. The client never decides correctness; it sends the
-   * position it moved in and the UCI move, and gets back whether the stored
-   * solution contains it. Wrong answers and the final solve are persisted;
-   * correct intermediate moves are just progress.
+   * Judge one player move inside a solve session. The client never decides
+   * correctness and never supplies the duration: the server compares the move
+   * with the stored solution, counts the wrong move, and measures elapsed time
+   * from the session's own `startedAt`.
    */
   async attempt(
     userId: string,
     puzzleId: string,
-    input: { fen: string; move: string; durationMs?: number },
+    input: { sessionId: string; fen: string; move: string },
   ): Promise<AttemptResult> {
+    const session = await this.loadActiveSession(userId, puzzleId, input.sessionId);
     const puzzle = await this.prisma.puzzle.findUnique({ where: { id: puzzleId } });
     if (!puzzle) throw new NotFoundException(`Unknown puzzle "${puzzleId}"`);
     const solution = this.solutionFor(puzzle.fen, puzzle.moves);
+
+    if (session.step < 1 || session.step >= solution.steps.length) {
+      throw new BadRequestException('This solve session has no move left');
+    }
+    const expectedFen = fenAtStep(solution, session.step);
+    if (positionKey(input.fen) !== positionKey(expectedFen)) {
+      throw new BadRequestException(
+        'That position is not the current state of this solve',
+      );
+    }
 
     let check: ReturnType<typeof checkAttempt>;
     try {
@@ -130,65 +212,147 @@ export class PuzzlesService {
       );
     }
 
-    const since = new Date(Date.now() - ATTEMPT_WINDOW_MS);
-    const priorWrong = await this.prisma.puzzleAttempt.count({
-      where: { userId, puzzleId, solved: false, createdAt: { gte: since } },
-    });
-
-    if (check.correct && check.solved) {
-      // A puzzle already solved by this user keeps its result but must not
-      // move the rating again — otherwise easy puzzles could be farmed.
-      const alreadySolved = await this.prisma.puzzleAttempt.findFirst({
-        where: { userId, puzzleId, solved: true },
-        select: { id: true },
-      });
-      await this.prisma.puzzleAttempt.create({
-        data: {
-          userId,
-          puzzleId,
-          solved: true,
-          retries: priorWrong,
-          durationMs: input.durationMs ?? null,
-        },
-      });
-      if (!alreadySolved) await this.updateRating(userId, puzzle.rating);
-      return {
-        correct: true,
-        reply: null,
-        solved: true,
-        retries: priorWrong,
-        solution: solutionSan(solution),
-      };
+    // The same position can recur later in a solution line; the session's own
+    // step is authoritative, so refuse a check resolved to another step.
+    if (check.step !== session.step) {
+      throw new BadRequestException(
+        'That position is not the current state of this solve',
+      );
     }
 
+    const now = new Date();
+    const elapsedMs = this.elapsed(session.startedAt, now);
+
     if (!check.correct) {
+      const wrongMoves = session.wrongMoves + 1;
+      await this.prisma.puzzleSolveSession.update({
+        where: { id: session.id },
+        data: { wrongMoves: { increment: 1 } },
+      });
       await this.prisma.puzzleAttempt.create({
         data: {
           userId,
           puzzleId,
           solved: false,
-          retries: priorWrong + 1,
-          durationMs: input.durationMs ?? null,
+          retries: wrongMoves,
+          durationMs: elapsedMs,
         },
       });
       return {
         correct: false,
         reply: null,
         solved: false,
-        retries: priorWrong + 1,
+        retries: wrongMoves,
+        session: this.metrics({ ...session, wrongMoves }, now),
       };
     }
 
+    if (!check.solved) {
+      await this.prisma.puzzleSolveSession.update({
+        where: { id: session.id },
+        data: { step: session.step + 2 },
+      });
+      const advanced = { ...session, step: session.step + 2 };
+      return {
+        correct: true,
+        reply: check.reply,
+        solved: false,
+        retries: session.wrongMoves,
+        session: this.metrics(advanced, now),
+      };
+    }
+
+    // Complete exactly once. `updateMany` with the ACTIVE guard makes a
+    // duplicate final submit a 409 instead of a second rated solve.
+    const completed = await this.prisma.puzzleSolveSession.updateMany({
+      where: { id: session.id, status: 'ACTIVE' },
+      data: {
+        status: 'SOLVED',
+        completedAt: now,
+        durationMs: elapsedMs,
+      },
+    });
+    if (completed.count === 0) {
+      throw new ConflictException('This solve session is already finished');
+    }
+
+    // A puzzle already solved by this user keeps its result but must not
+    // move the rating again: otherwise easy puzzles could be farmed.
+    const alreadySolved = await this.prisma.puzzleAttempt.findFirst({
+      where: { userId, puzzleId, solved: true },
+      select: { id: true },
+    });
+    await this.prisma.puzzleAttempt.create({
+      data: {
+        userId,
+        puzzleId,
+        solved: true,
+        retries: session.wrongMoves,
+        durationMs: elapsedMs,
+      },
+    });
+    // A hint that names the destination gives the move away, so such a solve
+    // is recorded but not rated. Lower-level hints still earn the normal win.
+    if (!alreadySolved && session.hintLevel < DESTINATION_HINT_LEVEL) {
+      await this.updateRating(userId, puzzle.rating);
+    }
+
+    const ended = {
+      ...session,
+      status: 'SOLVED' as const,
+      completedAt: now,
+      durationMs: elapsedMs,
+    };
     return {
       correct: true,
-      reply: check.reply,
-      solved: false,
-      retries: priorWrong,
+      reply: null,
+      solved: true,
+      retries: session.wrongMoves,
+      durationMs: elapsedMs,
+      solution: solutionSan(solution),
+      session: this.metrics(ended, now),
+    };
+  }
+
+  /**
+   * Reveal the next hint level for the current step of an active session.
+   * The ownership, puzzle, status and expiry checks are the same as an
+   * attempt; the hint never includes a future move or a full UCI line.
+   */
+  async hint(
+    userId: string,
+    puzzleId: string,
+    input: { sessionId: string },
+  ): Promise<HintResult> {
+    const session = await this.loadActiveSession(userId, puzzleId, input.sessionId);
+    const puzzle = await this.prisma.puzzle.findUnique({ where: { id: puzzleId } });
+    if (!puzzle) throw new NotFoundException(`Unknown puzzle "${puzzleId}"`);
+    const solution = this.solutionFor(puzzle.fen, puzzle.moves);
+
+    if (session.step < 1 || session.step >= solution.steps.length) {
+      throw new BadRequestException('This solve session has no move left');
+    }
+    if (session.hintLevel >= MAX_HINT_LEVEL) {
+      throw new BadRequestException('No further hints for this move');
+    }
+
+    const level = session.hintLevel + 1;
+    const hint = hintFor(solution, session.step, level, puzzle.themes);
+    const now = new Date();
+    await this.prisma.puzzleSolveSession.update({
+      where: { id: session.id },
+      data: { hintLevel: level },
+    });
+
+    const advanced = { ...session, hintLevel: level };
+    return {
+      ...hint,
+      session: this.metrics(advanced, now),
     };
   }
 
   async stats(userId: string): Promise<PuzzleStats> {
-    const [user, rows] = await Promise.all([
+    const [user, rows, statusCounts, solvedAgg, allAgg] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
         select: { puzzleRating: true },
@@ -198,6 +362,19 @@ export class PuzzlesService {
         orderBy: { createdAt: 'desc' },
         take: 2000,
         select: { puzzleId: true, solved: true },
+      }),
+      this.prisma.puzzleSolveSession.groupBy({
+        by: ['status'],
+        where: { userId },
+        _count: { _all: true },
+      }),
+      this.prisma.puzzleSolveSession.aggregate({
+        where: { userId, status: 'SOLVED' },
+        _avg: { durationMs: true, hintLevel: true },
+      }),
+      this.prisma.puzzleSolveSession.aggregate({
+        where: { userId },
+        _sum: { wrongMoves: true },
       }),
     ]);
 
@@ -235,6 +412,11 @@ export class PuzzlesService {
       }
     }
 
+    const counts = { ACTIVE: 0, SOLVED: 0, ABANDONED: 0 };
+    for (const row of statusCounts) {
+      counts[row.status] = row._count._all;
+    }
+
     return {
       rating: user?.puzzleRating ?? 1200,
       solved: solvedIds.size,
@@ -242,6 +424,15 @@ export class PuzzlesService {
       accuracy: attempts === 0 ? 0 : wins / attempts,
       streak,
       bestStreak,
+      sessions: {
+        total: counts.ACTIVE + counts.SOLVED + counts.ABANDONED,
+        solved: counts.SOLVED,
+        abandoned: counts.ABANDONED,
+        active: counts.ACTIVE,
+      },
+      wrongMoves: allAgg._sum.wrongMoves ?? 0,
+      averageSolveMs: solvedAgg._avg.durationMs ?? null,
+      averageHintsPerSolve: solvedAgg._avg.hintLevel ?? null,
       themes: [...themes.entries()]
         .map(([theme, entry]) => ({
           theme,
@@ -266,6 +457,89 @@ export class PuzzlesService {
       where: { id: userId },
       data: { puzzleRating: next },
     });
+  }
+
+  /**
+   * Load the session for this player/puzzle and refuse anything that is not a
+   * live solve. A missing session and a session for another puzzle are the
+   * same 404, so the endpoint does not confirm other users' session ids.
+   */
+  private async loadActiveSession(
+    userId: string,
+    puzzleId: string,
+    sessionId: string,
+  ): Promise<SessionRow> {
+    const session = await this.prisma.puzzleSolveSession.findUnique({
+      where: { id: sessionId },
+    });
+    if (!session || session.puzzleId !== puzzleId) {
+      throw new NotFoundException('Solve session not found for this puzzle');
+    }
+    if (session.userId !== userId) {
+      throw new ForbiddenException('Cross-user access is not allowed');
+    }
+    if (session.status !== 'ACTIVE') {
+      throw new ConflictException('This solve session is already finished');
+    }
+
+    const now = new Date();
+    if (now.getTime() - session.startedAt.getTime() > SESSION_TTL_MS) {
+      await this.prisma.puzzleSolveSession.update({
+        where: { id: session.id },
+        data: {
+          status: 'ABANDONED',
+          completedAt: now,
+          durationMs: SESSION_TTL_MS,
+        },
+      });
+      throw new GoneException('This solve session expired; load a new puzzle');
+    }
+    return session as SessionRow;
+  }
+
+  /** Abandon whatever solve the player leaves behind when asking for another. */
+  private async abandonActiveSessions(userId: string, now: Date): Promise<void> {
+    const active = await this.prisma.puzzleSolveSession.findMany({
+      where: { userId, status: 'ACTIVE' },
+      select: { id: true, startedAt: true },
+    });
+    for (const session of active) {
+      await this.prisma.puzzleSolveSession.update({
+        where: { id: session.id },
+        data: {
+          status: 'ABANDONED',
+          completedAt: now,
+          durationMs: this.elapsed(session.startedAt, now),
+        },
+      });
+    }
+  }
+
+  private metrics(
+    session: {
+      id: string;
+      status: 'ACTIVE' | 'SOLVED' | 'ABANDONED';
+      startedAt: Date;
+      wrongMoves: number;
+      hintLevel: number;
+      durationMs?: number | null;
+    },
+    now: Date,
+  ): PuzzleSessionMetrics {
+    return {
+      sessionId: session.id,
+      status: session.status,
+      elapsedMs:
+        session.status === 'ACTIVE'
+          ? this.elapsed(session.startedAt, now)
+          : (session.durationMs ?? this.elapsed(session.startedAt, now)),
+      wrongMoves: session.wrongMoves,
+      hintsUsed: session.hintLevel,
+    };
+  }
+
+  private elapsed(startedAt: Date, now: Date): number {
+    return Math.max(0, now.getTime() - startedAt.getTime());
   }
 
   private solutionFor(fen: string, moves: string): Solution {

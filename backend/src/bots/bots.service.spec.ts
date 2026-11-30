@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Chess } from 'chess.js';
 import { BotsService } from './bots.service';
-import { BOT_CATALOG } from './bot-catalog';
+import { BOT_CATALOG, ENGINE_ELO_RANGE } from './bot-catalog';
 import { StockfishService, type EngineEvaluation } from '../engine/stockfish.service';
 
 const START_FEN =
@@ -40,13 +40,27 @@ describe('BotsService', () => {
   });
 
   describe('catalog', () => {
-    it('ships exactly one intermediate, labelled bot', () => {
-      expect(BOT_CATALOG).toHaveLength(1);
-      const [bot] = BOT_CATALOG;
-      expect(bot.label).toBe('Club Player');
-      expect(bot.rating).toBe(1500);
-      expect(bot.description.length).toBeGreaterThan(0);
-      expect(bot.multiPv).toBeGreaterThan(1);
+    it('ships four labelled opponents, all inside the engine Elo range', () => {
+      expect(BOT_CATALOG).toHaveLength(4);
+      for (const bot of BOT_CATALOG) {
+        expect(bot.label.length).toBeGreaterThan(0);
+        expect(bot.description.length).toBeGreaterThan(0);
+        expect(bot.rating).toBeGreaterThanOrEqual(ENGINE_ELO_RANGE.min);
+        expect(bot.rating).toBeLessThanOrEqual(ENGINE_ELO_RANGE.max);
+        expect(bot.depth).toBeGreaterThan(0);
+        expect(bot.depth).toBeLessThanOrEqual(20);
+        expect(bot.movetimeMs).toBeGreaterThan(0);
+        expect(bot.movetimeMs).toBeLessThanOrEqual(2_000);
+        expect(bot.multiPv).toBeGreaterThan(1);
+        expect(bot.moveWindowCp).toBeGreaterThanOrEqual(0);
+      }
+      expect(BOT_CATALOG.map((b) => b.rating).sort((a, b) => a - b)).toEqual([
+        1350, 1500, 1800, 2200,
+      ]);
+    });
+
+    it('keeps Club Player first so the existing picker default is unchanged', () => {
+      expect(BOT_CATALOG[0]!.id).toBe('club-player');
     });
 
     it('has unique ids and labels', () => {
@@ -58,19 +72,64 @@ describe('BotsService', () => {
       );
     });
 
-    it('exposes only presentation fields to the client', () => {
-      expect(service.listBots()).toEqual([
-        {
-          id: 'club-player',
-          label: 'Club Player',
-          rating: 1500,
-          description: expect.any(String) as string,
-        },
-      ]);
+    it('exposes only presentation fields to the client, for every row', () => {
+      expect(service.listBots()).toEqual(
+        BOT_CATALOG.map((bot) => ({
+          id: bot.id,
+          label: bot.label,
+          rating: bot.rating,
+          description: bot.description,
+        })),
+      );
     });
   });
 
   describe('nextMove', () => {
+    it('plays a legal move for both colours as every catalog bot', async () => {
+      for (const bot of BOT_CATALOG) {
+        jest.spyOn(Math, 'random').mockReturnValue(0);
+        for (const fen of [START_FEN, AFTER_E4_FEN]) {
+          evaluate.mockResolvedValue(
+            fen === START_FEN
+              ? evaluation()
+              : evaluation({
+                  bestMove: 'e7e5',
+                  lines: [
+                    { multipv: 1, cp: -10, move: 'e7e5', pv: ['e7e5'] },
+                  ],
+                }),
+          );
+          const chess = new Chess(fen);
+          const turn = chess.turn();
+          const reply = await service.nextMove({ fen, botId: bot.id });
+          expect(() => chess.move(reply.san)).not.toThrow();
+          expect(chess.fen()).toBe(reply.fen);
+          expect(chess.turn()).not.toBe(turn);
+          expect(reply.rating).toBe(bot.rating);
+        }
+      }
+    });
+
+    it('sends each bot its own handicap, depth and MultiPV', async () => {
+      for (const bot of BOT_CATALOG) {
+        evaluate.mockClear();
+        jest.spyOn(Math, 'random').mockReturnValue(0);
+        await service.nextMove({ fen: START_FEN, botId: bot.id });
+        expect(evaluate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            multiPv: bot.multiPv,
+            limitStrength: { elo: bot.rating },
+          }),
+        );
+        const request = evaluate.mock.calls[0][0] as {
+          depth: number;
+          movetime: number;
+        };
+        expect(request.depth).toBe(bot.depth);
+        expect(request.movetime).toBe(bot.movetimeMs);
+      }
+    });
+
     it('plays a move the position allows, and reports the resulting FEN', async () => {
       // The bot picks uniformly among near-best candidates; pin the pick so
       // this assertion is about legality/FEN, not about the dice.

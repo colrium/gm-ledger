@@ -77,6 +77,24 @@ export type GameResult =
 	| "FORFEIT"
 	| "UNKNOWN";
 
+/** Query for one page of the user-scoped game stream. */
+export interface GameListParams {
+	cursor?: string | null;
+	take?: number;
+	platform?: PlatformName;
+	timeClass?: string;
+	result?: GameResult;
+	opening?: string;
+	sort?: "playedAt";
+	dir?: "asc" | "desc";
+}
+
+/** `{ data, nextCursor }`: `nextCursor` is null on the last page. */
+export interface GameListPage {
+	data: GameSummary[];
+	nextCursor: string | null;
+}
+
 export interface SyncResult {
 	imported: number;
 	skipped: number;
@@ -163,7 +181,7 @@ export const api = {
 	/** Server truth for Settings: replaces the localStorage cache. */
 	listAccounts: (userId: string) =>
 		request<PlatformAccountSummary[]>(
-			`/api/platforms?userId=${encodeURIComponent(userId)}`,
+			`/api/platforms?userId=${encodeURIComponent(userId)}&take=50`,
 		),
 
 	/** Removes the account row; its imported games cascade away with it. */
@@ -219,24 +237,23 @@ export const api = {
 		}),
 
 	/**
-	 * Every stored game for an account. The backend pages as
-	 * `{ data, nextCursor }`, so the library follows the cursor to the end
-	 * instead of showing only the first page of a large imported archive.
+	 * One page of the signed-in user's library across every linked account.
+	 * The backend caps a page at 100 rows (20 by default) and returns an
+	 * opaque `nextCursor`; callers page deliberately instead of walking the
+	 * whole archive.
 	 */
-	listGames: async (accountId: string, take = 200) => {
-		const games: GameSummary[] = [];
-		let cursor: string | null = null;
-		do {
-			const query = new URLSearchParams({ accountId, take: String(take) });
-			if (cursor) query.set("cursor", cursor);
-			const page = await request<{
-				data: GameSummary[];
-				nextCursor: string | null;
-			}>(`/api/games?${query.toString()}`);
-			games.push(...page.data);
-			cursor = page.nextCursor;
-		} while (cursor);
-		return games;
+	listGamesPage: (params: GameListParams = {}) => {
+		const query = new URLSearchParams();
+		if (params.cursor) query.set("cursor", params.cursor);
+		if (params.take !== undefined) query.set("take", String(params.take));
+		if (params.platform) query.set("platform", params.platform);
+		if (params.timeClass) query.set("timeClass", params.timeClass);
+		if (params.result) query.set("result", params.result);
+		if (params.opening) query.set("opening", params.opening);
+		if (params.sort) query.set("sort", params.sort);
+		if (params.dir) query.set("dir", params.dir);
+		const suffix = query.toString() ? `?${query.toString()}` : "";
+		return request<GameListPage>(`/api/games${suffix}`);
 	},
 
 	getGame: (id: string) => request<GameDetail>(`/api/games/${id}`),

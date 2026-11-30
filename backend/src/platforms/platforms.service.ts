@@ -62,10 +62,11 @@ export class PlatformsService {
    * The user's linked accounts, oldest first, with a game count for the
    * Settings list and no stored secret.
    */
-  async listAccounts(userId: string) {
+  async listAccounts(userId: string, take = 20) {
     const accounts = await this.prisma.platformAccount.findMany({
       where: { userId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: Math.min(Math.max(Math.trunc(take), 1), 50),
       include: { _count: { select: { games: true } } },
     });
     return accounts.map(({ _count, ...account }) => ({

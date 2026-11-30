@@ -12,7 +12,7 @@ export class BotMoveDto {
 
   @ApiProperty({
     description: 'Bot id from `GET /api/bots`',
-    example: 'club-player',
+    example: 'club-competitor',
   })
   @IsString()
   @MinLength(1)

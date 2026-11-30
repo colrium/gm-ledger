@@ -7,7 +7,8 @@ import {
 } from '@nestjs/swagger';
 import { ApiProperty } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsIn, IsString, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsIn, IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 import { PlatformsService } from './platforms.service';
 import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
@@ -54,6 +55,14 @@ class ListAccountsQueryDto {
   @ApiProperty({ description: 'Must equal the token owner id' })
   @IsString()
   userId!: string;
+
+  @ApiProperty({ required: false, minimum: 1, maximum: 50, default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  take?: number;
 }
 
 @ApiTags('platforms')
@@ -70,12 +79,12 @@ export class PlatformsController {
       'and how many games were imported through the account. Tokens are ' +
       'never included.',
   })
-  @ApiResponse({ status: 200, description: 'Linked accounts, oldest first, with gameCount' })
+  @ApiResponse({ status: 200, description: 'Linked accounts, oldest first, with gameCount (20 by default, max 50)' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
   list(@Query() query: ListAccountsQueryDto, @Req() req: AuthenticatedRequest) {
     assertSelf(query.userId, req);
-    return this.platformsService.listAccounts(query.userId);
+    return this.platformsService.listAccounts(query.userId, query.take);
   }
 
   @Post('link')

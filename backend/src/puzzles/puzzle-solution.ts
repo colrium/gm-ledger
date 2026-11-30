@@ -6,6 +6,11 @@ export interface SolutionStep {
   /** Position after this move. */
   fen: string;
   color: Color;
+  /** chess.js move facts, used to describe a hint without string parsing. */
+  flags: string;
+  piece: string;
+  captured?: string;
+  promotion?: string;
 }
 
 export interface Solution {
@@ -43,6 +48,10 @@ export function replaySolution(fen: string, moves: string): Solution {
       san: move.san,
       fen: chess.fen(),
       color: move.color,
+      flags: move.flags,
+      piece: move.piece,
+      captured: move.captured,
+      promotion: move.promotion,
     };
   });
 
@@ -99,6 +108,13 @@ export function checkAttempt(
     solved: !nextPlayerMove,
     step: index,
   };
+}
+
+/** Position the player is to move in for solution step `stepIndex` (odd). */
+export function fenAtStep(solution: Solution, stepIndex: number): string {
+  return stepIndex === 1
+    ? solution.startFen
+    : solution.steps[stepIndex - 1]!.fen;
 }
 
 /** Full solution in SAN, for the result panel after the puzzle is solved. */

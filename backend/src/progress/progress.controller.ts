@@ -40,7 +40,7 @@ export class ProgressController {
   @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
   timeline(@Query() query: TimelineQueryDto, @Req() req: AuthenticatedRequest) {
     assertSelf(query.userId, req);
-    return this.progressService.timeline(query.userId, query.take ?? 90);
+    return this.progressService.timeline(query.userId, query.take ?? 20);
   }
 
   @Get('summary')

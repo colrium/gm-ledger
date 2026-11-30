@@ -169,7 +169,7 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
 export const goalsApi = {
 	list: (userId: string, status: GoalStatus = "ACTIVE") =>
 		send<CoachingGoal[]>(
-			`/api/goals?userId=${encodeURIComponent(userId)}&status=${status}`,
+			`/api/goals?userId=${encodeURIComponent(userId)}&status=${status}&take=100`,
 		),
 
 	create: (userId: string, input: CreateGoalInput) =>

@@ -2,6 +2,7 @@ import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { Chess } from 'chess.js';
 import { BotsService } from './bots.service';
+import { BOT_CATALOG } from './bot-catalog';
 import {
   StockfishService,
   type EngineEvaluation,
@@ -78,40 +79,42 @@ const stockfishPath = resolveStockfishPath();
       expect(chess.turn()).not.toBe(turn);
     };
 
-    it('plays a legal move as White', async () => {
-      const reply = await bots.nextMove({
-        fen: START_FEN,
-        botId: 'club-player',
-      });
-      expectLegal(START_FEN, reply);
-      expect(reply.uci).toMatch(/^[a-h][1-8][a-h][1-8][qrbn]?$/);
-    }, 60_000);
+    it('plays a legal move as White for every catalog bot', async () => {
+      for (const bot of BOT_CATALOG) {
+        const reply = await bots.nextMove({ fen: START_FEN, botId: bot.id });
+        expectLegal(START_FEN, reply);
+        expect(reply.uci).toMatch(/^[a-h][1-8][a-h][1-8][qrbn]?$/);
+        expect(reply.rating).toBe(bot.rating);
+      }
+    }, 120_000);
 
-    it('plays a legal move as Black', async () => {
-      const reply = await bots.nextMove({
-        fen: AFTER_E4_FEN,
-        botId: 'club-player',
-      });
-      expectLegal(AFTER_E4_FEN, reply);
-    }, 60_000);
+    it('plays a legal move as Black for every catalog bot', async () => {
+      for (const bot of BOT_CATALOG) {
+        const reply = await bots.nextMove({ fen: AFTER_E4_FEN, botId: bot.id });
+        expectLegal(AFTER_E4_FEN, reply);
+      }
+    }, 120_000);
 
-    it('never leaves play-mode options on the worker', async () => {
+    it('never leaves play-mode options on the worker after any bot', async () => {
       const analyse = (): Promise<EngineEvaluation> =>
         stockfish.evaluate({ fen: START_FEN, depth: 10 });
 
       // A handicapped search (Elo-limit + MultiPV) runs first, then two
       // full-strength analyses. Play jobs restore strength and clear the hash,
       // so both analyses start from the same state: equal scores mean the
-      // handicap did not leak.
-      await bots.nextMove({ fen: START_FEN, botId: 'club-player' });
-      const before = await analyse();
-      await bots.nextMove({ fen: START_FEN, botId: 'club-player' });
-      const after = await analyse();
+      // handicap did not leak. Run it for every profile, so a new row cannot
+      // quietly skip the reset.
+      for (const bot of BOT_CATALOG) {
+        await bots.nextMove({ fen: START_FEN, botId: bot.id });
+        const before = await analyse();
+        await bots.nextMove({ fen: START_FEN, botId: bot.id });
+        const after = await analyse();
 
-      expect(before.lines).toHaveLength(1);
-      expect(after.lines).toHaveLength(1);
-      expect(after.cp).toBe(before.cp);
-      expect(after.bestMove).toBe(before.bestMove);
-    }, 120_000);
+        expect(before.lines).toHaveLength(1);
+        expect(after.lines).toHaveLength(1);
+        expect(after.cp).toBe(before.cp);
+        expect(after.bestMove).toBe(before.bestMove);
+      }
+    }, 300_000);
   },
 );

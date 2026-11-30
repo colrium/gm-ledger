@@ -76,8 +76,15 @@ describe('AnalysisService.run (failure path)', () => {
       engine as unknown as EngineService,
       games as unknown as GamesService,
       queue as unknown as AnalysisQueueService,
-      {} as unknown as AnalysisEventsService,
-      {} as unknown as ProgressService,
+      {
+        emitQueued: jest.fn(),
+        emitRunning: jest.fn(),
+        emitProgress: jest.fn(),
+        emitComplete: jest.fn(),
+        emitFailed: jest.fn(),
+        emitCancelled: jest.fn(),
+      } as unknown as AnalysisEventsService,
+      { snapshotAfterChange: jest.fn() } as unknown as ProgressService,
     );
     return { service, update, deleteMany, transaction };
   }
@@ -156,8 +163,15 @@ describe('AnalysisService.start (async queue contract)', () => {
       {} as unknown as EngineService,
       games as unknown as GamesService,
       { enqueue } as unknown as AnalysisQueueService,
-      {} as unknown as AnalysisEventsService,
-      {} as unknown as ProgressService,
+      {
+        emitQueued: jest.fn(),
+        emitRunning: jest.fn(),
+        emitProgress: jest.fn(),
+        emitComplete: jest.fn(),
+        emitFailed: jest.fn(),
+        emitCancelled: jest.fn(),
+      } as unknown as AnalysisEventsService,
+      { snapshotAfterChange: jest.fn() } as unknown as ProgressService,
     );
     return { service, enqueue, update, create, deleteMany };
   }
@@ -245,8 +259,15 @@ describe('AnalysisService.findOne (stale runs)', () => {
       {} as unknown as EngineService,
       {} as unknown as GamesService,
       {} as unknown as AnalysisQueueService,
-      {} as unknown as AnalysisEventsService,
-      {} as unknown as ProgressService,
+      {
+        emitQueued: jest.fn(),
+        emitRunning: jest.fn(),
+        emitProgress: jest.fn(),
+        emitComplete: jest.fn(),
+        emitFailed: jest.fn(),
+        emitCancelled: jest.fn(),
+      } as unknown as AnalysisEventsService,
+      { snapshotAfterChange: jest.fn() } as unknown as ProgressService,
     );
     return { service, update };
   }
@@ -339,8 +360,12 @@ describe('AnalysisService.run (snapshot after completion)', () => {
         enqueue: (_id: string, job: () => unknown) => job(),
       } as unknown as AnalysisQueueService,
       {
+        emitQueued: jest.fn(),
+        emitRunning: jest.fn(),
         emitProgress: jest.fn(),
         emitComplete: jest.fn(),
+        emitFailed: jest.fn(),
+        emitCancelled: jest.fn(),
       } as unknown as AnalysisEventsService,
       { snapshotAfterChange } as unknown as ProgressService,
     );

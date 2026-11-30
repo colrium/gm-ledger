@@ -1,7 +1,18 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
 import { withoutAccountSecret } from '../common/public-account';
+import {
+  DEFAULT_GAMES_PAGE_SIZE,
+  MAX_GAMES_PAGE_SIZE,
+  type GameSortKey,
+  type SortDirection,
+} from './dto/games.dto';
 import type { GameSource, GameResult, Platform, TimeClass } from '@prisma/client';
 
 export interface CreateGameInput {
@@ -21,14 +32,27 @@ export interface CreateGameInput {
 }
 
 export interface GameListFilter {
+  /** Optional single-account scope; ownership is always enforced by userId. */
+  accountId?: string;
   take?: number;
   cursor?: string;
+  platform?: Platform;
   timeClass?: TimeClass;
   result?: GameResult;
   opening?: string;
   since?: Date;
   until?: Date;
-  skip?: number;
+  sort?: GameSortKey;
+  dir?: SortDirection;
+}
+
+interface GameCursor {
+  /** `playedAt` ISO string, or null for a game without a date. */
+  v: string | null;
+  id: string;
+  /** The sort key/direction the cursor was issued for. */
+  s: GameSortKey;
+  d: SortDirection;
 }
 
 @Injectable()
@@ -73,36 +97,48 @@ export class GamesService {
   }
 
   /**
-   * Cursor-paginated, filterable game list. Returns `{ data, nextCursor }`;
-   * `nextCursor` is null when the window is exhausted.
+   * Cursor-paginated game stream owned by `userId`.
+   *
+   * The default page is 20 rows and the maximum is 100; a caller that needs a
+   * larger window must ask for one and is still bounded. Results are ordered
+   * by `(playedAt, id)` with missing dates last, so a keyset cursor advances
+   * without duplicates even when several games share a timestamp.
    */
-  async list(accountId: string, filter: GameListFilter = {}) {
-    const take = Math.min(Math.max(filter.take ?? 50, 1), 200);
-    const where: Record<string, unknown> = { accountId };
-    if (filter.timeClass) where.timeClass = filter.timeClass;
-    if (filter.result) where.result = filter.result;
-    if (filter.opening) where.openingName = { contains: filter.opening, mode: 'insensitive' };
-    if (filter.since || filter.until) {
-      where.playedAt = {
-        ...(filter.since ? { gte: filter.since } : {}),
-        ...(filter.until ? { lte: filter.until } : {}),
-      };
-    }
+  async list(userId: string, filter: GameListFilter = {}) {
+    const take = this.pageSize(filter.take);
+    const sort: GameSortKey = filter.sort ?? 'playedAt';
+    const dir: SortDirection = filter.dir ?? 'desc';
 
-    const cursor = this.parseCursor(filter.cursor);
-    if (cursor) {
-      // Keyset on (playedAt desc, id desc); ANDed with the filters above.
-      Object.assign(where, {
-        OR: [
-          { playedAt: { lt: cursor.playedAt } },
-          { playedAt: cursor.playedAt, id: { lt: cursor.id } },
-        ],
+    const conditions: Record<string, unknown>[] = [
+      { account: { userId } },
+    ];
+    if (filter.accountId) conditions.push({ accountId: filter.accountId });
+    if (filter.platform) conditions.push({ platform: filter.platform });
+    if (filter.timeClass) conditions.push({ timeClass: filter.timeClass });
+    if (filter.result) conditions.push({ result: filter.result });
+    if (filter.opening) {
+      conditions.push({
+        openingName: { contains: filter.opening, mode: 'insensitive' },
+      });
+    }
+    if (filter.since || filter.until) {
+      conditions.push({
+        playedAt: {
+          ...(filter.since ? { gte: filter.since } : {}),
+          ...(filter.until ? { lte: filter.until } : {}),
+        },
       });
     }
 
+    const cursor = this.decodeCursor(filter.cursor, sort, dir);
+    if (cursor) conditions.push(this.cursorWhere(cursor));
+
     const rows = await this.prisma.game.findMany({
-      where,
-      orderBy: [{ playedAt: 'desc' }, { id: 'desc' }],
+      where: { AND: conditions },
+      orderBy: [
+        { playedAt: { sort: dir, nulls: 'last' } },
+        { id: dir },
+      ],
       take: take + 1,
       // The library shows each game's analysis state; COMPLETED is what makes
       // a game's stored review readable, so the row carries that status.
@@ -115,7 +151,6 @@ export class GamesService {
           },
         },
       },
-      ...(filter.skip && !cursor ? { skip: filter.skip } : {}),
     });
 
     const hasMore = rows.length > take;
@@ -132,7 +167,12 @@ export class GamesService {
       data,
       nextCursor:
         hasMore && last
-          ? `${(last.playedAt ?? last.createdAt).toISOString()}_${last.id}`
+          ? this.encodeCursor({
+              v: last.playedAt ? last.playedAt.toISOString() : null,
+              id: last.id,
+              s: sort,
+              d: dir,
+            })
           : null,
     };
   }
@@ -162,13 +202,81 @@ export class GamesService {
     return chess.history();
   }
 
-  private parseCursor(cursor?: string): { playedAt: Date; id: string } | null {
-    if (!cursor) return null;
-    const sep = cursor.lastIndexOf('_');
-    if (sep < 0) return null;
-    const playedAt = new Date(cursor.slice(0, sep));
-    const id = cursor.slice(sep + 1);
-    if (Number.isNaN(playedAt.getTime()) || !id) return null;
-    return { playedAt, id };
+  private pageSize(requested?: number): number {
+    if (requested === undefined) return DEFAULT_GAMES_PAGE_SIZE;
+    return Math.min(Math.max(Math.trunc(requested), 1), MAX_GAMES_PAGE_SIZE);
+  }
+
+  private encodeCursor(cursor: GameCursor): string {
+    return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+  }
+
+  private decodeCursor(
+    raw: string | undefined,
+    sort: GameSortKey,
+    dir: SortDirection,
+  ): GameCursor | null {
+    if (!raw) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    } catch {
+      throw new BadRequestException('cursor is not a valid page token');
+    }
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      throw new BadRequestException('cursor is not a valid page token');
+    }
+    const token = parsed as Record<string, unknown>;
+    const id = token.id;
+    const v = token.v;
+    const validDate =
+      v === null ||
+      (typeof v === 'string' && !Number.isNaN(new Date(v).getTime()));
+    if (
+      typeof id !== 'string' ||
+      id.length === 0 ||
+      !validDate ||
+      token.s !== sort ||
+      token.d !== dir
+    ) {
+      throw new BadRequestException(
+        'cursor does not match this sort; request a fresh first page',
+      );
+    }
+    return { v: v as string | null, id, s: sort, d: dir };
+  }
+
+  /**
+   * Keyset predicate for the next page. Dates are ordered with NULLs last, so
+   * a page after a dated row still has to include the undated rows (in both
+   * directions: they sort after every dated row). Once the cursor is itself
+   * undated, only the remaining undated rows follow.
+   */
+  private cursorWhere(cursor: GameCursor): Record<string, unknown> {
+    const idComparison = cursor.d === 'desc' ? 'lt' : 'gt';
+    if (cursor.v === null) {
+      return { playedAt: null, id: { [idComparison]: cursor.id } };
+    }
+    const playedAt = new Date(cursor.v);
+    if (cursor.d === 'desc') {
+      return {
+        OR: [
+          { playedAt: { lt: playedAt } },
+          { playedAt, id: { [idComparison]: cursor.id } },
+          { playedAt: null },
+        ],
+      };
+    }
+    return {
+      OR: [
+        { playedAt: { gt: playedAt } },
+        { playedAt, id: { [idComparison]: cursor.id } },
+        { playedAt: null },
+      ],
+    };
   }
 }

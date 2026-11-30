@@ -57,6 +57,7 @@ function StatStrip({
 export function ProgressDashboard() {
 	const accounts = useLinkedAccounts();
 	const userId = useAccountStore((s) => s.userId);
+	const timezone = useAccountStore((s) => s.timezone);
 
 	const [snapshots, setSnapshots] = useState<ProgressSnapshot[] | null>(null);
 	const [summary, setSummary] = useState<ProgressSummary | null>(null);
@@ -209,6 +210,7 @@ export function ProgressDashboard() {
 			{hasRealData && (
 				<p className="text-xs text-dim">
 					Snapshots are built by the backend once games are synced and analyzed.
+					Chart days use {timezone ?? "the server's UTC"}.
 				</p>
 			)}
 		</div>

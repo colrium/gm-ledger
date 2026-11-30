@@ -134,6 +134,47 @@ describe("PatternCards", () => {
   });
 });
 
+describe("PatternCards (tilt)", () => {
+  it("renders the backend's association with its evidence games", () => {
+    const tilt: Weakness = {
+      id: "tilt:after-losses",
+      kind: "tilt",
+      title: "Results after two losses are associated with a lower win rate",
+      detail: "You won 0 of 12 games after two losses (0%), against 43% baseline.",
+      severity: "high",
+      evidence: { games: 12, winRate: 0, sampleGameIds: ["game_9"] },
+      coaching: {
+        why: "This is an association measured in your own archive, not proof of cause.",
+        practice: "Stop after two losses: take a short break.",
+      },
+    };
+
+    render(
+      <PatternCards
+        patterns={[
+          {
+            id: tilt.id,
+            title: tilt.title,
+            detail: tilt.detail,
+            severity: tilt.severity,
+            weakness: tilt,
+          },
+        ]}
+        onAdopt={noop}
+        adoptedIds={new Set()}
+      />,
+    );
+
+    expect(screen.getByText(/associated with a lower win rate/)).toBeVisible();
+    expect(screen.getByRole("link", { name: /review a game/i })).toHaveAttribute(
+      "href",
+      "/analyze?gameId=game_9",
+    );
+    expect(screen.getByText(/Stop after two losses/)).toBeVisible();
+    expect(screen.queryByText(/caused by/)).toBeNull();
+  });
+});
+
 describe("GoalList", () => {
   it("offers both completing and removing a goal", () => {
     render(

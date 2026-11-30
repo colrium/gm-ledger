@@ -1164,26 +1164,45 @@ threshold is measured in centipawn loss.
 Measure whether consecutive losses, session length or time of day are associated
 with worse play, and say it as an association.
 
-- [ ] Additive migration for `User.timezone` (IANA name, default `UTC`) and use it
+- [x] Additive migration for `User.timezone` (IANA name, default `UTC`) and use it
       for local-day snapshot bucketing and local-hour tilt buckets.
-- [ ] Pure `tilt.ts`: group games into sessions with a 30 minute gap, then compare
+- [x] Pure `tilt.ts`: group games into sessions with a 30 minute gap, then compare
       win rate and accuracy after two consecutive losses, by game number in the
       session, and by local hour against the player's baseline.
-- [ ] Require at least 30 sessions and a two-proportion z-test with `p < 0.05`
+- [x] Require at least 30 sessions and a two-proportion z-test with `p < 0.05`
       before reporting a signal, and phrase every line as "associated with",
       never "caused by".
-- [ ] Add a `tilt` weakness kind in `buildWeaknesses` with the evidence game ids
+- [x] Add a `tilt` weakness kind in `buildWeaknesses` with the evidence game ids
       and the practice step "stop after two losses".
-- [ ] Specs: session grouping across midnight, consecutive-loss windows, game
+- [x] Specs: session grouping across midnight, consecutive-loss windows, game
       number and hour buckets, the two-proportion test, the 30-session guard and
       the wording.
 
 **Acceptance**: a player with 30 or more sessions gets a tilt weakness when the
 data is significant, with the games behind it, and no card when it is not.
 
-**Notes** (2026-11-30, planning): the detector must not invent causality. The
-statistical guard is the feature, not a nicety: reporting a 2-of-4 sequence as
-tilt is worse than reporting nothing.
+**Notes** (2026-11-30, implementation): `tilt.ts` is pure (games in, report
+out) so it is unit tested without a database. `patterns.service.ts` loads
+`User.timezone` and maps each game to `{ id, playedAt, result, accuracy }`;
+accuracy is null for unanalysed games, so accuracy comparisons skip them rather
+than counting them as zero. Buckets need 10 decisive games on their side, which
+is what stops a lucky 3-game streak from being reported as a finding.
+
+`buildWeaknesses` now keeps the tilt finding even when `gamesAnalyzed === 0`:
+tilt is measured on results, so a player who has synced but not analysed games
+can still get the card. Every other rule still needs analysed moves.
+
+Snapshot bucketing moved into `progress.service.ts`: a day is queried as a
+±14h/+38h UTC window around local midnight, then filtered by the player's own
+day key, so UTC+14 and UTC-12 both work without loading the archive. Queued
+snapshot targets are ISO instants and read the timezone inside the run, which
+keeps a timezone change safe for a target queued before it.
+
+`User.timezone` defaults to `UTC`; `PATCH /api/auth/timezone` rejects anything
+`Intl` does not recognise. 14 tilt specs plus the full suite pass, and a live
+probe confirmed: a `Asia/Tokyo` player's 20:00Z game lands on the next local
+day while 10:00Z stays put, and 30 seeded sessions produce a tilt weakness with
+evidence ids and "Stop after two losses" wording, with no analysis run.
 
 ---
 

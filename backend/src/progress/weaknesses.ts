@@ -4,6 +4,7 @@ export type WeaknessSeverity = 'high' | 'medium' | 'low';
 
 export type WeaknessKind =
   | 'time-trouble'
+  | 'tilt'
   | 'blunder-square'
   | 'phase'
   | 'opening'
@@ -64,7 +65,10 @@ function shareOfLosses(report: PatternReport): number | null {
  * keep the rule order (time trouble, blunder square, phase, opening, accuracy).
  */
 export function buildWeaknesses(report: PatternReport): Weakness[] {
-  if (report.gamesAnalyzed === 0) return [];
+  // Tilt is measured on results, not on analysed moves, so it can stand alone
+  // for a player who has synced games but not analysed any yet.
+  const tiltFinding = report.tilt?.finding ?? null;
+  if (report.gamesAnalyzed === 0 && !tiltFinding) return [];
   const out: Weakness[] = [];
 
   const clock = report.timeTrouble;
@@ -90,6 +94,30 @@ export function buildWeaknesses(report: PatternReport): Weakness[] {
           'A game lost on the clock was not lost to calculation. It was lost because there was no time left to calculate at all — a habit that repeats regardless of how well you play the position.',
         practice:
           'Play five games with a longer control and aim to reach move 20 with at least half your clock. When a position is quiet, move within ten seconds and bank the time for the critical phase.',
+      },
+    });
+  }
+
+  // Tilt is reported only when the backend's own two-proportion test found a
+  // significant association. The wording stays associative: never "caused by".
+  if (tiltFinding) {
+    const delta = Math.round(Math.abs(tiltFinding.delta));
+    out.push({
+      id: `tilt:${tiltFinding.id}`,
+      kind: 'tilt',
+      title: tiltFinding.title,
+      detail: tiltFinding.detail,
+      severity:
+        delta >= 20 || tiltFinding.pValue < 0.01 ? 'high' : 'medium',
+      evidence: {
+        games: tiltFinding.games,
+        winRate: tiltFinding.winRate,
+        sampleGameIds: tiltFinding.evidenceGameIds,
+      },
+      coaching: {
+        why: `This is an association measured in your own archive (p=${tiltFinding.pValue}), not proof of cause: those games also share an opponent, a mood and a time budget.`,
+        practice:
+          'Stop after two losses: take a short break, review one game, and start a fresh session when you come back.',
       },
     });
   }

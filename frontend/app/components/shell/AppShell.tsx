@@ -14,6 +14,7 @@ import {
 	type AuthSession,
 } from "@/app/lib/auth";
 import { recordPathname } from "@/app/lib/routeTracking";
+import { syncTimezoneOnce } from "@/app/lib/timezone";
 import { useAccountStore } from "@/app/store/accountStore";
 
 const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
@@ -30,6 +31,7 @@ const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
 const isActive = (pathname: string, href: string) =>
 	href === "/" ? pathname === "/" : pathname.startsWith(href);
 
+
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const pathname = usePathname();
 	const health = useBackendHealth();
@@ -41,6 +43,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	const [session, setSession] = useState<AuthSession | null>(null);
 	const [loginOpen, setLoginOpen] = useState(false);
 	const setUser = useAccountStore((s) => s.setUser);
+	const setTimezone = useAccountStore((s) => s.setTimezone);
 	useState(() => {
 		setSession(getStoredSession());
 	});
@@ -49,6 +52,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	useEffect(() => {
 		setUser(getCurrentUserId());
 	}, [setUser]);
+
+	// Snapshots and tilt buckets are only honest in the player's own timezone.
+	// Send it once per signed-in session, and only when the server disagrees.
+	useEffect(() => {
+		if (!session) return;
+		// Best effort: a failed update leaves the server on its last zone.
+		void syncTimezoneOnce(session.user.id, session.user.timezone)
+			.then((zone) => {
+				if (zone) setTimezone(zone);
+			})
+			.catch(() => {
+				/* offline or refused: nothing to correct locally */
+			});
+	}, [session, setTimezone]);
 
 	const current =
 		NAV_ITEMS.find((item) => isActive(pathname, item.href))?.label ?? "GML";

@@ -43,6 +43,8 @@ model User {
   name      String?
   /// Puzzle trainer rating (win-only Elo against the puzzle's rating).
   puzzleRating Int   @default(1200)
+  /// IANA timezone for local-day snapshots and local-hour tilt buckets.
+  timezone  String  @default("UTC")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

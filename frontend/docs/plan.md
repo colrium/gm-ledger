@@ -1130,23 +1130,32 @@ reads the backend's own report. Do not compute deviations in the browser.
 Make the progress page honest about the player's local time and show the tilt
 weakness (backend Milestone 16).
 
-- [ ] Send the browser's IANA timezone once per signed-in session so snapshots
+- [x] Send the browser's IANA timezone once per signed-in session so snapshots
       bucket by local day and the tilt detector can use local hours.
-- [ ] Render the tilt weakness through the existing weakness cards: no new
+- [x] Render the tilt weakness through the existing weakness cards: no new
       component, since `buildWeaknesses` output is already generic. Keep the
       backend's "associated with" wording verbatim.
-- [ ] Show the local timezone beside the progress timeline so a reader knows
+- [x] Show the local timezone beside the progress timeline so a reader knows
       which day boundary the chart uses.
-- [ ] Handle an unsupported or refused timezone by leaving the server default
+- [x] Handle an unsupported or refused timezone by leaving the server default
       (`UTC`) and saying so, never by guessing an offset.
-- [ ] Tests: the timezone is sent once, not on every render; a tilt weakness
+- [x] Tests: the timezone is sent once, not on every render; a tilt weakness
       renders with its evidence games.
 
 **Acceptance**: a signed-in player sees their chart bucketed by their own day and
 a tilt card only when the backend's statistics support one.
 
-**Notes** (2026-11-30, planning): the timezone write is best effort: a failed
-update must not block the dashboard.
+**Notes** (2026-11-30, implementation): `app/lib/timezone.ts` owns the browser
+zone, the once-per-session guard (`syncTimezoneOnce`, keyed by user id) and the
+`PATCH`. `AppShell` calls it after the session is known; a refusal or an offline
+update is swallowed so the dashboard still loads and the chart label falls back
+to "the server's UTC". The tile reads the confirmed zone from `accountStore`,
+which persists it, so the label is right on the next load without another call.
+
+Tests: 8 helper cases (resolved zone, empty fallback, matching rule, one PATCH
+per session, resend for another user, skip when the server already agrees,
+server error surface) and a `PatternCards` case rendering a tilt weakness with
+its evidence game link and no "caused by" text.
 
 ---
 

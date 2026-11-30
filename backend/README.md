@@ -65,6 +65,11 @@ endpoints except `GET /api/health`, `GET /api/engine/health`,
 account-owned games) are restricted to the token owner. Import/analysis
 endpoints are additionally throttled to 10 req/min (120/min default).
 
+`PATCH /api/auth/timezone { timezone }` stores the browser's IANA zone (for
+example `Africa/Nairobi`); a name `Intl` does not recognise is a `400`. The
+frontend sends it once per signed-in session, and daily snapshots and tilt
+hours use it. `UTC` is the default when the browser reports nothing.
+
 The seed creates `dev` / `dev-password`.
 
 ## Production
@@ -101,6 +106,7 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/analysis/:gameId/cancel` | Cancel a queued/running analysis      |
 | POST   | `/api/analysis/batch`     | Queue up to 20 games (`202`)             |
 | GET    | `/api/analysis/:gameId`   | Analysis result incl. per-move data      |
+| PATCH  | `/api/auth/timezone`      | Store the caller's IANA timezone (used for local days and hours) |
 | GET    | `/api/progress/timeline`  | Progress snapshots for charts (`take` 1-365, default 20) |
 | GET    | `/api/progress/summary`   | Aggregate stats over a window            |
 | GET    | `/api/progress/coaching`  | Cached patterns + ranked weaknesses + suggestions |
@@ -240,13 +246,33 @@ legal move passes when its cached evaluation is within 30 centipawns of it
 (Stockfish at depth 12 through `EvalCache`). SM-2 scheduling: a pass multiplies
 the interval by the ease factor, a fail resets it to one day.
 
+## Tilt
+
+`GET /api/progress/coaching` also reports whether consecutive losses, long
+sessions or a particular local hour are associated with worse results.
+
+```text
+patterns.tilt -> { sessions, enoughSessions, baseline, signals, finding, notes }
+```
+
+Games are grouped into sessions by a gap of 30 minutes or more. With fewer than
+30 sessions the detector reports `enoughSessions: false` and no finding. Each
+bucket (games after two consecutive losses, game number 4+ in a session, and the
+local hour with the worst record) is compared with the player's baseline using a
+one-sided two-proportion z-test; only `p < 0.05` with at least 10 decisive games
+is a signal. The strongest one becomes a `tilt` weakness carrying the evidence
+game ids and the practice step "stop after two losses". Text says "associated
+with", never "caused by": the numbers measure a pattern, not a cause. Hours and
+day boundaries follow `User.timezone`, not UTC.
+
 ## Data model (Prisma)
 
 `User` → `PlatformAccount` (chess.com/Lichess username) → `Game` (PGN) →
 `GameAnalysis` → `MoveAnalysis` (per-ply eval, centipawn loss, classification).
-`ProgressSnapshot` stores daily aggregates (recorded nightly, on demand, and
-automatically after a sync or a completed analysis); `CoachingGoal` tracks improvement
-goals; `Opening` caches opening lines. `Puzzle` holds an imported Lichess
+`ProgressSnapshot` stores daily aggregates keyed by the player's local day
+(recorded nightly, on demand, and automatically after a sync or a completed
+analysis); `CoachingGoal` tracks improvement goals; `Opening` caches opening
+lines; `ReviewCard` and `RepertoireNode` hold practice material. `Puzzle` holds an imported Lichess
 puzzle and `PuzzleAttempt` one judged attempt (wrong move or solve).
 
 ## Modules

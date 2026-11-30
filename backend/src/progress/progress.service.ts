@@ -102,7 +102,8 @@ export class ProgressService {
    * zero-game row behind it is removed, so the timeline only holds played days.
    */
   async recordSnapshotForUser(userId: string) {
-    return this.recordDay(userId, this.utcDay(new Date()));
+    const timezone = await this.timezoneFor(userId);
+    return this.recordDay(userId, this.localDay(new Date(), timezone), timezone);
   }
 
   /**
@@ -111,7 +112,7 @@ export class ProgressService {
    * a meaningless point in the chart. If an older pass left a zero-game row it
    * is removed, so the timeline only holds days that were played.
    */
-  private async recordDay(userId: string, day: string) {
+  private async recordDay(userId: string, day: string, timezone: string) {
     const accounts = await this.prisma.platformAccount.findMany({
       where: { userId },
       select: { username: true },
@@ -119,16 +120,24 @@ export class ProgressService {
     const usernames = new Set(accounts.map((a) => a.username.toLowerCase()));
 
     const start = new Date(`${day}T00:00:00.000Z`);
+    // A local day spans at most 26 hours of UTC (offsets run -12..+14). The
+    // window is deliberately wider than that, then filtered by the player's
+    // own calendar day so the row means "the day they played".
+    const windowStart = new Date(start.getTime() - 14 * 3_600_000);
+    const windowEnd = new Date(start.getTime() + 38 * 3_600_000);
     const games = await this.prisma.game.findMany({
       where: {
         account: { userId },
-        playedAt: { gte: start, lt: new Date(start.getTime() + 86_400_000) },
+        playedAt: { gte: windowStart, lt: windowEnd },
       },
       include: {
         analysis: { include: { _count: { select: { moves: true } } } },
       },
     });
-    if (games.length === 0) {
+    const dayGames = games.filter(
+      (game) => game.playedAt && this.localDay(game.playedAt, timezone) === day,
+    );
+    if (dayGames.length === 0) {
       await this.prisma.progressSnapshot.deleteMany({
         where: { userId, date: start, gamesPlayed: 0 },
       });
@@ -137,13 +146,37 @@ export class ProgressService {
     return this.upsertSnapshot({
       userId,
       date: start,
-      ...this.summarize(games, usernames),
+      ...this.summarize(dayGames, usernames),
     });
   }
 
-  /** UTC calendar day key, e.g. `2026-11-28`. */
-  private utcDay(date: Date) {
-    return date.toISOString().slice(0, 10);
+  /**
+   * The player's local calendar day key (`2026-11-28`), from their stored IANA
+   * timezone. An unknown zone falls back to UTC instead of guessing an offset.
+   */
+  private localDay(date: Date, timezone: string): string {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(date);
+      const get = (type: string) =>
+        parts.find((part) => part.type === type)?.value ?? '';
+      return `${get('year')}-${get('month')}-${get('day')}`;
+    } catch {
+      return date.toISOString().slice(0, 10);
+    }
+  }
+
+  /** The player's stored IANA timezone, or UTC when they have not set one. */
+  private async timezoneFor(userId: string): Promise<string> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { timezone: true },
+    });
+    return user?.timezone || 'UTC';
   }
 
   /**
@@ -152,13 +185,14 @@ export class ProgressService {
    * day is upserted with the same math as the live rollup, and days without
    * games are left untouched (they keep whatever a real snapshot wrote).
    */
-  async backfillSnapshots(userId: string): Promise<{ days: number }> {
+  async backfillSnapshots(userId: string, timezone?: string): Promise<{ days: number }> {
     const { usernames, games } = await this.loadArchive(userId);
+    const zone = timezone ?? (await this.timezoneFor(userId));
 
     const byDay = new Map<string, typeof games>();
     for (const game of games) {
       if (!game.playedAt) continue;
-      const day = game.playedAt.toISOString().slice(0, 10);
+      const day = this.localDay(game.playedAt, zone);
       const bucket = byDay.get(day);
       if (bucket) bucket.push(game);
       else byDay.set(day, [game]);
@@ -285,7 +319,9 @@ export class ProgressService {
   /**
    * Best-effort snapshot for "the archive just changed". A completed analysis
    * passes the game's `playedAt`, so only that day is rebuilt; an import has
-   * no day and rebuilds every played day.
+   * no day and rebuilds every played day. The instant is queued (not a day
+   * string) because the day depends on the player's timezone, which is read
+   * inside the run.
    *
    * One run per user at a time. A trigger arriving mid-run queues exactly one
    * follow-up pass, so a change that landed after the read is not lost; when the
@@ -294,16 +330,16 @@ export class ProgressService {
    * backstop.
    */
   snapshotAfterChange(userId: string, playedAt?: Date | null): Promise<void> {
-    const day = playedAt ? this.utcDay(playedAt) : null;
+    const target = playedAt ? playedAt.toISOString() : null;
     const inFlight = this.runs.get(userId);
     if (inFlight) {
       const queued = this.queued.get(userId);
       // Nothing queued yet, or the same target: keep the follow-up narrow.
-      if (queued === undefined || queued === day) this.queued.set(userId, day);
+      if (queued === undefined || queued === target) this.queued.set(userId, target);
       else this.queued.set(userId, null);
       return inFlight;
     }
-    const run = this.drainSnapshotChanges(userId, day);
+    const run = this.drainSnapshotChanges(userId, target);
     this.runs.set(userId, run);
     return run;
   }
@@ -313,12 +349,19 @@ export class ProgressService {
     userId: string,
     first: string | null,
   ): Promise<void> {
-    let day = first;
+    let target = first;
     for (;;) {
       this.queued.delete(userId);
       try {
-        if (day === null) await this.backfillSnapshots(userId);
-        else await this.recordDay(userId, day);
+        const timezone = await this.timezoneFor(userId);
+        if (target === null) await this.backfillSnapshots(userId, timezone);
+        else {
+          await this.recordDay(
+            userId,
+            this.localDay(new Date(target), timezone),
+            timezone,
+          );
+        }
       } catch (err) {
         this.logger.warn(
           `Snapshot after change failed for user ${userId}: ${(err as Error).message}`,
@@ -327,8 +370,9 @@ export class ProgressService {
       // Once per pass, after the write: the report is read from the rows.
       await this.refreshCoaching(userId);
       if (!this.queued.has(userId)) break;
-      // `has` just ruled out a missing entry, so this is a day or a full pass.
-      day = this.queued.get(userId) ?? null;
+      // `has` just ruled out a missing entry, so this is an instant or a full
+      // pass.
+      target = this.queued.get(userId) ?? null;
     }
     // Released before this promise settles, so a trigger arriving right after
     // the loop starts a fresh run rather than joining a finished one.

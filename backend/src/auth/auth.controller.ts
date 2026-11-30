@@ -1,8 +1,11 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
+  Patch,
   Post,
+  Req,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -24,6 +27,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { hashPassword, verifyPassword } from './password';
 import { Public } from './public.decorator';
+import type { AuthenticatedRequest } from './auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 
 // Case-insensitive input; stored lowercased (see normalizeUsername).
@@ -82,6 +86,27 @@ class AuthUserDto {
 
   @ApiProperty({ nullable: true })
   email!: string | null;
+
+  @ApiProperty({ description: 'IANA timezone used for local-day bucketing' })
+  timezone!: string;
+}
+
+class TimezoneDto {
+  @ApiProperty({ example: 'Africa/Nairobi', maxLength: 64 })
+  @IsString()
+  @MaxLength(64)
+  timezone!: string;
+}
+
+/** True when `zone` is an IANA name this runtime understands. */
+function isValidTimezone(zone: string): boolean {
+  if (!zone || zone.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 class AuthResponseDto {
@@ -122,7 +147,12 @@ export class AuthController {
         },
       });
       return {
-        user: { id: user.id, username: user.username, email: user.email },
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          timezone: user.timezone,
+        },
         ...this.auth.issue(user.id),
       };
     } catch (err) {
@@ -160,8 +190,40 @@ export class AuthController {
       throw new UnauthorizedException('Wrong username or password.');
     }
     return {
-      user: { id: user.id, username: user.username, email: user.email },
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        timezone: user.timezone,
+      },
       ...this.auth.issue(user.id),
     };
+  }
+
+  /**
+   * Store the caller's IANA timezone. Snapshots bucket by the player's local
+   * day and the tilt detector uses local hours, so the browser sends this once
+   * per signed-in session; an unknown zone is refused rather than guessed.
+   */
+  @Patch('timezone')
+  @ApiOperation({ summary: "Store the caller's IANA timezone" })
+  @ApiResponse({ status: 200, description: '{ timezone }' })
+  @ApiResponse({ status: 400, description: 'Not an IANA timezone', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  async updateTimezone(
+    @Body() dto: TimezoneDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ timezone: string }> {
+    const zone = dto.timezone.trim();
+    if (!isValidTimezone(zone)) {
+      throw new BadRequestException(
+        'timezone must be an IANA name such as Africa/Nairobi',
+      );
+    }
+    return this.prisma.user.update({
+      where: { id: req.user!.id },
+      data: { timezone: zone },
+      select: { timezone: true },
+    });
   }
 }

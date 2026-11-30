@@ -13,6 +13,8 @@ export interface AuthUser {
 	username: string | null;
 	email: string | null;
 	name?: string;
+	/** IANA timezone stored on the server, when the response carries it. */
+	timezone?: string;
 }
 
 export interface AuthSession {

@@ -14,6 +14,9 @@ function makeService(
       findMany: jest.fn().mockResolvedValue([{ username: 'anna' }]),
     },
     game: { findMany: jest.fn().mockResolvedValue([]) },
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ timezone: 'UTC' }),
+    },
     progressSnapshot: {
       upsert,
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -95,7 +98,8 @@ describe('ProgressService.recordSnapshotForUser', () => {
     expect(created(upsert, 0).date.toISOString()).toBe(
       `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
     );
-    // The day is scoped in the query, not by loading the whole archive.
+    // The day is scoped in the query (a timezone-safe window), not by loading
+    // the whole archive.
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -232,10 +236,11 @@ describe('ProgressService.snapshotAfterChange', () => {
     expect(created(upsert, 0).date.toISOString()).toBe(
       '2026-11-01T00:00:00.000Z',
     );
-    // The archive is never loaded: one day is queried.
+    // The archive is never loaded: one local day's window is queried, then
+    // filtered to the player's own calendar day.
     expect(findMany.mock.calls[0][0].where.playedAt).toEqual({
-      gte: new Date('2026-11-01T00:00:00.000Z'),
-      lt: new Date('2026-11-02T00:00:00.000Z'),
+      gte: new Date('2026-10-31T10:00:00.000Z'),
+      lt: new Date('2026-11-02T14:00:00.000Z'),
     });
   });
 

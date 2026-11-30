@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
+import { analyzeTilt, type TiltGame, type TiltReport } from './tilt';
 
 export type GamePhase = 'opening' | 'middlegame' | 'endgame';
 
@@ -55,6 +56,8 @@ export interface PatternReport {
   openings: OpeningRow[];
   /** Clock losses. Optional so older callers/fixtures remain valid. */
   timeTrouble?: TimeTroubleProfile;
+  /** Session and time-of-day associations. Optional for the same reason. */
+  tilt?: TiltReport;
 }
 
 /** Ply ranges per phase (opening <20, middlegame 20–59, endgame 60+). */
@@ -84,10 +87,16 @@ export class PatternsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async report(userId: string): Promise<PatternReport> {
-    const accounts = await this.prisma.platformAccount.findMany({
-      where: { userId },
-      select: { username: true },
-    });
+    const [accounts, user] = await Promise.all([
+      this.prisma.platformAccount.findMany({
+        where: { userId },
+        select: { username: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { timezone: true },
+      }),
+    ]);
     const usernames = new Set(accounts.map((a) => a.username.toLowerCase()));
 
     const games = await this.prisma.game.findMany({
@@ -127,12 +136,27 @@ export class PatternsService {
     };
     let decisiveLosses = 0;
 
+    const tiltGames: TiltGame[] = [];
     for (const game of games) {
       if (game.result === 'LOSS') decisiveLosses++;
       if (isLossOnTime(game)) {
         timeTrouble.lossesOnTime++;
         addSample(timeTrouble.sampleGameIds, game.id);
       }
+      if (!game.playedAt) continue;
+      const color = this.userColor(game, usernames);
+      // A game the linked account did not play cannot be attributed to them.
+      if (!color) continue;
+      tiltGames.push({
+        id: game.id,
+        playedAt: game.playedAt,
+        result: game.result,
+        accuracy: game.analysis
+          ? color === 'b'
+            ? game.analysis.accuracyBlack
+            : game.analysis.accuracyWhite
+          : null,
+      });
     }
 
     for (const game of analyzed) {
@@ -234,6 +258,7 @@ export class PatternsService {
         .sort((a, b) => b.games - a.games)
         .slice(0, 20),
       timeTrouble: { ...timeTrouble, shareOfLosses: completeness },
+      tilt: analyzeTilt(tiltGames, { timezone: user?.timezone ?? 'UTC' }),
     };
   }
 

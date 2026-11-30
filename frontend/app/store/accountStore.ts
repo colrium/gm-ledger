@@ -22,6 +22,9 @@ interface AccountState {
 	/** User the cached `accounts` list belongs to (kept through sign-out). */
 	accountsOwner: string | null;
 	accounts: LinkedAccount[];
+	/** IANA timezone the backend confirmed for this device, or null. */
+	timezone: string | null;
+	setTimezone: (timezone: string | null) => void;
 	/** Bind the cache to the signed-in user; another user's links are dropped. */
 	setUser: (userId: string | null) => void;
 	/** Replace the list with the server's, binding it to the signed-in user. */
@@ -37,6 +40,8 @@ export const useAccountStore = create<AccountState>()(
 			userId: null,
 			accountsOwner: null,
 			accounts: [],
+			timezone: null,
+			setTimezone: (timezone) => set({ timezone }),
 			setUser: (userId) => {
 				const { accountsOwner } = get();
 				// Only a *different* signed-in user invalidates the cache: signing

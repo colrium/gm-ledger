@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { Icon } from "@/app/components/icons";
 import { PgnImport } from "@/app/components/Analysis/PgnImport";
+import { ReviewDueCard } from "@/app/components/Review/ReviewDueCard";
 import {
 	Button,
 	EmptyState,
@@ -179,6 +180,8 @@ export default function DashboardPage() {
 							)}
 						</PanelBody>
 					</Panel>
+
+					<ReviewDueCard />
 
 					<Panel>
 						<PanelHeader

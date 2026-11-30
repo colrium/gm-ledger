@@ -52,6 +52,7 @@ model User {
   coachingGoals  CoachingGoal[]
   puzzleAttempts PuzzleAttempt[]
   puzzleSolveSessions PuzzleSolveSession[]
+  reviewCards    ReviewCard[]
 }
 
 model Game {
@@ -137,9 +138,46 @@ model MoveAnalysis {
   explanation String?
 
   analysis GameAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  reviewCards ReviewCard[]
 
   @@unique([analysisId, ply])
   @@index([analysisId])
+}
+
+/// One position from the player's own games that they got wrong, scheduled for
+/// spaced review. Deduped per user by position, so the same mistake repeated
+/// across games is one card.
+model ReviewCard {
+  id             String   @id @default(cuid())
+  userId         String
+  /// The analysed move this card came from.
+  moveAnalysisId String?
+  /// Position the player must find the move in (FEN before the mistake).
+  fenBefore      String
+  /// Normalized identity of `fenBefore` (board, side, castling, en passant).
+  /// Uniqueness uses this, so a transposition cannot create a second card.
+  positionKey    String
+  /// Engine's move in `fenBefore`, UCI.
+  bestMove       String
+  /// Principal variation in `fenBefore`, space-separated UCI.
+  pv             String?
+  dueAt          DateTime
+  /// Days until the next review.
+  interval       Int      @default(1)
+  /// SM-2 ease factor.
+  ease           Float    @default(2.5)
+  lapses         Int      @default(0)
+  reps           Int      @default(0)
+  /// Highest hint level revealed for the current attempt (0 = none, 1..2).
+  hintLevel      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moveAnalysis MoveAnalysis? @relation(fields: [moveAnalysisId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, positionKey])
+  @@index([userId, dueAt])
 }
 
 model ProgressSnapshot {

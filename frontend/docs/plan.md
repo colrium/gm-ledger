@@ -1012,3 +1012,138 @@ reloads the page when `imported > 0`. Refresh also no longer returns early on
 `resyncing` (the button is disabled anyway), so a click can never be swallowed.
 A StrictMode regression test covers the reload and the button reset. Checks:
 `tsc` 0, Vitest 152/152, `next build` green, ESLint 0 errors.
+
+---
+
+## Milestone 13: Review trainer for your own blunders
+
+A daily review queue built from the player's own analysed mistakes, trained on
+the puzzle surface's board and judged by the server (backend Milestone 14).
+
+- [x] Add `app/lib/reviewApi.ts` for `GET /api/review/due`, `POST
+      /api/review/:id/attempt` and `POST /api/review/:id/hint`, with types for
+      the due card, the attempt result and the hint. The client never receives
+      `bestMove` before it answers.
+- [x] Add `/review` with a solver built like `PuzzleSolver`: the existing
+      `Chessboard` in controlled `position` mode plus `onMoveAttempt`, chess.js
+      only to form the legal UCI, and every judgement taken from the server.
+- [x] Show the source of each card (the game it came from, the move and its
+      classification), the side to move and the card's interval, so the queue is
+      not an anonymous position.
+- [x] Reuse the progressive hint flow: one request per click, returned text in
+      a live region, reset per attempt, and no solution derived in the browser.
+- [x] On a pass show the engine line in SAN and schedule the next card; on a
+      fail restore the position and say the card returns tomorrow.
+- [x] Add a dashboard line "N due today" that links to `/review`, plus a nav
+      entry. Signed out or offline states explain themselves and offer a retry.
+- [x] Keep the rest of the app untouched: no polling, no background prefetch.
+- [x] Tests: wrong move restores the board and posts one attempt, a pass renders
+      the SAN line and advances, one hint request per click, empty queue state.
+
+**Acceptance**: a signed-in player with analysed blunders sees their due count on
+the dashboard, opens `/review`, answers a position, and gets the engine's line
+plus the next card without the client ever deciding correctness.
+
+**Notes** (2026-11-30, planning): the review board is the puzzle board with a
+different data source, so no new chess surface is introduced. A failed attempt
+must leave the position exactly as it was: the server refuses the move before
+the board changes.
+
+---
+
+
+**Notes** (2026-11-30, implementation):
+- `app/lib/reviewApi.ts` mirrors `puzzlesApi` (same error shape, 20s timeout,
+  bearer token). `due()` never receives the answer; `attempt()` and `hint()`
+  reveal only what the server returns.
+- `/review` reuses `Chessboard` in controlled `position` mode with
+  `onMoveAttempt`; chess.js only forms the UCI of the clicked move, and a wrong
+  move is refused before the board changes, exactly as in the puzzle trainer.
+- The card panel names the game it came from (link to `/analyze?gameId=`), the
+  move and its classification, the side to move and the card's interval and
+  lapses. The engine line appears only after an attempt.
+- Hints follow the puzzle flow: one request per click, level 1 then 2, text in
+  a live region, returned square highlighted, reset when the card changes.
+- `ReviewDueCard` on the dashboard reads `due(1)` and shows the total, so the
+  dashboard number and the trainer queue cannot drift. A 401 renders the
+  signed-in prompt, an offline backend says so, and neither shows a fake count.
+- Nav gained a Review entry (`book`); the mobile tab grid went from 7 to 8
+  columns.
+- Tests: `ReviewTrainer.test.tsx` (4: wrong move restores the board and posts
+  one attempt, a pass renders the engine line and advances, one hint per click
+  with the square highlighted, empty queue). Checks: `tsc` 0, `vitest`
+  `app/components/Review` 4/4, `eslint` clean on the touched files.
+- Not checked: no browser click-through of `/review` or the dashboard card.
+
+---
+
+## Milestone 14: Repertoire report
+
+Surface the repertoire the backend builds from the player's own games (backend
+Milestone 15).
+
+- [ ] Add `/repertoire` with a build action and the report: per colour, the
+      openings the player actually plays with games, win rate and the average
+      evaluation at ply 12.
+- [ ] List repeated costly deviations with their games, the move played, the
+      proposed replacement and a link to train it in the review queue.
+- [ ] Empty states: no linked account, no analysed games yet, and a build that
+      finds fewer than three repeats. Each says what to do next.
+- [ ] Keep the build explicit (one request per click), since it replays the
+      archive; show progress and a failure message rather than a frozen button.
+- [ ] Add a nav entry and a link from the progress page's opening weakness.
+- [ ] Tests: report rendering, empty state, one build request per click.
+
+**Acceptance**: a signed-in player can build their repertoire, read their
+repeated opening deviations, and reach the training cards from the report.
+
+**Notes** (2026-11-30, planning): no opening explorer in v1, so this screen only
+reads the backend's own report. Do not compute deviations in the browser.
+
+---
+
+## Milestone 15: Local time and tilt coaching
+
+Make the progress page honest about the player's local time and show the tilt
+weakness (backend Milestone 16).
+
+- [ ] Send the browser's IANA timezone once per signed-in session so snapshots
+      bucket by local day and the tilt detector can use local hours.
+- [ ] Render the tilt weakness through the existing weakness cards: no new
+      component, since `buildWeaknesses` output is already generic. Keep the
+      backend's "associated with" wording verbatim.
+- [ ] Show the local timezone beside the progress timeline so a reader knows
+      which day boundary the chart uses.
+- [ ] Handle an unsupported or refused timezone by leaving the server default
+      (`UTC`) and saying so, never by guessing an offset.
+- [ ] Tests: the timezone is sent once, not on every render; a tilt weakness
+      renders with its evidence games.
+
+**Acceptance**: a signed-in player sees their chart bucketed by their own day and
+a tilt card only when the backend's statistics support one.
+
+**Notes** (2026-11-30, planning): the timezone write is best effort: a failed
+update must not block the dashboard.
+
+---
+
+## Milestone 16: Player-profile bots in the picker
+
+Expose the dynamic `profile:<username>` catalog rows (backend Milestone 17).
+
+- [ ] Render profile bots as ordinary picker options, labelled with the player
+      name and their rating, and keep the static bots first.
+- [ ] Add a small "Play like a player" form: username plus platform, one request
+      per submit, with the backend's own message when the sample is too small.
+- [ ] Refresh the catalog after a successful build and preselect the new bot.
+- [ ] Explain in one line that a profile bot copies opening choices and a
+      measured error rate, not a real person's exact play.
+- [ ] Tests: a dynamic row is rendered and sent unchanged, one request per
+      submit, too-small sample error shown.
+
+**Acceptance**: a signed-in player can build a profile from their own account or
+a rival's public games, pick it, and play it; the request carries the profile id
+unchanged.
+
+**Notes** (2026-11-30, planning): the picker already renders the server catalog,
+so this is a form plus a row shape, not a new game mode.

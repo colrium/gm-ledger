@@ -204,6 +204,24 @@ WebSocket (Socket.IO, same port, progress only — authenticated):
 - there is no client-triggered analysis event: start a run with
   `POST /api/analysis/:gameId/run` (202) so it goes through the queue
 
+## Spaced review
+
+A completed analysis creates one `ReviewCard` per player mistake or blunder
+worth repeating: centipawn gap of at least 100, a stored best move, and a
+position that was not already decided (±4 pawns for the mover). Cards are
+deduped per user by normalized position, so a repeated mistake is one card.
+
+```text
+GET  /api/review/due?take=20      -> { data, total }   (bestMove/pv withheld)
+POST /api/review/:id/attempt      -> { correct, expected, pv, interval, ease, lapses, reps, dueAt }
+POST /api/review/:id/hint         -> { level, text, square }   (1 = piece + source, 2 = destination)
+```
+
+The attempt body is `{ fen, move }` (UCI). The stored move passes; another
+legal move passes when its cached evaluation is within 30 centipawns of it
+(Stockfish at depth 12 through `EvalCache`). SM-2 scheduling: a pass multiplies
+the interval by the ease factor, a fail resets it to one day.
+
 ## Data model (Prisma)
 
 `User` → `PlatformAccount` (chess.com/Lichess username) → `Game` (PGN) →
@@ -224,3 +242,4 @@ puzzle and `PuzzleAttempt` one judged attempt (wrong move or solve).
 | `analysis`  | Orchestrates engine over a game and persists results  |
 | `progress`  | Snapshots & aggregates for improvement tracking       |
 | `platforms` | chess.com/Lichess adapters and game import            |
+| `review`    | Review cards and SM-2 scheduling from own mistakes    |

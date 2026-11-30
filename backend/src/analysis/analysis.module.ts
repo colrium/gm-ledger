@@ -9,9 +9,10 @@ import { EngineGateway } from '../engine/engine.gateway';
 import { AuthModule } from '../auth/auth.module';
 import { GamesModule } from '../games/games.module';
 import { ProgressModule } from '../progress/progress.module';
+import { ReviewModule } from '../review/review.module';
 
 @Module({
-  imports: [EngineModule, AuthModule, GamesModule, ProgressModule],
+  imports: [EngineModule, AuthModule, GamesModule, ProgressModule, ReviewModule],
   providers: [
     AnalysisService,
     AnalysisQueueService,

@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { withoutAccountSecret } from '../common/public-account';
@@ -13,6 +14,7 @@ import { AnalysisQueueService } from './analysis-queue.service';
 import { ProgressService } from '../progress/progress.service';
 import { FAILED_RUN_RESET, isStaleRun } from './run-state';
 import { AnalysisCancelledError } from '../common/analysis-cancelled.error';
+import { ReviewService } from '../review/review.service';
 
 @Injectable()
 export class AnalysisService {
@@ -25,6 +27,9 @@ export class AnalysisService {
     private readonly queue: AnalysisQueueService,
     private readonly events: AnalysisEventsService,
     private readonly progress: ProgressService,
+    // Optional so the service's own specs (and any caller without the review
+    // module) still construct it; card creation is best effort either way.
+    @Optional() private readonly review?: ReviewService,
   ) {}
 
   /** Queue a game for analysis (creates a PENDING record). */
@@ -228,6 +233,13 @@ export class AnalysisService {
       void this.progress.snapshotAfterChange(
         game.account.userId,
         game.playedAt,
+      );
+      // A completed review is also the moment its mistakes become a review
+      // queue. Best effort: a card failure must not fail the run.
+      void this.review?.captureFromAnalysis(analysis.id).catch((err) =>
+        this.logger.warn(
+          `Review cards for analysis ${analysis.id} failed: ${(err as Error).message}`,
+        ),
       );
       return completed;
     } catch (err) {

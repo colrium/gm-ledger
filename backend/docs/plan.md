@@ -1017,3 +1017,191 @@ uniqueness, legal replies for both colours for every row, per-row engine request
 assertions, and the real-engine integration leak test now loops all four bots
 before a full-strength evaluation. Live probe: all four bots returned legal
 moves (SAN replayed through chess.js) and an unknown id is a `404`.
+
+---
+
+## Milestone 14: Spaced repetition from your own blunders
+
+A completed analysis already knows which of the player's moves were mistakes and
+what the engine wanted instead. This milestone turns those moves into a daily
+review queue.
+
+- [x] Additive migration for `ReviewCard`: `userId`, `moveAnalysisId`,
+      `fenBefore`, `bestMove`, `pv`, `dueAt`, `interval`, `ease`, `lapses`,
+      `reps`, `hintLevel`. Unique on `(userId, fenBefore)` for FEN dedupe and an
+      index on `(userId, dueAt)`.
+- [x] Pure `review-cards.ts`: keep the player's own `MISTAKE`/`BLUNDER` moves
+      where the centipawn gap is at least 100, a `bestMove` exists and the
+      position was not already decided (mover-relative `|evalBefore|` under 4
+      pawns). Dedupe on the normalized position key, not the raw FEN string.
+- [x] Create cards when an analysis run completes. Best effort, after the
+      persistence transaction, and it must never fail or delay the run.
+- [x] SM-2 scheduling as a pure function: a pass multiplies the interval by the
+      ease (`ease + 0.1`, cap 3.0), a fail resets the interval to one day
+      (`lapses + 1`, `ease - 0.2`, floor 1.3). Both set `dueAt`.
+- [x] `GET /api/review/due?take=` returns the due queue plus its total, without
+      leaking `bestMove` or `pv`. `POST /api/review/:id/attempt` judges the move
+      against the stored `bestMove`, or another move whose cached evaluation is
+      within 30cp of it (through `EngineService`, so EvalCache is reused), then
+      schedules the card.
+- [x] `POST /api/review/:id/hint` follows the puzzle hint flow: level 1 names the
+      piece and its source square, level 2 the destination. The level resets on
+      every attempt.
+- [x] Specs: selection rules (decided positions, gap, dedupe), the scheduling
+      table, the 30cp tolerance, cross-user access and hint wording.
+
+**Acceptance**: a completed analysis creates one card per qualifying blunder,
+`GET /api/review/due` lists them as due, and an attempt within 30cp of the best
+move passes while a clearly worse move resets the card to one day.
+
+**Notes** (2026-11-30, planning): analysis completion is the only entry point, so
+the hook belongs in `AnalysisService.runInner` beside the snapshot call. Judging
+must reuse `EngineService` rather than spawning Stockfish, otherwise EvalCache
+cheapness is lost. Card creation and judging both need the player's colour, which
+is the linked account's own username compared with the game headers.
+
+---
+
+
+**Notes** (2026-11-30, implementation):
+- `ReviewCard` is created only by a completed run. `AnalysisService` takes
+  `ReviewService` as an `@Optional()` dependency, so its own specs and any
+  build without the review module still construct it; the hook is
+  fire-and-forget beside the snapshot call and logs a warning on failure.
+- Dedupe uses a normalized `positionKey` column (board, side, castling, en
+  passant; halfmove clock only from 80) with `@@unique([userId, positionKey])`.
+  `fenBefore` keeps the exact FEN the board needs. A transposition therefore
+  cannot produce a second card even from two concurrent runs.
+- Selection: the linked account's own moves only (ply parity from the account
+  username against the game headers), `MISTAKE`/`BLUNDER`, gap of at least
+  100cp, a stored `bestMove`, and mover-relative `|evalBefore|` under 4 pawns.
+- Judging: the stored move passes with no engine call. Any other move goes
+  through the new `EngineService.scoreMove` (public, uses `evaluateCached`, so
+  EvalCache is reused) at depth 12 with a 30cp tolerance. A mating answer is
+  never passed by a non-mating move.
+- Scheduling: pass is `round(interval * ease)` with ease +0.1 (cap 3.0); fail is
+  one day with ease -0.2 (floor 1.3). Intervals are whole days.
+- Hints: level 1 names the piece and source square, level 2 the destination,
+  stored as `hintLevel` and reset on every attempt.
+- Gotcha: `prisma migrate dev` refuses to run non-interactively when it warns
+  about a new unique index. The position-key migration was written by hand and
+  applied with `prisma migrate deploy`; it backfills the key from `fenBefore`
+  before the unique index is created.
+- Verified: `tsc` 0, `jest` 255/255, `nest build` green, and `src/review`
+  34/34 after the position-key change. Live probe 16/16 against a real API and
+  Postgres: due hides `bestMove`/`pv`, hints 1, 2, then 400, an exact attempt
+  passes and grows the interval to 3 days, a wrong-position attempt is 400, a
+  signed-out read is 401, another user's attempt is 403, cleanup cascaded.
+- Not checked: no browser click-through of `/review`. The live probe seeded its
+  card, so the analysis-completion hook is covered by unit tests only.
+
+---
+
+## Milestone 15: Repertoire builder from your own games
+
+Turn the player's own archive into a repertoire: what they actually play, where
+they first lose ground, and one replacement move per repeated deviation.
+
+- [ ] Additive migration for `RepertoireNode`: `userId`, `color`, `fen`, `san`,
+      `source` (`engine` or `best-scoring`), with a unique key on
+      `(userId, color, fen)`.
+- [ ] Pure `repertoire.ts`: replay each stored PGN with chess.js and aggregate
+      every opening node by `(color, fen)` into games, win rate and the average
+      eval at ply 12. Only the first 20 plies count as the opening.
+- [ ] Find the first costly deviation per game: the first opening move losing
+      more than 50cp (stored `centipawnLoss`), grouped by `(color, fen)` and kept
+      when it repeats in at least three games.
+- [ ] Suggest a replacement per deviation: the engine's stored `bestMove` for
+      that node when the analysis has one, otherwise the move at that node with
+      the best win rate in the player's own games.
+- [ ] `POST /api/repertoire/build` recomputes the nodes, stores one
+      `RepertoireNode` per retained node and creates a review card for each
+      deviation through the same queue as Milestone 14. `GET /api/repertoire`
+      returns the report with evidence game ids.
+- [ ] Specs: node aggregation, win rate, ply-12 eval, deviation threshold and
+      three-game minimum, engine-first replacement choice, idempotent rebuild.
+
+**Acceptance**: a signed-in player with analyzed games gets a repertoire report
+that names their repeated opening deviations, shows the games behind each one,
+and proposes a replacement move that can be trained in the review queue.
+
+**Notes** (2026-11-30, planning): v1 skips external opening explorers entirely,
+so no new rate-limited dependency. Games without analysis still contribute to
+node counts and win rates but cannot produce a deviation, because the deviation
+threshold is measured in centipawn loss.
+
+---
+
+## Milestone 16: Tilt detector
+
+Measure whether consecutive losses, session length or time of day are associated
+with worse play, and say it as an association.
+
+- [ ] Additive migration for `User.timezone` (IANA name, default `UTC`) and use it
+      for local-day snapshot bucketing and local-hour tilt buckets.
+- [ ] Pure `tilt.ts`: group games into sessions with a 30 minute gap, then compare
+      win rate and accuracy after two consecutive losses, by game number in the
+      session, and by local hour against the player's baseline.
+- [ ] Require at least 30 sessions and a two-proportion z-test with `p < 0.05`
+      before reporting a signal, and phrase every line as "associated with",
+      never "caused by".
+- [ ] Add a `tilt` weakness kind in `buildWeaknesses` with the evidence game ids
+      and the practice step "stop after two losses".
+- [ ] Specs: session grouping across midnight, consecutive-loss windows, game
+      number and hour buckets, the two-proportion test, the 30-session guard and
+      the wording.
+
+**Acceptance**: a player with 30 or more sessions gets a tilt weakness when the
+data is significant, with the games behind it, and no card when it is not.
+
+**Notes** (2026-11-30, planning): the detector must not invent causality. The
+statistical guard is the feature, not a nicety: reporting a 2-of-4 sequence as
+tilt is worse than reporting nothing.
+
+---
+
+## Milestone 17: Bot that mimics a player
+
+Stockfish cannot copy style, so this models the player's errors instead: their
+opening choices, their rating, and their measured per-phase loss distribution.
+
+- [ ] Additive migration for `PlayerProfile`: account or username, rating, an
+      opening tree (first N plies as `fen -> san`), a per-phase centipawn loss
+      distribution, games used and `generatedAt`.
+- [ ] `POST /api/bots/profile/:username` builds a profile from games already in
+      the user's archive. It requires a minimum sample, and for a rival it
+      queues up to 30 unanalysed public games through the existing analysis queue
+      before building.
+- [ ] Make the catalog dynamic: `GET /api/bots` returns the four static rows plus
+      `profile:<username>` rows for the user's stored profiles.
+- [ ] Play the first N plies from the stored repertoire tree, then Elo-limited
+      Stockfish at the player's rating: sample one centipawn loss from the
+      phase's distribution and pick the MultiPV candidate closest to
+      `bestCp - sampledLoss`.
+- [ ] Reveal forced mates always, fall back to the engine when the stored SAN is
+      illegal in the actual position, and never let a profile bot leak engine
+      options into a later full-strength analysis.
+- [ ] Specs: profile extraction, minimum sample, opening-tree ply limit, sampling
+      bounds, candidate choice, illegal-SAN fallback and catalog ids.
+
+**Acceptance**: a signed-in player can build a profile from their own account (or
+a rival's public games), see it as a `profile:<username>` option, and play it;
+its first plies follow the stored repertoire and its later moves stay near the
+sampled loss instead of the engine's best.
+
+**Notes** (2026-11-30, planning): depends on Milestone 15 for the opening tree and
+on Milestone 14's engine helpers. Rivals are read from the user's own archive as
+public games only: no platform token is used and no external crawl is added.
+
+---
+
+## Milestone 18: Review and hardening pass
+
+- [ ] Re-read every new endpoint for ownership checks, bounded reads and honest
+      empty states.
+- [ ] Confirm the analysis completion hook cannot fail a run, and that a
+      cancelled or failed run leaves no review cards behind.
+- [ ] Full backend checks: `tsc`, `jest`, `lint`, `nest build`.
+
+**Acceptance**: the four features above are exercised by their specs and the
+build is green.

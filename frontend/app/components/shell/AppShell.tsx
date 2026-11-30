@@ -23,6 +23,7 @@ const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
 	{ href: "/progress", label: "Progress", icon: "progress" },
 	{ href: "/play", label: "Play", icon: "play" },
 	{ href: "/puzzles", label: "Puzzles", icon: "target" },
+	{ href: "/review", label: "Review", icon: "book" },
 	{ href: "/settings", label: "Settings", icon: "settings" },
 ];
 
@@ -191,7 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				aria-label="Main navigation"
 				className="fixed inset-x-0 bottom-0 z-30 border-t border-seam bg-panel/95 backdrop-blur-sm md:hidden"
 			>
-				<ul className="grid grid-cols-7">
+				<ul className="grid grid-cols-8">
 					{NAV_ITEMS.map((item) => {
 						const active = isActive(pathname, item.href);
 						return (

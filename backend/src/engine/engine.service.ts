@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Chess } from 'chess.js';
+import type { PieceSymbol } from 'chess.js';
 import { StockfishService, type EngineEvaluation } from './stockfish.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AnalysisCancelledError } from '../common/analysis-cancelled.error';
@@ -72,6 +73,30 @@ export class EngineService {
 			return turn * pawns;
 		}
 		return (turn * (evaluation.cp ?? 0)) / 100;
+	}
+
+	/**
+	 * Score a candidate move from the mover's perspective, in centipawns.
+	 * Mate values are clamped to ±2000 so callers can compare candidates.
+	 * Goes through `evaluateCached`, so a position already analysed is free.
+	 * Returns null for a malformed or illegal move.
+	 */
+	async scoreMove(fen: string, uci: string, depth = 12): Promise<number | null> {
+		if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) return null;
+		const chess = new Chess(fen);
+		try {
+			chess.move({
+				from: uci.slice(0, 2),
+				to: uci.slice(2, 4),
+				promotion: uci.length > 4 ? (uci[4] as PieceSymbol) : undefined,
+			});
+		} catch {
+			return null;
+		}
+		// The search scores the position after the move for the opponent.
+		const after = await this.evaluateCached(chess.fen(), depth);
+		if (after.mate !== undefined) return after.mate > 0 ? -2000 : 2000;
+		return -(after.cp ?? 0);
 	}
 
 	/** Analyse a whole game given its move list in SAN (from the starting position). */

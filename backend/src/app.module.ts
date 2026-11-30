@@ -13,6 +13,7 @@ import { PlatformsModule } from './platforms/platforms.module';
 import { HealthModule } from './health/health.module';
 import { BotsModule } from './bots/bots.module';
 import { PuzzlesModule } from './puzzles/puzzles.module';
+import { ReviewModule } from './review/review.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/auth.guard';
 import { appConfig, type AppConfig } from './config/app.config';
@@ -42,6 +43,7 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
     EngineModule,
     BotsModule,
     PuzzlesModule,
+    ReviewModule,
     OpeningsModule,
     GamesModule,
     AnalysisModule,

@@ -1266,11 +1266,39 @@ out).
 
 ## Milestone 18: Review and hardening pass
 
-- [ ] Re-read every new endpoint for ownership checks, bounded reads and honest
+- [x] Re-read every new endpoint for ownership checks, bounded reads and honest
       empty states.
-- [ ] Confirm the analysis completion hook cannot fail a run, and that a
+- [x] Confirm the analysis completion hook cannot fail a run, and that a
       cancelled or failed run leaves no review cards behind.
-- [ ] Full backend checks: `tsc`, `jest`, `lint`, `nest build`.
+- [x] Full backend checks: `tsc`, `jest`, `lint`, `nest build`.
 
 **Acceptance**: the four features above are exercised by their specs and the
 build is green.
+
+**Notes** (2026-11-30, review pass):
+
+- Ownership: every new route takes `userId` from the bearer token, never from
+  the body or query. Review cards load by `[id, userId]` and a foreign id is a
+  404, not a 403, so ids cannot be probed. Repertoire and bot queries filter on
+  `userId`; a profile is looked up by `[userId, key]`, so one account can never
+  play another's profile.
+- Bounded reads: the review queue clamps `take` to 1..`MAX_DUE_TAKE`; the bot
+  catalog reads at most 20 profiles; a profile build reads the 60 newest games
+  and caps the loss table at 120 samples per phase. The review pass found one
+  real gap: the repertoire report loaded the entire archive with every move
+  column on each read. It now reads the newest 400 games and selects only the
+  move fields the report uses. Frontend copy and the README say "recent games"
+  so the cap is not hidden.
+- Failure paths: the analysis completion hook is fire-and-forget with its own
+  `catch`, and it runs only after the completed transaction, so a card failure
+  cannot fail the run. A cancelled or failed re-run deletes its `MoveAnalysis`
+  rows in one transaction, and `ReviewCard` cascades from `MoveAnalysis`, so a
+  stopped run leaves no cards behind. Rebuilding the repertoire keeps existing
+  cards for unchanged positions.
+- Whitespace: `analysis.service.ts` had mixed tab/space indentation from an
+  earlier edit; normalised.
+- Checks: backend `tsc`, `jest` (38 suites, 314 tests), `lint` and `nest build`
+  green; `dist/main.js` confirmed after excluding `prisma`/`scripts` from
+  `tsconfig.build.json` (they had moved the entrypoint to `dist/src/main.js`
+  and broken `npm run start:prod`). Frontend `tsc`, full `vitest` and `eslint`
+  green.

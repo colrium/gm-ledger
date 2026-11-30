@@ -2,6 +2,13 @@ import { Chess, type Color, type Move } from 'chess.js';
 import { positionKey } from '../common/position-key';
 
 /** Plies that count as the opening. */
+/**
+ * Newest games read for a report or build. A repertoire is about the openings
+ * a player actually plays now, so a bounded read is both faster and more
+ * relevant than a full-archive scan.
+ */
+export const MAX_REPERTOIRE_GAMES = 400;
+
 export const OPENING_PLIES = 20;
 /** A move losing more than this is a costly deviation. */
 export const DEVIATION_MIN_LOSS_CP = 50;

@@ -237,8 +237,8 @@ stored per user in `PlayerProfile` and are never shared between accounts.
 
 ## Repertoire
 
-`GET /api/repertoire` reads the player's own archive and returns every opening
-node they reached (games, record, win rate, average eval at ply 12), the first
+`GET /api/repertoire` reads the player's newest 400 games and returns every
+opening node they reached (games, record, win rate, average eval at ply 12), the first
 move in each game that lost more than 50 centipawns, and a replacement for each
 deviation repeated in at least three games: the engine's stored best move, or
 the player's own best-scoring move at that node.

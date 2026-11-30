@@ -71,7 +71,7 @@ function DeviationRow({ deviation }: { deviation: RepertoireDeviation }) {
 /**
  * `/repertoire`: what the player actually plays, where they first lose ground,
  * and the replacement to train. The build is explicit because it replays the
- * whole archive; nothing here runs on a timer.
+ * newest 400 games; nothing here runs on a timer.
  */
 export function RepertoireReport() {
 	const [report, setReport] = useState<RepertoirePayload | null>(null);
@@ -161,7 +161,7 @@ export function RepertoireReport() {
 				<PanelHeader>Build</PanelHeader>
 				<PanelBody className="flex flex-col gap-3">
 					<p className="max-w-[80ch] text-sm text-muted">
-						Build replays your own games, groups the openings you actually
+						Build replays your recent games, groups the openings you actually
 						play, and finds the first move in each game that lost more than
 						50 centipawns. A move repeated in at least three games becomes a
 						repertoire node with a replacement to train in the review queue.
@@ -189,7 +189,7 @@ export function RepertoireReport() {
 					<PanelHeader>No games yet</PanelHeader>
 					<PanelBody className="flex flex-col items-start gap-3">
 						<p className="text-sm text-muted">
-							The repertoire is built from your own archive. Connect an account
+							The repertoire is built from your recent games. Connect an account
 							and import a few games first.
 						</p>
 						<Link href="/settings">

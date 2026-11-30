@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { positionKey } from '../common/position-key';
 import {
+  MAX_REPERTOIRE_GAMES,
   aggregateRepertoire,
   type RepertoireGame,
   type RepertoireReport,
@@ -158,8 +159,30 @@ export class RepertoireService {
     const games = await this.prisma.game.findMany({
       where: { account: { userId } },
       orderBy: [{ playedAt: 'desc' }, { id: 'desc' }],
-      include: {
-        analysis: { include: { moves: { orderBy: { ply: 'asc' } } } },
+      take: MAX_REPERTOIRE_GAMES,
+      select: {
+        id: true,
+        pgn: true,
+        result: true,
+        whiteUsername: true,
+        blackUsername: true,
+        analysis: {
+          select: {
+            moves: {
+              orderBy: { ply: 'asc' },
+              select: {
+                ply: true,
+                san: true,
+                fenBefore: true,
+                bestMove: true,
+                playedUci: true,
+                centipawnLoss: true,
+                classification: true,
+                evalAfter: true,
+              },
+            },
+          },
+        },
       },
     });
     const mapped: RepertoireGame[] = games.map((game) => ({

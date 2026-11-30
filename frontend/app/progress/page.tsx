@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { ProgressDashboard } from "@/app/components/progress/ProgressDashboard";
 import {
 	GoalList,
@@ -150,6 +151,20 @@ export default function ProgressPage() {
 					adoptedIds={adopted}
 					disabled={!signedIn}
 				/>
+			)}
+
+			{signedIn && (
+				<p className="text-sm text-muted">
+					See what you actually play, and the first move each game slips on,
+					in your{" "}
+					<Link
+						href="/repertoire"
+						className="font-medium text-accent hover:underline"
+					>
+						repertoire
+					</Link>
+					.
+				</p>
 			)}
 
 			<PuzzleDrillCard />

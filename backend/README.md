@@ -204,6 +204,24 @@ WebSocket (Socket.IO, same port, progress only — authenticated):
 - there is no client-triggered analysis event: start a run with
   `POST /api/analysis/:gameId/run` (202) so it goes through the queue
 
+## Repertoire
+
+`GET /api/repertoire` reads the player's own archive and returns every opening
+node they reached (games, record, win rate, average eval at ply 12), the first
+move in each game that lost more than 50 centipawns, and a replacement for each
+deviation repeated in at least three games: the engine's stored best move, or
+the player's own best-scoring move at that node.
+
+```text
+GET  /api/repertoire          -> { games, analyzed, colors, nodes, deviations, trained, built }
+POST /api/repertoire/build    -> { games, analyzed, deviations, nodes, cards }   (5 req/min)
+```
+
+A build replaces the stored `RepertoireNode` rows and creates one review card
+per deviation, so the lines are trained through the same `/api/review` queue as
+the player's own blunders. Rebuilding is idempotent: an existing card for the
+same position is kept. No opening explorer is queried.
+
 ## Spaced review
 
 A completed analysis creates one `ReviewCard` per player mistake or blunder
@@ -243,3 +261,4 @@ puzzle and `PuzzleAttempt` one judged attempt (wrong move or solve).
 | `progress`  | Snapshots & aggregates for improvement tracking       |
 | `platforms` | chess.com/Lichess adapters and game import            |
 | `review`    | Review cards and SM-2 scheduling from own mistakes    |
+| `repertoire`| Opening nodes and repeated deviations from own games  |

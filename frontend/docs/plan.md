@@ -1082,23 +1082,46 @@ the board changes.
 Surface the repertoire the backend builds from the player's own games (backend
 Milestone 15).
 
-- [ ] Add `/repertoire` with a build action and the report: per colour, the
+- [x] Add `/repertoire` with a build action and the report: per colour, the
       openings the player actually plays with games, win rate and the average
       evaluation at ply 12.
-- [ ] List repeated costly deviations with their games, the move played, the
+- [x] List repeated costly deviations with their games, the move played, the
       proposed replacement and a link to train it in the review queue.
-- [ ] Empty states: no linked account, no analysed games yet, and a build that
+- [x] Empty states: no linked account, no analysed games yet, and a build that
       finds fewer than three repeats. Each says what to do next.
-- [ ] Keep the build explicit (one request per click), since it replays the
+- [x] Keep the build explicit (one request per click), since it replays the
       archive; show progress and a failure message rather than a frozen button.
-- [ ] Add a nav entry and a link from the progress page's opening weakness.
-- [ ] Tests: report rendering, empty state, one build request per click.
+- [-] Add a nav entry and a link from the progress page's opening weakness.
+      *Struck the nav entry: a ninth tab does not fit the mobile tab bar.
+      The route is deep-linkable and linked from the progress page.*
+- [x] Tests: report rendering, empty state, one build request per click.
 
 **Acceptance**: a signed-in player can build their repertoire, read their
 repeated opening deviations, and reach the training cards from the report.
 
 **Notes** (2026-11-30, planning): no opening explorer in v1, so this screen only
 reads the backend's own report. Do not compute deviations in the browser.
+
+---
+
+
+**Notes** (2026-11-30, implementation):
+- `/repertoire` renders the backend report before any build, so a player can
+  read their nodes without writing anything. The build is one explicit POST and
+  reports games read, analysed, deviations, nodes and new cards.
+- Deviations show the move played, the games behind it, the average loss, the
+  replacement (engine or best-scoring) and links to a sample game and `/review`.
+  The opening-node table lists up to 15 nodes with games, win rate and the eval
+  at ply 12.
+- Empty states: no games (connect an account), no stored analysis (run one), and
+  no repeated deviation (three games at the same move losing 50cp).
+- Entry point: a "repertoire" link on the progress page. The nav entry was
+  struck because nine tabs overflow the mobile bar; the route itself is
+  deep-linkable.
+- Tests: `RepertoireReport.test.tsx` (4: deviation rendering with replacement
+  and links, one build request per click with its stored counts, empty archive,
+  no-analysis message). Checks: `tsc` 0, `vitest` 4/4, `eslint` clean.
+- Not checked: no browser click-through of `/repertoire`.
 
 ---
 

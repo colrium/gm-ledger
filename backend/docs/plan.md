@@ -1102,23 +1102,23 @@ is the linked account's own username compared with the game headers.
 Turn the player's own archive into a repertoire: what they actually play, where
 they first lose ground, and one replacement move per repeated deviation.
 
-- [ ] Additive migration for `RepertoireNode`: `userId`, `color`, `fen`, `san`,
+- [x] Additive migration for `RepertoireNode`: `userId`, `color`, `fen`, `san`,
       `source` (`engine` or `best-scoring`), with a unique key on
       `(userId, color, fen)`.
-- [ ] Pure `repertoire.ts`: replay each stored PGN with chess.js and aggregate
+- [x] Pure `repertoire.ts`: replay each stored PGN with chess.js and aggregate
       every opening node by `(color, fen)` into games, win rate and the average
       eval at ply 12. Only the first 20 plies count as the opening.
-- [ ] Find the first costly deviation per game: the first opening move losing
+- [x] Find the first costly deviation per game: the first opening move losing
       more than 50cp (stored `centipawnLoss`), grouped by `(color, fen)` and kept
       when it repeats in at least three games.
-- [ ] Suggest a replacement per deviation: the engine's stored `bestMove` for
+- [x] Suggest a replacement per deviation: the engine's stored `bestMove` for
       that node when the analysis has one, otherwise the move at that node with
       the best win rate in the player's own games.
-- [ ] `POST /api/repertoire/build` recomputes the nodes, stores one
+- [x] `POST /api/repertoire/build` recomputes the nodes, stores one
       `RepertoireNode` per retained node and creates a review card for each
       deviation through the same queue as Milestone 14. `GET /api/repertoire`
       returns the report with evidence game ids.
-- [ ] Specs: node aggregation, win rate, ply-12 eval, deviation threshold and
+- [x] Specs: node aggregation, win rate, ply-12 eval, deviation threshold and
       three-game minimum, engine-first replacement choice, idempotent rebuild.
 
 **Acceptance**: a signed-in player with analyzed games gets a repertoire report
@@ -1129,6 +1129,33 @@ and proposes a replacement move that can be trained in the review queue.
 so no new rate-limited dependency. Games without analysis still contribute to
 node counts and win rates but cannot produce a deviation, because the deviation
 threshold is measured in centipawn loss.
+
+---
+
+
+**Notes** (2026-11-30, implementation):
+- `RepertoireNode` stores only nodes with a usable replacement: the engine's
+  stored `bestMove` for the node, otherwise the player's own best-scoring move
+  there. A deviation with neither is reported but not stored.
+- `POST /build` deletes the user's nodes and recreates them. Cards are matched
+  by normalized position, so a rebuild never duplicates training work, and
+  `ReviewCard.repertoireNodeId` is `SetNull`, so replacing nodes does not delete
+  a card a player is already reviewing.
+- `GET /api/repertoire` computes the report from the archive on read with the
+  same pure aggregation `build` uses, and lists the stored nodes as `trained`.
+  Cost is one archive read with analysis moves; it is an explicit page, so no
+  cache was added. The attempt, due and hint flow is unchanged.
+- Node positions come from a chess.js replay of the stored PGN
+  (`move.before`); analysis rows are trusted only for the move they scored. A
+  game without analysis still counts toward nodes and win rates but cannot be a
+  deviation, because the threshold is measured in centipawn loss.
+- `avgEvalAtPly12` is the average white-centric eval after ply 12 of the games
+  that pass through the node. Win rate is percent over decisive games.
+- Verified: `tsc` 0, `src/repertoire` 16/16, live probe with three seeded games:
+  one deviation (`e4`, 120cp, engine replacement `d2d4`), `build` stored one
+  node and one card, the card appeared in `GET /api/review/due` with
+  `source: "repertoire"`, a rebuild created zero new cards, signed out was 401.
+- Not checked: no browser click-through of `/repertoire`.
 
 ---
 

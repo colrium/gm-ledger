@@ -14,6 +14,7 @@ import { HealthModule } from './health/health.module';
 import { BotsModule } from './bots/bots.module';
 import { PuzzlesModule } from './puzzles/puzzles.module';
 import { ReviewModule } from './review/review.module';
+import { RepertoireModule } from './repertoire/repertoire.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/auth.guard';
 import { appConfig, type AppConfig } from './config/app.config';
@@ -44,6 +45,7 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
     BotsModule,
     PuzzlesModule,
     ReviewModule,
+    RepertoireModule,
     OpeningsModule,
     GamesModule,
     AnalysisModule,

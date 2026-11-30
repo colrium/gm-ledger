@@ -53,6 +53,7 @@ model User {
   puzzleAttempts PuzzleAttempt[]
   puzzleSolveSessions PuzzleSolveSession[]
   reviewCards    ReviewCard[]
+  repertoireNodes RepertoireNode[]
 }
 
 model Game {
@@ -152,6 +153,8 @@ model ReviewCard {
   userId         String
   /// The analysed move this card came from.
   moveAnalysisId String?
+  /// The repertoire recommendation this card trains, when it came from one.
+  repertoireNodeId String?
   /// Position the player must find the move in (FEN before the mistake).
   fenBefore      String
   /// Normalized identity of `fenBefore` (board, side, castling, en passant).
@@ -173,11 +176,35 @@ model ReviewCard {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  moveAnalysis MoveAnalysis? @relation(fields: [moveAnalysisId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moveAnalysis   MoveAnalysis?   @relation(fields: [moveAnalysisId], references: [id], onDelete: Cascade)
+  repertoireNode RepertoireNode? @relation(fields: [repertoireNodeId], references: [id], onDelete: SetNull)
 
   @@unique([userId, positionKey])
   @@index([userId, dueAt])
+}
+
+/// One position in the player's repertoire, with the move to play there.
+/// Rebuilt from the reply's own games by `POST /api/repertoire/build`.
+model RepertoireNode {
+  id        String            @id @default(cuid())
+  userId    String
+  /// The colour the node is played by ('w' or 'b').
+  color     String
+  /// Position the move is played in.
+  fen       String
+  /// The recommended move in SAN.
+  san       String
+  /// How the recommendation was chosen.
+  source    RepertoireSource
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewCards ReviewCard[]
+
+  @@unique([userId, color, fen])
+  @@index([userId, color])
 }
 
 model ProgressSnapshot {
@@ -366,4 +393,9 @@ enum GoalStatus {
   COMPLETED
   PAUSED
   ABANDONED
+}
+
+enum RepertoireSource {
+  ENGINE
+  BEST_SCORING
 }

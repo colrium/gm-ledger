@@ -21,6 +21,7 @@ import { api } from "@/app/lib/api";
 import { getCurrentUserId } from "@/app/lib/auth";
 import {
 	BotApiError,
+	buildProfileBot,
 	listBots,
 	requestBotMove,
 	type PublicBot,
@@ -98,6 +99,10 @@ export function BotGame() {
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);
 	const [savedGameId, setSavedGameId] = useState<string | null>(null);
+	const [profileName, setProfileName] = useState("");
+	const [building, setBuilding] = useState(false);
+	const [buildError, setBuildError] = useState<string | null>(null);
+	const [buildNote, setBuildNote] = useState<string | null>(null);
 
 	// Lives outside render: the token outlives a re-render, and a new game
 	// invalidates whatever the engine was working on.
@@ -197,6 +202,40 @@ export function BotGame() {
 	const chooseBot = (nextId: string) => {
 		setBotId(nextId);
 		restart();
+	};
+
+	/**
+	 * Build a profile bot from the player's archive and preselect it. The guard
+	 * keeps a double click to one request; a small sample comes back as the
+	 * backend's own explanation.
+	 */
+	const buildProfile = async (event: React.FormEvent) => {
+		event.preventDefault();
+		const name = profileName.trim();
+		if (!name || building) return;
+		setBuilding(true);
+		setBuildError(null);
+		setBuildNote(null);
+		try {
+			const result = await buildProfileBot(name);
+			setBots(await listBots());
+			chooseBot(result.bot.id);
+			setProfileName("");
+			setBuildNote(
+				`Built ${result.bot.label} (${result.bot.rating} Elo).` +
+					(result.queued > 0
+						? ` ${result.queued} games are being analysed; rebuild later for a fuller error model.`
+						: ""),
+			);
+		} catch (err) {
+			setBuildError(
+				err instanceof BotApiError
+					? err.message
+					: "Could not build that profile.",
+			);
+		} finally {
+			setBuilding(false);
+		}
 	};
 
 	/**
@@ -509,6 +548,41 @@ export function BotGame() {
 										{bot.description}
 									</p>
 								)}
+
+								<form
+									onSubmit={(event) => void buildProfile(event)}
+									className="flex flex-col gap-2 border-t border-seam pt-3"
+								>
+									<label className="flex flex-col gap-1.5">
+										<span className="text-xs font-medium text-muted">
+											Play like a player
+										</span>
+										<div className="flex gap-2">
+											<input
+												value={profileName}
+												onChange={(e) => setProfileName(e.target.value)}
+												placeholder="chess.com or Lichess username"
+												maxLength={40}
+												aria-label="Username for a profile bot"
+												className="h-9 min-w-0 flex-1 rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
+											/>
+											<Button
+												type="submit"
+												size="sm"
+												disabled={building || !profileName.trim()}
+											>
+												{building ? "Building…" : "Build"}
+											</Button>
+										</div>
+									</label>
+									<p className="text-xs text-dim">
+										Copies opening choices and a measured error rate from
+										games already in your archive, not a real person&apos;s
+										exact play.
+									</p>
+									{buildError && <Message kind="err">{buildError}</Message>}
+									{buildNote && <Message kind="ok">{buildNote}</Message>}
+								</form>
 
 								<div>
 									<p className="mb-1.5 text-xs font-medium text-muted">

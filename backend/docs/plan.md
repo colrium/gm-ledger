@@ -1211,23 +1211,23 @@ evidence ids and "Stop after two losses" wording, with no analysis run.
 Stockfish cannot copy style, so this models the player's errors instead: their
 opening choices, their rating, and their measured per-phase loss distribution.
 
-- [ ] Additive migration for `PlayerProfile`: account or username, rating, an
+- [x] Additive migration for `PlayerProfile`: account or username, rating, an
       opening tree (first N plies as `fen -> san`), a per-phase centipawn loss
       distribution, games used and `generatedAt`.
-- [ ] `POST /api/bots/profile/:username` builds a profile from games already in
+- [x] `POST /api/bots/profile/:username` builds a profile from games already in
       the user's archive. It requires a minimum sample, and for a rival it
       queues up to 30 unanalysed public games through the existing analysis queue
       before building.
-- [ ] Make the catalog dynamic: `GET /api/bots` returns the four static rows plus
+- [x] Make the catalog dynamic: `GET /api/bots` returns the four static rows plus
       `profile:<username>` rows for the user's stored profiles.
-- [ ] Play the first N plies from the stored repertoire tree, then Elo-limited
+- [x] Play the first N plies from the stored repertoire tree, then Elo-limited
       Stockfish at the player's rating: sample one centipawn loss from the
       phase's distribution and pick the MultiPV candidate closest to
       `bestCp - sampledLoss`.
-- [ ] Reveal forced mates always, fall back to the engine when the stored SAN is
+- [x] Reveal forced mates always, fall back to the engine when the stored SAN is
       illegal in the actual position, and never let a profile bot leak engine
       options into a later full-strength analysis.
-- [ ] Specs: profile extraction, minimum sample, opening-tree ply limit, sampling
+- [x] Specs: profile extraction, minimum sample, opening-tree ply limit, sampling
       bounds, candidate choice, illegal-SAN fallback and catalog ids.
 
 **Acceptance**: a signed-in player can build a profile from their own account (or
@@ -1235,9 +1235,32 @@ a rival's public games), see it as a `profile:<username>` option, and play it;
 its first plies follow the stored repertoire and its later moves stay near the
 sampled loss instead of the engine's best.
 
-**Notes** (2026-11-30, planning): depends on Milestone 15 for the opening tree and
-on Milestone 14's engine helpers. Rivals are read from the user's own archive as
-public games only: no platform token is used and no external crawl is added.
+**Notes** (2026-11-30, implementation): `player-profile.ts` is pure and
+deterministic apart from two injectable samplers: `buildProfile` (PGN replay
+through chess.js, tree capped at ply 12, rating average clamped to
+`UCI_Elo`), `pickOpeningSan` (weighted by frequency), `sampleLoss` (uniform
+inside the phase, with a per-phase default when nothing was analysed),
+`pickCandidate` (nearest to the sampled target, forced mate always taken) and
+`plyFromFen` (the caller sends a FEN, so ply comes from the move counters).
+`phaseForPly` mirrors the progress report boundaries.
+
+`PlayerProfileService` reads at most 60 newest games, queues a rival's
+unanalysed games only when the username is not one of the caller's own linked
+accounts, and skips games imported through a stored Lichess token so rivals are
+public only. A completed analysis feeds the loss table; a running one is
+ignored. The build returns `queued` so the UI can say how many games are being
+analysed, and rebuilding later fills the distribution. The catalog id is
+`profile:<lower-cased key>` while the label keeps the spelling found in the
+games, so `Rival` and `rival` cannot create two rows.
+
+`bots.service.ts` now shares its UCI application helper (`bots/uci.ts`) with
+profile play; the engine already resets `UCI_LimitStrength` and clears the hash
+after every limited-strength search, which the existing leak test covers.
+
+Verified: 20 new specs, full suite green, and a live probe built a profile from
+6 seeded rival games (queued 6 analyses, catalog row after the static four,
+`e4` replayed from the tree, 400 with "found 0" for an empty rival, 401 signed
+out).
 
 ---
 

@@ -45,6 +45,8 @@ model User {
   puzzleRating Int   @default(1200)
   /// IANA timezone for local-day snapshots and local-hour tilt buckets.
   timezone  String  @default("UTC")
+
+  playerProfiles PlayerProfile[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -330,6 +332,30 @@ model EvalCache {
   @@unique([fen, depth, engineVersion])
   @@index([fen])
   @@index([createdAt])
+}
+
+/// A player the user can be matched against, learned from games already in
+/// their archive (their own account, or a rival's public games).
+model PlayerProfile {
+  id        String   @id @default(cuid())
+  userId    String
+  /// Lower-cased username; the catalog id is `profile:<key>`.
+  key       String
+  /// Username as it appears in the games (case preserved for display).
+  username  String
+  /// Average rating from the sampled games, clamped to Stockfish's UCI_Elo.
+  rating    Int
+  gamesUsed Int
+  /// `[{ fen, san, count }]`, the player's first N plies.
+  openingTree Json
+  /// `{ opening: number[], middlegame: number[], endgame: number[] }` (sorted).
+  lossTable  Json
+  generatedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId])
 }
 
 enum Platform {

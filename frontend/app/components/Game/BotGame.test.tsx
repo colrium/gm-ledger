@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Chess } from "chess.js";
 import { ChessProvider } from "@/app/core/ChessGameContext";
 import { api } from "@/app/lib/api";
+import { BotApiError } from "@/app/lib/botsApi";
 import { gameEndReason } from "@/app/lib/gameEnd";
 import { useAccountStore } from "@/app/store/accountStore";
 import { BotGame } from "./BotGame";
@@ -18,6 +19,7 @@ vi.mock("@/app/lib/auth", () => ({
 const mocks = vi.hoisted(() => ({
 	listBots: vi.fn(),
 	requestBotMove: vi.fn(),
+	buildProfileBot: vi.fn(),
 	playSound: vi.fn(),
 }));
 
@@ -37,6 +39,7 @@ vi.mock("@/app/lib/botsApi", () => {
 		BotApiError,
 		listBots: mocks.listBots,
 		requestBotMove: mocks.requestBotMove,
+		buildProfileBot: mocks.buildProfileBot,
 	};
 });
 
@@ -45,6 +48,13 @@ const BOT = {
 	label: "Club Player",
 	rating: 1500,
 	description: "Intermediate club player.",
+};
+
+const PROFILE_BOT = {
+	id: "profile:rival",
+	label: "Rival",
+	rating: 1720,
+	description: "Plays like Rival.",
 };
 
 /** A reply payload; only `san` matters to the turn engine. */
@@ -101,6 +111,8 @@ describe("BotGame", () => {
 		mocks.listBots.mockReset();
 		mocks.requestBotMove.mockReset();
 		mocks.listBots.mockResolvedValue([BOT]);
+		mocks.buildProfileBot.mockReset();
+		mocks.buildProfileBot.mockResolvedValue({ bot: PROFILE_BOT, queued: 0 });
 		createGame.mockReset();
 		mocks.playSound.mockReset();
 		createGame.mockResolvedValue({ id: "saved-game" });
@@ -297,6 +309,80 @@ describe("BotGame", () => {
 
 		await waitFor(() => expect(createGame).toHaveBeenCalledTimes(1));
 		expect(createGame.mock.calls[0][0].endReason).toBe("resignation");
+	});
+
+	it("lists a profile bot and sends its id unchanged", async () => {
+		mocks.listBots.mockResolvedValue([BOT, PROFILE_BOT]);
+		mocks.requestBotMove.mockResolvedValue({
+			...reply("e5"),
+			botId: PROFILE_BOT.id,
+		});
+		const user = userEvent.setup();
+
+		renderBotGame();
+		const select = await screen.findByRole("combobox");
+		await screen.findByRole("option", { name: /Rival/ });
+
+		await user.selectOptions(select, PROFILE_BOT.id);
+		expect(select).toHaveValue(PROFILE_BOT.id);
+
+		await playE4(user);
+
+		await waitFor(() =>
+			expect(mocks.requestBotMove).toHaveBeenCalledWith(
+				fenAfterE4,
+				PROFILE_BOT.id,
+			),
+		);
+	});
+
+	it("builds one profile per submit and preselects the result", async () => {
+		mocks.listBots.mockResolvedValue([BOT, PROFILE_BOT]);
+		let resolveBuild: (value: unknown) => void = () => {};
+		mocks.buildProfileBot.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					resolveBuild = resolve;
+				}),
+		);
+		const user = userEvent.setup();
+
+		renderBotGame();
+		const input = await screen.findByLabelText("Username for a profile bot");
+		await user.type(input, "rival");
+		const build = screen.getByRole("button", { name: "Build" });
+		await user.click(build);
+
+		expect(build).toBeDisabled();
+		expect(mocks.buildProfileBot).toHaveBeenCalledTimes(1);
+		expect(mocks.buildProfileBot).toHaveBeenCalledWith("rival");
+
+		resolveBuild({ bot: PROFILE_BOT, queued: 3 });
+
+		await screen.findByText(/Built Rival \(1720 Elo\)/);
+		expect(screen.getByText(/3 games are being analysed/)).toBeInTheDocument();
+		expect(screen.getByRole("combobox")).toHaveValue(PROFILE_BOT.id);
+		// The catalog was read again, and the form is clear for the next name.
+		expect(mocks.listBots).toHaveBeenCalledTimes(2);
+		expect(input).toHaveValue("");
+	});
+
+	it("shows the backend's reason when the sample is too small", async () => {
+		mocks.buildProfileBot.mockRejectedValue(
+			new BotApiError("Not enough games for rival: found 2, need 5.", 400),
+		);
+		const user = userEvent.setup();
+
+		renderBotGame();
+		await user.type(
+			await screen.findByLabelText("Username for a profile bot"),
+			"rival",
+		);
+		await user.click(screen.getByRole("button", { name: "Build" }));
+
+		expect(
+			await screen.findByText(/Not enough games for rival: found 2, need 5\./),
+		).toBeInTheDocument();
 	});
 });
 

@@ -4,12 +4,13 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Chess, type Move, type PieceSymbol } from 'chess.js';
+import { Chess } from 'chess.js';
 import {
   StockfishService,
   type EngineEvaluation,
 } from '../engine/stockfish.service';
 import { BOT_CATALOG, findBot, type BotProfile } from './bot-catalog';
+import { applyUci } from './uci';
 
 /** Bot as the frontend sees it (no engine internals). */
 export interface PublicBot {
@@ -81,11 +82,11 @@ export class BotsService {
     }
 
     const played =
-      this.playUci(chess, chosen) ??
+      applyUci(chess, chosen) ??
       // Never hand back a move chess.js cannot make; the engine's own best
       // move is the one thing we know it stands behind.
       (evaluation.bestMove && evaluation.bestMove !== chosen
-        ? this.playUci(chess, evaluation.bestMove)
+        ? applyUci(chess, evaluation.bestMove)
         : null);
     if (!played) {
       throw new ServiceUnavailableException(
@@ -133,20 +134,5 @@ export class BotsService {
       Math.floor(Math.random() * candidates.length),
     );
     return candidates[index]!.move;
-  }
-
-  /** Apply a UCI move to `chess`; null when it is malformed or illegal. */
-  private playUci(chess: Chess, uci: string): Move | null {
-    if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) return null;
-    try {
-      return chess.move({
-        from: uci.slice(0, 2),
-        to: uci.slice(2, 4),
-        promotion:
-          uci.length > 4 ? (uci[4] as PieceSymbol) : undefined,
-      });
-    } catch {
-      return null;
-    }
   }
 }

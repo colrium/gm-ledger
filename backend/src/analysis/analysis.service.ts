@@ -103,14 +103,14 @@ export class AnalysisService {
           },
         });
 
-    	    // Tell open review panels that the run is queued. This is a courtesy
-	    // event: the row remains the source of truth, and a client that missed it
-	    // still reads PENDING from GET /api/analysis/:gameId.
-	    this.events.emitQueued(gameId, depth);
+    // Tell open review panels that the run is queued. This is a courtesy
+    // event: the row remains the source of truth, and a client that missed it
+    // still reads PENDING from GET /api/analysis/:gameId.
+    this.events.emitQueued(gameId, depth);
 
-	    // Deliberately not awaited: the HTTP response is the queue receipt, and a
-	    // background failure is recorded on the row by runInner's catch path.
-	    void this.queue
+    // Deliberately not awaited: the HTTP response is the queue receipt, and a
+    // background failure is recorded on the row by runInner's catch path.
+    void this.queue
       .enqueue(gameId, (signal) =>
         this.runInner(gameId, depth, userId, signal),
       )
@@ -204,9 +204,9 @@ export class AnalysisService {
             fenBefore: m.fenBefore,
             evalBefore: m.evalBefore,
             evalAfter: m.evalAfter,
-            	            centipawnLoss: m.centipawnLoss,
-	            classification: m.classification,
-	            explanation: m.explanation || null,
+            centipawnLoss: m.centipawnLoss,
+            classification: m.classification,
+            explanation: m.explanation || null,
 	          })),
         });
 
@@ -246,19 +246,19 @@ export class AnalysisService {
       // A stopped run must stand on its own: drop the previous run's move rows
       // and aggregates, otherwise the row says FAILED/CANCELLED while still
       // carrying numbers from a run that is no longer the current answer.
-      	      await this.prisma.$transaction([
-	        this.prisma.moveAnalysis.deleteMany({
-	          where: { analysisId: analysis.id },
-	        }),
-	        this.prisma.gameAnalysis.update({
-	          where: { id: analysis.id },
-	          data:
-	            err instanceof AnalysisCancelledError
-	              ? { ...FAILED_RUN_RESET, status: 'CANCELLED' }
-	              : FAILED_RUN_RESET,
-	        }),
-	      ]);
-	      if (err instanceof AnalysisCancelledError) {
+      await this.prisma.$transaction([
+        this.prisma.moveAnalysis.deleteMany({
+          where: { analysisId: analysis.id },
+        }),
+        this.prisma.gameAnalysis.update({
+          where: { id: analysis.id },
+          data:
+            err instanceof AnalysisCancelledError
+              ? { ...FAILED_RUN_RESET, status: 'CANCELLED' }
+              : FAILED_RUN_RESET,
+        }),
+      ]);
+      if (err instanceof AnalysisCancelledError) {
 	        this.events.emitCancelled(gameId);
 	      } else {
 	        // Do not send engine internals to the browser; the stored row carries

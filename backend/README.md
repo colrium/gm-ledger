@@ -126,6 +126,9 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/puzzles/:id/attempt` | Judge a move in a solve session (`sessionId` required) |
 | POST   | `/api/puzzles/:id/hint`   | Reveal the next hint level (1-3) for the current solve |
 | GET    | `/api/puzzles/stats`      | Solved/streak/rating, session counts, timing, themes |
+| GET    | `/api/bots`               | Static bots, then the caller's `profile:<username>` bots |
+| POST   | `/api/bots/move`          | Bot reply to a FEN (60 req/min)          |
+| POST   | `/api/bots/profile/:username` | Build a profile bot from the archive (5 req/min) |
 
 ## Bounded collections
 
@@ -210,6 +213,28 @@ WebSocket (Socket.IO, same port, progress only — authenticated):
 - there is no client-triggered analysis event: start a run with
   `POST /api/analysis/:gameId/run` (202) so it goes through the queue
 
+## Bots
+
+`GET /api/bots` returns four static opponents (`club-player`, `learner`,
+`club-competitor`, `advanced`), each a Stockfish search limited by
+`UCI_LimitStrength` + `UCI_Elo`. `POST /api/bots/move { fen, botId }` answers
+with one legal move; the client owns the game.
+
+`POST /api/bots/profile/:username` builds a `profile:<username>` bot from games
+already in the caller's archive. Stockfish cannot copy a style, so the profile
+copies two measurable things: the player's own opening choices (the first 12
+plies, weighted by how often they played each move) and their centipawn-loss
+distribution per phase. The bot opens from that tree, then asks the engine for
+five candidates at the player's average rating and plays the one nearest
+`best - sampledLoss`. A forced mate is always taken. A stored opening move that
+is illegal in the actual position falls back to the engine.
+
+At least 5 readable games are required. A rival's games must be public (games
+imported through a stored Lichess token are skipped), and up to 30 of their
+unanalysed games are queued through the normal analysis queue on the first
+build, so a rebuild after those finish fills in the loss model. Profiles are
+stored per user in `PlayerProfile` and are never shared between accounts.
+
 ## Repertoire
 
 `GET /api/repertoire` reads the player's own archive and returns every opening
@@ -288,3 +313,4 @@ puzzle and `PuzzleAttempt` one judged attempt (wrong move or solve).
 | `platforms` | chess.com/Lichess adapters and game import            |
 | `review`    | Review cards and SM-2 scheduling from own mistakes    |
 | `repertoire`| Opening nodes and repeated deviations from own games  |
+| `bots`      | Static bot play and generated `profile:` opponents     |

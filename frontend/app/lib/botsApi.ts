@@ -71,6 +71,45 @@ export async function listBots(): Promise<PublicBot[]> {
 	return (await res.json()) as PublicBot[];
 }
 
+/** One built profile bot plus how many games its build queued for analysis. */
+export interface ProfileBuildResult {
+	bot: PublicBot;
+	queued: number;
+}
+
+/**
+ * Build a `profile:<username>` bot from the signed-in player's archive. A 400
+ * carries the backend's own message (usually "not enough games"), which is
+ * more useful than a generic failure line.
+ */
+export async function buildProfileBot(
+	username: string,
+): Promise<ProfileBuildResult> {
+	const res = await fetch(
+		`${BASE}/api/bots/profile/${encodeURIComponent(username)}`,
+		{
+			method: "POST",
+			headers: { ...authHeaders() },
+			signal: AbortSignal.timeout(30_000),
+		},
+	).catch(() => {
+		throw new BotApiError("Could not reach the backend to build the profile.");
+	});
+	if (!res.ok) {
+		const payload = (await res.json().catch(() => null)) as {
+			message?: string | string[];
+		} | null;
+		const message = Array.isArray(payload?.message)
+			? payload.message[0]
+			: payload?.message;
+		throw new BotApiError(
+			res.status === 400 && message ? message : botErrorMessage(res.status),
+			res.status,
+		);
+	}
+	return (await res.json()) as ProfileBuildResult;
+}
+
 /** Ask the bot for a legal move in `fen`. */
 export async function requestBotMove(
 	fen: string,

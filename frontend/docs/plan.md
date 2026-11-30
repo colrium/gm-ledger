@@ -1163,19 +1163,35 @@ its evidence game link and no "caused by" text.
 
 Expose the dynamic `profile:<username>` catalog rows (backend Milestone 17).
 
-- [ ] Render profile bots as ordinary picker options, labelled with the player
+- [x] Render profile bots as ordinary picker options, labelled with the player
       name and their rating, and keep the static bots first.
-- [ ] Add a small "Play like a player" form: username plus platform, one request
+- [x] Add a small "Play like a player" form: username plus platform, one request
       per submit, with the backend's own message when the sample is too small.
-- [ ] Refresh the catalog after a successful build and preselect the new bot.
-- [ ] Explain in one line that a profile bot copies opening choices and a
+- [x] Refresh the catalog after a successful build and preselect the new bot.
+- [x] Explain in one line that a profile bot copies opening choices and a
       measured error rate, not a real person's exact play.
-- [ ] Tests: a dynamic row is rendered and sent unchanged, one request per
+- [x] Tests: a dynamic row is rendered and sent unchanged, one request per
       submit, too-small sample error shown.
 
 **Acceptance**: a signed-in player can build a profile from their own account or
 a rival's public games, pick it, and play it; the request carries the profile id
 unchanged.
 
-**Notes** (2026-11-30, planning): the picker already renders the server catalog,
-so this is a form plus a row shape, not a new game mode.
+**Notes** (2026-11-30, implementation): `buildProfileBot(username)` posts to
+`/api/bots/profile/:username` and surfaces a 400 body verbatim, so "Not enough
+games for rival: found 2, need 5" reaches the player instead of a generic
+failure. The picker already rendered the server catalog in order, so profile
+rows needed no new component: the static four stay first because the backend
+concatenates them first.
+
+`BotGame` adds a "Play like a player" form inside the Opponent panel. Submit is
+guarded by `building` and a disabled button, so a double click is one request;
+on success the catalog is re-read, the new bot is selected (which starts a fresh
+game, as switching bots always did), and a note reports the rating plus how many
+games were queued for analysis. Success and failure both clear on the next
+attempt. One line states that the bot copies opening choices and a measured
+error rate, not exact play.
+
+Tests: three new cases in `BotGame.test.tsx` (15 in the file). A `profile:`
+option is rendered and its id is sent unchanged; one submit builds once and
+preselects the result; the backend's too-small-sample message is shown.

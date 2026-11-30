@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
 	MOVE_SOUND_STORAGE_KEY,
@@ -8,6 +8,7 @@ import {
 
 afterEach(() => {
 	window.localStorage.clear();
+	vi.unstubAllGlobals();
 });
 
 describe("moveSound", () => {
@@ -22,9 +23,32 @@ describe("moveSound", () => {
 		expect(() => playMoveSound("capture")).not.toThrow();
 	});
 
-	it("stays silent (not throwing) where audio is unavailable", () => {
-		// jsdom has no AudioContext: the play path must degrade to silence.
+	it("plays the WAV matching the action", () => {
+		const play = vi.fn().mockResolvedValue(undefined);
+		const AudioMock = vi.fn(function mockAudio() {
+			return { play };
+		});
+		vi.stubGlobal("Audio", AudioMock);
+
+		playMoveSound("capture");
+
+		expect(AudioMock).toHaveBeenCalledWith("/sounds/capture.wav");
+		expect(play).toHaveBeenCalledOnce();
+	});
+
+	it("stays silent where audio is unavailable", () => {
+		vi.stubGlobal("Audio", undefined);
 		expect(() => playMoveSound("move")).not.toThrow();
 		expect(() => playMoveSound("capture")).not.toThrow();
+	});
+
+	it("does not interrupt the action when play has no promise", () => {
+		vi.stubGlobal(
+			"Audio",
+			vi.fn(function mockAudio() {
+				return { play: vi.fn() };
+			}),
+		);
+		expect(() => playMoveSound("move")).not.toThrow();
 	});
 });

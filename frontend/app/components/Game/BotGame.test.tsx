@@ -18,6 +18,11 @@ vi.mock("@/app/lib/auth", () => ({
 const mocks = vi.hoisted(() => ({
 	listBots: vi.fn(),
 	requestBotMove: vi.fn(),
+	playSound: vi.fn(),
+}));
+
+vi.mock("@/app/lib/moveSound", () => ({
+	playMoveSound: mocks.playSound,
 }));
 
 vi.mock("@/app/lib/botsApi", () => {
@@ -97,6 +102,7 @@ describe("BotGame", () => {
 		mocks.requestBotMove.mockReset();
 		mocks.listBots.mockResolvedValue([BOT]);
 		createGame.mockReset();
+		mocks.playSound.mockReset();
 		createGame.mockResolvedValue({ id: "saved-game" });
 		useAccountStore.setState({
 			userId: "user-1",
@@ -120,6 +126,9 @@ describe("BotGame", () => {
 
 		renderBotGame();
 		await screen.findByRole("combobox");
+		await waitFor(() =>
+			expect(mocks.playSound).toHaveBeenCalledWith("game_start"),
+		);
 
 		await playE4(user);
 
@@ -228,6 +237,7 @@ describe("BotGame", () => {
 
 		// Mate is on the board, so saving is allowed.
 		await screen.findByText("Game over.");
+		expect(mocks.playSound).toHaveBeenCalledWith("checkmate");
 		const save = screen.getByRole("button", { name: "Save & analyse" });
 		await waitFor(() => expect(save).toBeEnabled());
 		await user.click(save);
@@ -260,6 +270,7 @@ describe("BotGame", () => {
 		}
 
 		await screen.findByText("Game over.");
+		expect(mocks.playSound).toHaveBeenCalledWith("game_end");
 		const save = screen.getByRole("button", { name: "Save & analyse" });
 		await waitFor(() => expect(save).toBeEnabled());
 		await user.click(save);
@@ -278,6 +289,7 @@ describe("BotGame", () => {
 		await playE4(user);
 		await screen.findByText("e5");
 		await user.click(screen.getByRole("button", { name: "Resign" }));
+		expect(mocks.playSound).toHaveBeenCalledWith("resign");
 
 		const save = screen.getByRole("button", { name: "Save & analyse" });
 		await waitFor(() => expect(save).toBeEnabled());

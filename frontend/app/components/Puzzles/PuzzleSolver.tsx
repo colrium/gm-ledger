@@ -123,6 +123,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 				setLastMove([]);
 				setSession(next.session);
 				setElapsedMs(next.session.elapsedMs);
+				playMoveSound("puzzle_start");
 			})
 			.catch((err) => {
 				if (cancelled || token !== puzzleToken.current) return;
@@ -210,6 +211,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 			if (!result.correct) {
 				flashWrong(to);
 				setMessage("Not the move: try again.");
+				playMoveSound("wrong_move");
 				return;
 			}
 
@@ -218,8 +220,6 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 			const next = new Chess(fen);
 			next.move({ from, to, promotion: legal.promotion ?? undefined });
 			setFen(result.reply?.fen ?? next.fen());
-			// Only an accepted move makes a sound: a wrong try just flashes.
-			playMoveSound(legal.captured ? "capture" : "move");
 			setLastMove(
 				result.reply
 					? [result.reply.uci.slice(0, 2), result.reply.uci.slice(2, 4)]
@@ -227,6 +227,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 			);
 
 			if (result.solved) {
+				playMoveSound("puzzle_solved");
 				setSolved({
 					solution: result.solution ?? [],
 					retries: result.retries,
@@ -235,10 +236,14 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 				});
 				refreshStats();
 			} else {
+				playMoveSound(legal.captured ? "capture" : "move");
 				setMessage("Correct: keep going.");
 			}
 		} catch (err) {
 			if (token !== puzzleToken.current) return;
+			if (err instanceof PuzzleApiError && err.status === 410) {
+				playMoveSound("puzzle_timedout");
+			}
 			setMessage(
 				err instanceof PuzzleApiError
 					? err.message

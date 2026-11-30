@@ -35,8 +35,8 @@ export default function SettingsPage() {
 						<div>
 							<p className="text-sm font-medium text-ink">Move sounds</p>
 							<p className="text-xs text-muted">
-								A short click when a move is played, lower for a capture.
-								Applies to play, bot games and puzzles.
+								WAV effects for moves, captures, checks, games and puzzles.
+								Applies across play, bot games and puzzles.
 							</p>
 						</div>
 						<div

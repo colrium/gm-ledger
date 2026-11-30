@@ -26,6 +26,7 @@ import {
 	type PublicBot,
 } from "@/app/lib/botsApi";
 import { createBotTurnGuard } from "@/app/lib/botTurn";
+import { playMoveSound } from "@/app/lib/moveSound";
 import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
 
 type ColourChoice = "w" | "b" | "random";
@@ -101,6 +102,7 @@ export function BotGame() {
 	// Lives outside render: the token outlives a re-render, and a new game
 	// invalidates whatever the engine was working on.
 	const guard = useRef(createBotTurnGuard());
+	const initialStartSoundPlayed = useRef(false);
 
 	const bot = useMemo(
 		() => bots?.find((b) => b.id === botId) ?? null,
@@ -159,9 +161,17 @@ export function BotGame() {
 		void loadCatalog();
 	}, [loadCatalog]);
 
+	useEffect(() => {
+		if (!bot || initialStartSoundPlayed.current) return;
+		initialStartSoundPlayed.current = true;
+		playMoveSound("game_start");
+	}, [bot]);
+
 	/** Fresh board, same opponent and colour; outstanding replies go stale. */
 	const restart = useCallback(() => {
 		guard.current.reset();
+		initialStartSoundPlayed.current = true;
+		playMoveSound("game_start");
 		setResigned(false);
 		setThinking(false);
 		setError(null);
@@ -254,6 +264,7 @@ export function BotGame() {
 
 	const resign = () => {
 		guard.current.reset();
+		playMoveSound("resign");
 		setResigned(true);
 		setThinking(false);
 		setError(null);
@@ -284,6 +295,11 @@ export function BotGame() {
 
 	const finished = gameOver || resigned;
 	const canSave = finished && history.length > 0 && !saving;
+
+	useEffect(() => {
+		if (!gameOver || resigned || history.length === 0) return;
+		if (getEndReason() !== "checkmate") playMoveSound("game_end");
+	}, [gameOver, getEndReason, history.length, resigned]);
 
 	const saveAndAnalyse = async () => {
 		if (!canSave) return;

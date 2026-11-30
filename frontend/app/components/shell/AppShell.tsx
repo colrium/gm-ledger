@@ -62,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				<div className="flex h-14 items-center gap-2 border-b border-seam px-4">
 					<Link href="/" className="flex items-baseline gap-2">
 						<span className="text-[15px] font-semibold tracking-tight text-ink">
-							GML
+							GM
 						</span>
 						<span className="text-[11px] text-dim">Ledger</span>
 					</Link>

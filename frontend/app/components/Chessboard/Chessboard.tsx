@@ -20,6 +20,7 @@ import type {
 } from "@/app/core/types";
 import { STARTING_FEN } from "@/app/core/types";
 import { ChessGameContext } from "@/app/core/ChessGameContext";
+import { playMoveSound } from "@/app/lib/moveSound";
 import { PieceComponent } from "./PieceComponent";
 import { PromotionDialog } from "./PromotionDialog";
 import "./Chessboard.css";
@@ -494,6 +495,9 @@ export function Chessboard({
 					})),
 				);
 			} else {
+				if (selectedSquare && position === undefined) {
+					playMoveSound("illegal_move");
+				}
 				setSelectedSquare(null);
 				setLegalTargets([]);
 			}

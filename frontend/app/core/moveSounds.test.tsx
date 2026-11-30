@@ -46,6 +46,30 @@ describe("move sounds on the game context", () => {
 		expect(sound).toHaveBeenLastCalledWith("move");
 	});
 
+	it("uses the check sound for check and the checkmate sound for mate", () => {
+		const { result } = renderHook(() => useChessGame(), {
+			wrapper: ({ children }: { children: ReactNode }) => (
+				<ChessProvider initialFen="k7/8/8/8/8/8/4K3/7R w - - 0 1">
+					{children}
+				</ChessProvider>
+			),
+		});
+
+		act(() => {
+			result.current.makeMove("h1", "h8");
+		});
+		expect(sound).toHaveBeenLastCalledWith("check");
+
+		const mateGame = renderHook(() => useChessGame(), { wrapper });
+		act(() => {
+			mateGame.result.current.makeMoveSan("f3");
+			mateGame.result.current.makeMoveSan("e5");
+			mateGame.result.current.makeMoveSan("g4");
+			mateGame.result.current.makeMoveSan("Qh4#");
+		});
+		expect(sound).toHaveBeenLastCalledWith("checkmate");
+	});
+
 	it("does not sound an illegal move", () => {
 		const { result } = renderHook(() => useChessGame(), { wrapper });
 

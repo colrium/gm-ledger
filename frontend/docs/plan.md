@@ -357,25 +357,19 @@ game).
 
 ---
 
-### Notes (2026-11-29, move sounds)
+### Notes (2026-11-30, WAV move and action sounds)
 
-- Sounds are synthesized with Web Audio (`app/lib/moveSound.ts`): a ~110ms
-  oscillator blip, triangle for a quiet move and a lower square tone for a
-  capture. No audio assets, so nothing to preload and nothing in the bundle.
-- Played from `ChessGameContext` (`makeMove`, `makeMoveSan`,
-  `completePromotion`), so a local move, a bot reply and a promotion all sound;
-  the puzzle solver plays only when the server accepts the move, and an
-  illegal/wrong try stays silent.
-- Preference: `useMoveSounds` (localStorage `gml-move-sound`, default **on**,
-  synced through the `storage` and `gml-move-sound-change` events) with an
-  On/Off toggle under **Settings → Sound**; switching it on previews the sound.
-  The sound module reads the same key at play time, so the toggle applies to
-  every board immediately.
-- New `sound`/`mute` icons in the local icon set. Specs: `moveSound.test.ts`,
-  `useMoveSounds.test.tsx`, `core/moveSounds.test.tsx` (7 tests). Verified in
-  the browser: Settings shows On by default, Off persists `gml-move-sound=off`,
-  On persists `on`, and a move on `/play` applies with `AudioContext` present
-  and no new console errors (the sound itself was not listened to).
+- `app/lib/moveSound.ts` plays matching files from `public/sounds` and still
+  respects the `gml-move-sound` preference. Moves, captures, checks and
+  checkmate are selected from the live chess.js result; invalid board attempts,
+  bot game lifecycle actions, puzzle outcomes and expired puzzle sessions use
+  their corresponding named effects.
+- The generic `timedout.wav` is not wired because neither active game mode has
+  a general clock timeout event. Puzzle session expiry uses
+  `puzzle_timedout.wav`.
+- The existing On/Off control and preference synchronization remain unchanged.
+  Settings previews `move.wav`; tests cover asset selection and the action
+  wiring.
 
 ## Milestone 6b: Accounts & platform connections
 

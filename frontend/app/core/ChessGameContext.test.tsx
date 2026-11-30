@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ChessProvider, useChessGame } from "./ChessGameContext";
+
+vi.mock("@/app/lib/moveSound", () => ({ playMoveSound: vi.fn() }));
 
 function wrapper({ children }: { children: ReactNode }) {
 	return <ChessProvider>{children}</ChessProvider>;

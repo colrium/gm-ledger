@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Chess } from "chess.js";
+import { PuzzleApiError } from "@/app/lib/puzzlesApi";
 import { PuzzleSolver } from "./PuzzleSolver";
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +10,11 @@ const mocks = vi.hoisted(() => ({
 	attempt: vi.fn(),
 	hint: vi.fn(),
 	stats: vi.fn(),
+	playSound: vi.fn(),
+}));
+
+vi.mock("@/app/lib/moveSound", () => ({
+	playMoveSound: mocks.playSound,
 }));
 
 vi.mock("@/app/lib/puzzlesApi", () => {
@@ -99,6 +105,7 @@ describe("PuzzleSolver", () => {
 		mocks.attempt.mockReset();
 		mocks.hint.mockReset();
 		mocks.stats.mockReset();
+		mocks.playSound.mockReset();
 		mocks.next.mockResolvedValue(PUZZLE);
 		mocks.stats.mockResolvedValue(STATS);
 	});
@@ -124,6 +131,8 @@ describe("PuzzleSolver", () => {
 		expect(
 			await screen.findByText("Not the move: try again."),
 		).toBeInTheDocument();
+		expect(mocks.playSound).toHaveBeenCalledWith("wrong_move");
+		expect(mocks.playSound).toHaveBeenCalledWith("puzzle_start");
 		// The pawn is still on a2: the position never advanced.
 		expect(
 			document.querySelector('[data-square="a2"]')?.getAttribute("aria-label"),
@@ -152,6 +161,7 @@ describe("PuzzleSolver", () => {
 		expect(
 			document.querySelector('[data-square="e5"]')?.getAttribute("aria-label"),
 		).toBe("Black pawn on e5");
+		expect(mocks.playSound).toHaveBeenCalledWith("move");
 	});
 
 	it("shows the solution and advances to the next puzzle when solved", async () => {
@@ -184,6 +194,7 @@ describe("PuzzleSolver", () => {
 		await play(user, "e2", "e4");
 
 		expect(await screen.findByText("Solved.")).toBeInTheDocument();
+		expect(mocks.playSound).toHaveBeenCalledWith("puzzle_solved");
 		expect(screen.getByText(/after 2 retries/)).toBeInTheDocument();
 		expect(
 			screen.getByText(/Solved in 0:12 after 2 retries, 1 hint used/),
@@ -192,6 +203,23 @@ describe("PuzzleSolver", () => {
 
 		await user.click(screen.getAllByRole("button", { name: "Next puzzle" })[0]!);
 		await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(2));
+	});
+
+	it("plays the puzzle timeout sound when a solve session expires", async () => {
+		const user = userEvent.setup();
+		mocks.attempt.mockRejectedValue(
+			new PuzzleApiError("This solve session expired; load a new puzzle", 410),
+		);
+
+		render(<PuzzleSolver />);
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="e2"]')).toBeInTheDocument(),
+		);
+		await play(user, "e2", "e4");
+
+		await waitFor(() =>
+			expect(mocks.playSound).toHaveBeenCalledWith("puzzle_timedout"),
+		);
 	});
 
 	it("requests one hint per click and highlights the returned square", async () => {

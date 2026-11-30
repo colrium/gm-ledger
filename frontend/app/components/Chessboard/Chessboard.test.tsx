@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -6,6 +6,10 @@ import { ChessProvider } from "@/app/core/ChessGameContext";
 import { Chessboard } from "./Chessboard";
 import { PositionInfo } from "./PositionInfo";
 import { BestMoveArrow } from "../Analysis/BestMoveArrow";
+
+vi.mock("@/app/lib/moveSound", () => ({ playMoveSound: vi.fn() }));
+
+import { playMoveSound } from "@/app/lib/moveSound";
 
 function wrapper({ children }: { children: ReactNode }) {
 	return <ChessProvider>{children}</ChessProvider>;
@@ -110,6 +114,17 @@ describe("Chessboard", () => {
 		// The pawn is now on e4 and e2 is empty again.
 		expect(screen.getByRole("button", { name: "White pawn on e4" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "e2" })).toBeInTheDocument();
+	});
+
+	it("plays the illegal-move sound for an invalid board attempt", async () => {
+		const user = userEvent.setup();
+		vi.mocked(playMoveSound).mockClear();
+		render(<Chessboard />, { wrapper });
+
+		await user.click(screen.getByRole("button", { name: "White pawn on e2" }));
+		await user.click(screen.getByRole("button", { name: "e5" }));
+
+		expect(playMoveSound).toHaveBeenCalledWith("illegal_move");
 	});
 
 	it("deselects the selected square on Escape", async () => {

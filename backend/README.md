@@ -126,9 +126,13 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/puzzles/:id/attempt` | Judge a move in a solve session (`sessionId` required) |
 | POST   | `/api/puzzles/:id/hint`   | Reveal the next hint level (1-3) for the current solve |
 | GET    | `/api/puzzles/stats`      | Solved/streak/rating, session counts, timing, themes |
-| GET    | `/api/bots`               | Static bots, then the caller's `profile:<username>` bots |
+| GET    | `/api/bots`               | Static bots, then the caller's and the shared `profile:<username>` bots |
 | POST   | `/api/bots/move`          | Bot reply to a FEN, with `source` for profile bots (60 req/min) |
-| POST   | `/api/bots/profile/:username` | Build a profile bot from the archive (5 req/min) |
+| POST   | `/api/bots/profile/:username` | Start a profile build job (`202`, 5 req/min) |
+| GET    | `/api/bots/profile/:username/build` | The caller's newest build for that username |
+| GET    | `/api/bots/builds/:jobId` | One build job (only the user who started it) |
+| PATCH  | `/api/bots/profile/:username` | Rename a bot the caller built |
+| DELETE | `/api/bots/profile/:username` | Delete a bot the caller built |
 
 ## Bounded collections
 
@@ -223,20 +227,33 @@ with one legal move; the client owns the game. A `profile:` reply also carries
 from. The build endpoint is idempotent per user and username, so the arena's
 rebuild action is the same `POST /api/bots/profile/:username` call again.
 
-`POST /api/bots/profile/:username` builds a `profile:<username>` bot from games
-already in the caller's archive. Stockfish cannot copy a style, so the profile
-copies two measurable things: the player's own opening choices (the first 12
-plies, weighted by how often they played each move) and their centipawn-loss
+`POST /api/bots/profile/:username` builds a `profile:<username>` bot and
+answers `202` with a build job, because importing and analysing games takes
+longer than one request. Stockfish cannot copy a style, so the profile copies
+two measurable things: the player's own opening choices (the first 12 plies,
+weighted by how often they played each move) and their centipawn-loss
 distribution per phase. The bot opens from that tree, then asks the engine for
 five candidates at the player's average rating and plays the one nearest
 `best - sampledLoss`. A forced mate is always taken. A stored opening move that
 is illegal in the actual position falls back to the engine.
 
-At least 5 readable games are required. A rival's games must be public (games
-imported through a stored Lichess token are skipped), and up to 30 of their
-unanalysed games are queued through the normal analysis queue on the first
-build, so a rebuild after those finish fills in the loss model. Profiles are
-stored per user in `PlayerProfile` and are never shared between accounts.
+A username that has no games imported yet is imported on demand: the newest 5
+public games (chess.com first, then Lichess) are stored, analysed at depth 12,
+and then the bot is built from them. A username that is not one of the
+caller's linked accounts is a **shared** bot (`PlayerProfile.userId = null`,
+`scope: shared`): it is built once and every signed-in user can pick it, and
+nobody's account owns that data. A bot built from the caller's own linked
+account belongs to them (`scope` = their user id) and only they can rename or
+delete it (`PATCH`/`DELETE`, `403` for a shared bot). At least 5 readable
+games are required; a rival's games must be public (games imported through a
+stored Lichess token are skipped).
+
+Build progress is streamed on the socket (`bot:subscribe { jobId }`, then
+`bot:progress` / `bot:complete` / `bot:failed`; stages `searching`,
+`importing`, `analysing`, `done`, `failed`), and the two GET routes return
+the same job for a client that missed an event. Analysis accepts a shared
+game (`account.userId = null`) and stores the run against the caller who
+started it, so a rival's imported games can be analysed at all.
 
 ## Repertoire
 

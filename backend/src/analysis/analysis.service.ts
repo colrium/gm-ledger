@@ -39,7 +39,7 @@ export class AnalysisService {
     return this.prisma.gameAnalysis.create({
       data: {
         gameId: game.id,
-        userId: game.account.userId,
+        userId: this.runOwner(game, userId),
         depth,
         status: 'PENDING',
       },
@@ -97,7 +97,7 @@ export class AnalysisService {
       : await this.prisma.gameAnalysis.create({
           data: {
             gameId: game.id,
-            userId: game.account.userId,
+            userId: this.runOwner(game, userId),
             depth,
             status: 'PENDING',
           },
@@ -160,6 +160,9 @@ export class AnalysisService {
   ) {
     const game = await this.games.findOne(gameId);
     this.assertOwner(game, userId);
+    // A shared game is stored against whoever started the run; its own row is
+    // reused (and re-run) by any user, so the queue still coalesces per game.
+    const owner = this.runOwner(game, userId);
     const sanMoves = this.games.sanMoves(game);
 
     const existing = await this.prisma.gameAnalysis.findUnique({
@@ -170,7 +173,7 @@ export class AnalysisService {
       (await this.prisma.gameAnalysis.create({
         data: {
           gameId,
-          userId: game.account.userId,
+          userId: owner,
           depth,
           status: 'RUNNING',
         },
@@ -230,10 +233,7 @@ export class AnalysisService {
       // Best-effort and not awaited: the queue must not wait on (or fail
       // because of) the dashboard rollup. The game's day is passed so only the
       // row it affects is rebuilt, not the whole archive.
-      void this.progress.snapshotAfterChange(
-        game.account.userId,
-        game.playedAt,
-      );
+      void this.progress.snapshotAfterChange(owner, game.playedAt);
       // A completed review is also the moment its mistakes become a review
       // queue. Best effort: a card failure must not fail the run.
       void this.review?.captureFromAnalysis(analysis.id).catch((err) =>
@@ -312,12 +312,31 @@ export class AnalysisService {
     }));
   }
 
+  /**
+   * Reject another user's game. A shared archive (`account.userId === null`)
+   * is readable by every signed-in user, which is how a bot build analyses
+   * the public games it imported for a rival.
+   */
   private assertOwner(
-    game: { account: { userId: string } },
+    game: { account: { userId: string | null } },
     userId: string | undefined,
   ) {
-    if (userId && game.account.userId !== userId) {
+    if (userId && game.account.userId && game.account.userId !== userId) {
       throw new ForbiddenException('Cross-user access is not allowed');
     }
+  }
+
+  /**
+   * The owner a run is stored under: the game's account owner, or the caller
+   * for a shared (ownerless) archive. `assertOwner` already accepted the
+   * game, so this only fails when a shared game has no caller.
+   */
+  private runOwner(
+    game: { account: { userId: string | null } },
+    userId: string | undefined,
+  ): string {
+    const owner = game.account.userId ?? userId;
+    if (!owner) throw new ForbiddenException('Sign in to analyse a shared game');
+    return owner;
   }
 }

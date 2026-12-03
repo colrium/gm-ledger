@@ -41,8 +41,19 @@ async function main() {
       });
 
   const account = await prisma.platformAccount.upsert({
-    where: { userId_platform_username: { userId: user.id, platform: 'CHESS_COM', username: 'gml-dev' } },
-    create: { userId: user.id, platform: 'CHESS_COM', username: 'gml-dev' },
+    where: {
+      scopeKey_platform_username: {
+        scopeKey: user.id,
+        platform: 'CHESS_COM',
+        username: 'gml-dev',
+      },
+    },
+    create: {
+      userId: user.id,
+      scopeKey: user.id,
+      platform: 'CHESS_COM',
+      username: 'gml-dev',
+    },
     update: {},
   });
 

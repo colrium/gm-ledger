@@ -18,6 +18,10 @@ export interface PublicBot {
   label: string;
   rating: number;
   description: string;
+  /** A `profile:` bot the caller built, so they may rename or delete it. */
+  editable?: boolean;
+  /** A `profile:` bot built once from a rival archive every user can play. */
+  shared?: boolean;
 }
 
 export interface BotMove {

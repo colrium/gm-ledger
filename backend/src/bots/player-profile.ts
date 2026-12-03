@@ -51,6 +51,14 @@ export const MIN_PROFILE_GAMES = 5;
 export const MAX_PROFILE_GAMES = 60;
 /** Rival games queued for analysis on the first build. */
 export const RIVAL_ANALYSIS_LIMIT = 30;
+/** Newest public games imported when a username has no archive yet. */
+export const PROFILE_IMPORT_GAMES = 5;
+/** Analysis depth for a profile build: play data, not a full review. */
+export const PROFILE_ANALYSIS_DEPTH = 12;
+/** Poll gap while a bot build waits for its analyses. */
+export const PROFILE_ANALYSIS_POLL_MS = 2_000;
+/** Bounded wait: a build reports what finished, a rebuild fills the rest. */
+export const PROFILE_ANALYSIS_WAIT_MS = 8 * 60_000;
 /** Losses kept per phase: enough for a distribution, bounded in JSON size. */
 export const MAX_LOSS_SAMPLES = 120;
 /** Fallback loss per phase when the player has no analysed moves there. */

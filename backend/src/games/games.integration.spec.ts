@@ -25,12 +25,22 @@ const databaseUrl = process.env.DATABASE_URL;
       const b = await prisma.user.create({ data: { username: userB } });
       accountA = (
         await prisma.platformAccount.create({
-          data: { userId: a.id, platform: 'LICHESS', username: userA },
+          data: {
+            userId: a.id,
+            scopeKey: a.id,
+            platform: 'LICHESS',
+            username: userA,
+          },
         })
       ).id;
       accountB = (
         await prisma.platformAccount.create({
-          data: { userId: b.id, platform: 'LICHESS', username: userB },
+          data: {
+            userId: b.id,
+            scopeKey: b.id,
+            platform: 'LICHESS',
+            username: userB,
+          },
         })
       ).id;
 
@@ -71,11 +81,11 @@ const databaseUrl = process.env.DATABASE_URL;
         where: { id: accountA },
         select: { userId: true },
       });
-      const first = await service.list(owner.userId);
+      const first = await service.list(owner.userId!);
       expect(first.data).toHaveLength(20);
       expect(first.nextCursor).not.toBeNull();
 
-      const second = await service.list(owner.userId, {
+      const second = await service.list(owner.userId!, {
         cursor: first.nextCursor!,
       });
       expect(second.data).toHaveLength(5);
@@ -95,11 +105,11 @@ const databaseUrl = process.env.DATABASE_URL;
         where: { id: accountA },
         select: { userId: true },
       });
-      const page = await service.list(owner.userId, { take: 100 });
+      const page = await service.list(owner.userId!, { take: 100 });
       expect(page.data).toHaveLength(25);
       expect(page.data.every((g) => g.accountId === accountA)).toBe(true);
 
-      const filtered = await service.list(owner.userId, {
+      const filtered = await service.list(owner.userId!, {
         accountId: accountB,
       });
       expect(filtered.data).toHaveLength(0);

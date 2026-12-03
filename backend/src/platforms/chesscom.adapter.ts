@@ -80,6 +80,29 @@ export class ChessComAdapter {
 	}
 
 	/**
+	 * Newest `max` games, newest first. The archive list is walked from the
+	 * newest month backwards: `fetchGames` reads archives oldest first (stable
+	 * backfills), which would import a player's first months instead of their
+	 * last five games.
+	 */
+	async fetchNewestGames(username: string, max: number): Promise<NormalizedGame[]> {
+		await this.assertPlayerExists(username.toLowerCase());
+		const archives = await this.listArchives(username.toLowerCase());
+		const games: NormalizedGame[] = [];
+		for (let i = archives.length - 1; i >= 0; i--) {
+			const body = await this.getJson<{ games?: ChessComGame[] }>(archives[i]!);
+			for (const g of body.games ?? []) games.push(this.normalize(g));
+			if (games.length >= max) break;
+			if (i > 0) await sleep(REQUEST_GAP_MS);
+		}
+		games.sort(
+			(a, b) =>
+				(b.playedAt?.getTime() ?? 0) - (a.playedAt?.getTime() ?? 0),
+		);
+		return games.slice(0, max);
+	}
+
+	/**
 	 * A 404 from the player endpoint means there is no such user. Without this
 	 * probe the archive list came back empty and the sync looked successful
 	 * with `{imported: 0, skipped: 0}` — indistinguishable from a real account

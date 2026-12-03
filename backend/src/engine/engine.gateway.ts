@@ -14,6 +14,7 @@ import {
   type AnalysisStarter,
 } from '../analysis/analysis-starter';
 import { AnalysisEventsService } from '../analysis/analysis-events.service';
+import { socketBearerToken, socketUserId } from '../common/socket-auth';
 
 /**
  * Streams analysis progress to connected clients.
@@ -85,16 +86,8 @@ export class EngineGateway implements OnGatewayInit {
   }
 
   private async authenticate(socket: Socket): Promise<string | null> {
-    const token = this.bearerToken(socket);
-    const verified = token ? this.auth.verify(token) : null;
-    if (!verified) return null;
-    const user = await this.prisma.user
-      .findUnique({ where: { id: verified.userId }, select: { id: true } })
-      .catch((err: Error) => {
-        this.logger.warn(`Socket auth lookup failed: ${err.message}`);
-        return null;
-      });
-    return user?.id ?? null;
+    // Shared with the bot build gateway: token, expiry and generation check.
+    return socketUserId(socket, this.auth, this.prisma, this.logger);
   }
 
   /**
@@ -191,12 +184,7 @@ export class EngineGateway implements OnGatewayInit {
   }
 
   private bearerToken(client: Socket): string | null {
-    const fromAuth = client.handshake.auth?.token;
-    if (typeof fromAuth === 'string' && fromAuth) return fromAuth;
-    const header = client.handshake.headers.authorization;
-    return typeof header === 'string' && header.startsWith('Bearer ')
-      ? header.slice('Bearer '.length).trim()
-      : null;
+    return socketBearerToken(client);
   }
 
   /**

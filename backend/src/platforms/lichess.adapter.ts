@@ -82,6 +82,15 @@ export class LichessAdapter {
     return this.parsePgnStream(text);
   }
 
+  /** Newest public games, newest first (Lichess already answers newest first). */
+  async fetchNewestGames(
+    username: string,
+    max: number,
+  ): Promise<NormalizedGame[]> {
+    const games = await this.fetchGames(username, { max });
+    return games.slice(0, max);
+  }
+
   /** Split a PGN stream into games and normalize. */
   private parsePgnStream(stream: string): NormalizedGame[] {
     const games: NormalizedGame[] = [];

@@ -13,7 +13,10 @@ datasource db {
 /// A chess platform account linked to a GML user (chess.com or Lichess).
 model PlatformAccount {
   id          String   @id @default(cuid())
-  userId      String
+  /// Owner of the account; null for a shared archive every user may read.
+  userId      String?
+  /// Scope key: the owner id, or `shared` for a shared import archive.
+  scopeKey    String
   platform    Platform
   username    String
   externalId  String?
@@ -26,10 +29,10 @@ model PlatformAccount {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  user   User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: Cascade)
   games  Game[]
 
-  @@unique([userId, platform, username])
+  @@unique([scopeKey, platform, username])
   @@index([userId])
   @@index([platform, username])
 }
@@ -37,6 +40,8 @@ model PlatformAccount {
 model User {
   id        String   @id @default(cuid())
   username  String?  @unique
+  /// Token generation: a password reset bumps it and ends old sessions.
+  tokenVersion Int   @default(0)
   /// scrypt$<salt>$<hash> — see src/auth/password.ts.
   passwordHash String?
   email     String?  @unique
@@ -51,6 +56,7 @@ model User {
   updatedAt DateTime @updatedAt
 
   accounts       PlatformAccount[]
+  recoveries     PasswordRecovery[]
   analyses       GameAnalysis[]
   progressSnapshots ProgressSnapshot[]
   coachingGoals  CoachingGoal[]
@@ -336,9 +342,28 @@ model EvalCache {
 
 /// A player the user can be matched against, learned from games already in
 /// their archive (their own account, or a rival's public games).
+/// Shared account secret for the recovery flow: a single-use, short-lived
+/// code that resets the password. Only its hash is stored.
+model PasswordRecovery {
+  id        String    @id @default(cuid())
+  userId    String
+  /// SHA-256 hex of the issued code; the code itself is never stored.
+  codeHash  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
 model PlayerProfile {
   id        String   @id @default(cuid())
-  userId    String
+  /// Owner of the bot; null for a profile every user may play.
+  userId    String?
+  /// Scope key: the owner id, or `shared` for a profile built once for all.
+  scope     String
   /// Lower-cased username; the catalog id is `profile:<key>`.
   key       String
   /// Username as it appears in the games (case preserved for display).
@@ -352,9 +377,9 @@ model PlayerProfile {
   lossTable  Json
   generatedAt DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, key])
+  @@unique([scope, key])
   @@index([userId])
 }
 

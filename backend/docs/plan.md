@@ -1394,3 +1394,137 @@ dashboard's 24 hour buckets hold the same reader across all games. No process
 wide cache: one formatter per request is enough, and it cannot grow or go
 stale. Same payload, cold read of the dev account after a restart: 2.9s, with
 the coaching read back to 30ms and the warm dashboard at 40ms.
+
+---
+
+## Milestone 20: Bot onboarding from a username, shared archives, and bot ownership
+
+"Play like a player" could only read games that were already imported, and every
+profile row belonged to exactly one user. This milestone imports a username on
+demand, analyses what it imported, builds the bot, streams the build over the
+socket, and shares an archive that is not the caller's own account.
+
+- [x] `PlayerProfile` and `PlatformAccount` gain a scope key (`scope` /
+      `scopeKey`): the owner id, or `shared` for an archive every user may
+      read. Migration `20261203100000_shared_bot_scope` backfills existing
+      rows to their owner and replaces both unique keys.
+- [x] `POST /api/bots/profile/:username` answers `202` with a build job
+      instead of holding the request open. Stages are `searching`,
+      `importing`, `analysing`, `done` and `failed` (`building` is covered by
+      the final stage of the same job).
+- [x] When the caller's archive has fewer than five readable games for that
+      username, import the player's newest five public games (`fetchNewestGames`
+      on each adapter, chess.com first, then Lichess) and analyse them, so the
+      bot is built from analysed games rather than from defaults.
+- [x] A username that is not one of the caller's linked accounts produces a
+      shared `PlayerProfile` (`userId = null`, scope `shared`) built once from
+      a shared `PlatformAccount` (`userId = null`). Every signed-in user can
+      then pick `profile:<username>` without importing it again.
+- [x] Analysis accepts a shared game: ownership is `account.userId === null`,
+      and the run row belongs to the caller who started it.
+- [x] Socket: handshake auth, `bot:subscribe { jobId }` (owner only), and
+      `bot:progress` / `bot:complete` / `bot:failed` on `botbuild:<jobId>`.
+- [x] `GET /api/bots/profile/:username/build` and `GET /api/bots/builds/:id`
+      return the latest job for the caller.
+- [x] `PATCH /api/bots/profile/:username { label }` renames and
+      `DELETE /api/bots/profile/:username` removes a bot, both only for the
+      user who built it. A shared bot is `403`, an unknown key is `404`.
+- [x] `GET /api/bots` marks each row with `editable` (owned by the caller)
+      and `shared` (built from a shared archive).
+
+**Acceptance**: a signed-in user types a rival's username with no games
+imported, watches the build move through import and analysis over the socket,
+gets a `profile:<username>` bot built from those games, can rename and delete
+their own bot, and a second user sees the same shared bot but cannot edit it.
+
+**Notes** (2026-12-03, implementation):
+- Scope: `PlatformAccount.scopeKey` and `PlayerProfile.scope` are the owner
+  id or `shared`. Both unique keys moved (`scopeKey+platform+username`,
+  `scope+key`) and both `userId` columns are nullable; the relation fields
+  had to become optional as well (Prisma rejects a required relation over an
+  optional scalar). Existing rows were backfilled to their owner.
+- Import: `PlatformsService.importRecentGames` tries chess.com then Lichess
+  and returns `{ platform: null, imported: 0 }` when neither knows the
+  username. `ChessComAdapter.fetchNewestGames` walks the archive list from
+  the newest month backwards; `fetchGames` stays oldest-first for backfills.
+  Both adapters share `storeGame`, so the create payload lives in one place.
+- A username that is one of the caller's linked accounts is never imported:
+  the build asks for a sync instead, which is what the old `found N, need 5`
+  message did, and it keeps `MIN_PROFILE_GAMES` meaningful.
+- Build: `awaitAnalyses` is the job-only path (bounded 8 minutes, polled
+  every 2s), so the direct service specs still return immediately. The
+  `queued` count is the number of runs the build started, depth 12.
+- Shared rows are built once: `build` returns the stored shared bot without
+  re-importing, so two users cannot overwrite each other. Rename/delete look
+  up own first, then shared (`403`), then `404`.
+- Ownership in analysis: `assertOwner` allows `account.userId === null` and
+  `runOwner` stores the caller, so a shared game can be analysed. A run row
+  for a shared game is still one row per game, so the queue still coalesces.
+- Socket auth moved to `common/socket-auth.ts` and is shared with
+  `EngineGateway`; the bot build gateway only subscribes to jobs its own
+  user started (both a foreign id and an unknown id get `{ subscribed: null }`).
+- Job errors only expose `HttpException` messages; anything else becomes
+  "The build failed. Try again." so a database error never reaches the panel.
+- Checks: `prisma generate`, `tsc` 0, eslint 0, `jest src/bots` 65/65
+  (including the new `bot-build.service.spec.ts`), `jest src/bots
+  src/platforms src/analysis src/engine` 132/132. The migration was written
+  by hand: no database was available here, so it was not applied. Docker
+  was not run for this milestone (see Milestone 22).
+
+---
+
+## Milestone 21: Profile edits, password change, and account recovery
+
+Accounts could be created and signed in, but never corrected: no display name
+or email change, no password change, and no way back into an account whose
+password was lost. This milestone adds the missing account lifecycle.
+
+- [ ] `User.tokenVersion` plus migration `20261203110000_account_recovery`.
+      Tokens become `gml.<userId>.<version>.<exp>.<sig>`; a token whose
+      version no longer matches the row is rejected, so a password reset ends
+      every existing session.
+- [ ] `PasswordRecovery` (`userId`, `codeHash`, `expiresAt`, `usedAt`) stores
+      a single-use, 30-minute recovery code hashed with SHA-256. Issuing a new
+      code invalidates the previous unused one.
+- [ ] `PATCH /api/auth/profile { name?, email? }` updates the caller's profile
+      and answers the updated user; a taken email is `409`.
+- [ ] `PATCH /api/auth/password { currentPassword, newPassword }` verifies the
+      current password, stores the new scrypt hash, bumps `tokenVersion` and
+      returns a fresh session so the caller stays signed in.
+- [ ] `POST /api/auth/recovery-code` (authenticated) returns the code once,
+      `POST /api/auth/recover { username, code, newPassword }` (public)
+      redeems it, resets the password and returns a session.
+- [ ] Swagger, README and specs for every route, including a reused code, an
+      expired code, a code for another user, and the version bump.
+
+**Acceptance**: a signed-in user renames themselves, changes their password
+and stays signed in, generates a recovery code, and a signed-out browser can
+recover the account with it and only once.
+
+**Notes**: (2026-12-03) planning.
+
+---
+
+## Milestone 22: Docker parity for dev and production
+
+`Dockerfile` only described production, `docker-compose.yml` only started
+Postgres, and the runtime stage downloaded the Prisma CLI at build time. This
+milestone makes one image serve both environments and keeps the runtime
+offline-capable.
+
+- [ ] `Dockerfile` gains a `dev` stage (full install, Stockfish, source) and
+      the runtime stage copies the generated Prisma client from `base` instead
+      of running `npx prisma generate`.
+- [ ] `docker-compose.dev.yml` runs db + api from the `dev` target with the
+      source mounted for hot reload, migrations applied on start, and the
+      engine and auth variables wired like `.env.example`.
+- [ ] `docker-compose.prod.yml` keeps the one-shot migrator and gains the same
+      engine variables, `EVAL_CACHE_TTL_DAYS` and a pinned image tag note.
+- [ ] README documents both commands and what each serves.
+
+**Acceptance**: with `.env` filled in, `docker compose -f
+docker-compose.dev.yml up --build` serves `/api/health` with an engine, and
+`docker compose -f docker-compose.prod.yml up --build` does the same after
+migrations run once.
+
+**Notes**: (2026-12-03) planning.

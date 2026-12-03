@@ -13,6 +13,7 @@ import { OpeningsService } from '../openings/openings.service';
 import { ProgressService } from '../progress/progress.service';
 import { appConfig } from '../config/app.config';
 import { withoutAccountSecret } from '../common/public-account';
+import { SHARED_SCOPE } from '../common/scope';
 import { ChessComAdapter } from './chesscom.adapter';
 import { InvalidLichessTokenError, LichessAdapter } from './lichess.adapter';
 import {
@@ -52,8 +53,22 @@ export class PlatformsService {
   /** Ensure a PlatformAccount row exists for (userId, platform, username). */
   async linkAccount(userId: string, platform: PlatformName, username: string) {
     return this.prisma.platformAccount.upsert({
-      where: { userId_platform_username: { userId, platform, username } },
-      create: { userId, platform, username },
+      where: { scopeKey_platform_username: { scopeKey: userId, platform, username } },
+      create: { userId, scopeKey: userId, platform, username },
+      update: {},
+    });
+  }
+
+  /**
+   * The ownerless archive a bot build imports into. One row per
+   * (platform, username), read by every user and never tagged to an account.
+   */
+  findOrCreateSharedAccount(platform: PlatformName, username: string) {
+    return this.prisma.platformAccount.upsert({
+      where: {
+        scopeKey_platform_username: { scopeKey: SHARED_SCOPE, platform, username },
+      },
+      create: { userId: null, scopeKey: SHARED_SCOPE, platform, username },
       update: {},
     });
   }
@@ -147,7 +162,7 @@ export class PlatformsService {
     // Fetch before linking: an unknown player must not leave an account row
     // (and its token/cursor) behind on a failed first sync.
     const existing = await this.prisma.platformAccount.findUnique({
-      where: { userId_platform_username: { userId, platform, username } },
+      where: { scopeKey_platform_username: { scopeKey: userId, platform, username } },
       select: { lastSyncAt: true, lichessToken: true },
     });
     const opts: FetchOptions = {
@@ -202,31 +217,8 @@ export class PlatformsService {
         skipped++;
         continue;
       }
-      // Fill in opening names the adapter didn't provide (chess.com
-      // archives carry no opening field) via SAN-prefix detection.
-      if (!game.openingName) {
-        game.openingName = this.detectOpening(game.pgn)?.name;
-      }
       try {
-        await this.prisma.game.create({
-          data: {
-            accountId: account.id,
-            platform: game.platform,
-            externalId: game.externalId,
-            pgn: game.pgn,
-            timeControl: game.timeControl,
-            timeClass: game.timeClass,
-            rated: game.rated,
-            whiteUsername: game.whiteUsername,
-            blackUsername: game.blackUsername,
-            whiteRating: game.whiteRating,
-            blackRating: game.blackRating,
-            result: this.toUserPerspective(game, username),
-            openingName: game.openingName,
-            playedAt: game.playedAt,
-            endReason: game.endReason,
-          },
-        });
+        await this.storeGame(account.id, game, username);
         imported++;
       } catch (err) {
         this.logger.warn(
@@ -254,6 +246,97 @@ export class PlatformsService {
     if (imported > 0) void this.progress.snapshotAfterChange(userId);
 
     return { imported, skipped };
+  }
+
+  /**
+   * Import the newest public games of a username that is not in the caller's
+   * archive, so a bot can be built from real games. chess.com is tried first,
+   * then Lichess; the games are stored on a shared account because they were
+   * not imported through one of the caller's linked accounts.
+   */
+  async importRecentGames(
+    username: string,
+    max: number,
+  ): Promise<{ platform: PlatformName | null; imported: number; skipped: number }> {
+    for (const platform of ['CHESS_COM', 'LICHESS'] as PlatformName[]) {
+      const adapter = this.adapters[platform];
+      let games: NormalizedGame[];
+      try {
+        games =
+          adapter instanceof LichessAdapter
+            ? await adapter.fetchNewestGames(username, max)
+            : await (adapter as ChessComAdapter).fetchNewestGames(username, max);
+      } catch (err) {
+        if (err instanceof UnknownPlatformUserError) continue;
+        throw err;
+      }
+      const newest = games
+        .filter((game) => game.pgn && this.isAllowedVariant(game))
+        .slice(0, max);
+      if (newest.length === 0) {
+        return { platform, imported: 0, skipped: games.length };
+      }
+
+      const account = await this.findOrCreateSharedAccount(platform, username);
+      let imported = 0;
+      let skipped = 0;
+      for (const game of newest) {
+        const duplicate = await this.prisma.game.findUnique({
+          where: {
+            accountId_externalId: { accountId: account.id, externalId: game.externalId },
+          },
+          select: { id: true },
+        });
+        if (duplicate) {
+          skipped++;
+          continue;
+        }
+        try {
+          await this.storeGame(account.id, game, username);
+          imported++;
+        } catch (err) {
+          this.logger.warn(
+            `Failed to import game ${game.externalId}: ${(err as Error).message}`,
+          );
+          skipped++;
+        }
+      }
+      return { platform, imported, skipped };
+    }
+    // Neither platform knows the username; the caller reports it as not found.
+    return { platform: null, imported: 0, skipped: 0 };
+  }
+
+  /** One stored game, with its opening name and user-relative result. */
+  private async storeGame(
+    accountId: string,
+    game: NormalizedGame,
+    username: string,
+  ) {
+    // Fill in opening names the adapter didn't provide (chess.com archives
+    // carry no opening field) via SAN-prefix detection.
+    if (!game.openingName) {
+      game.openingName = this.detectOpening(game.pgn)?.name;
+    }
+    return this.prisma.game.create({
+      data: {
+        accountId,
+        platform: game.platform,
+        externalId: game.externalId,
+        pgn: game.pgn,
+        timeControl: game.timeControl,
+        timeClass: game.timeClass,
+        rated: game.rated,
+        whiteUsername: game.whiteUsername,
+        blackUsername: game.blackUsername,
+        whiteRating: game.whiteRating,
+        blackRating: game.blackRating,
+        result: this.toUserPerspective(game, username),
+        openingName: game.openingName,
+        playedAt: game.playedAt,
+        endReason: game.endReason,
+      },
+    });
   }
 
   /**

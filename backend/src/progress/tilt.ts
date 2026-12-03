@@ -141,20 +141,38 @@ function meanAccuracy(games: TiltGame[]): number | null {
   return round1(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
-/** Local hour of an instant in an IANA zone; UTC when the zone is unusable. */
-export function localHour(date: Date, timezone: string): number {
+/**
+ * A local-hour reader for one IANA zone. Building an `Intl.DateTimeFormat`
+ * costs about a millisecond and these reports convert every game, so one is
+ * built per report and reused across the archive. A zone this runtime rejects
+ * reads UTC.
+ */
+export function hourReader(timezone: string): (date: Date) => number {
+  let formatter: Intl.DateTimeFormat | null = null;
   try {
-    const parts = new Intl.DateTimeFormat('en-GB', {
+    formatter = new Intl.DateTimeFormat('en-GB', {
       timeZone: timezone,
       hour: '2-digit',
       hour12: false,
-    }).formatToParts(date);
-    const raw = Number(parts.find((part) => part.type === 'hour')?.value ?? '0');
-    if (!Number.isFinite(raw)) return date.getUTCHours();
-    return raw === 24 ? 0 : raw;
+    });
   } catch {
-    return date.getUTCHours();
+    formatter = null;
   }
+  const zone = formatter;
+  return (date) => {
+    if (!zone) return date.getUTCHours();
+    try {
+      const value = zone
+        .formatToParts(date)
+        .find((part) => part.type === 'hour')?.value;
+      const hour = Number(value);
+      if (!Number.isFinite(hour)) return date.getUTCHours();
+      // Some ICU builds print midnight as 24 with hour12: false.
+      return hour === 24 ? 0 : hour;
+    } catch {
+      return date.getUTCHours();
+    }
+  };
 }
 
 const HOUR_WINDOWS = [
@@ -275,30 +293,37 @@ export function analyzeTilt(
   });
   if (lateSignal) signals.push(lateSignal);
 
-  // The weakest local-hour window, tested on its own.
-  let worstWindow: (typeof HOUR_WINDOWS)[number] | null = null;
+  // The weakest local-hour window, tested on its own. One pass over the archive:
+  // each game's local hour is read once and the game is placed in one window,
+  // instead of re-reading every hour once per window.
+  const hourOf = hourReader(timezone);
+  const hourWindows = HOUR_WINDOWS.map((window) => ({
+    window,
+    games: [] as TiltGame[],
+  }));
+  for (const game of games) {
+    const hour = hourOf(game.playedAt);
+    const bucket = hourWindows.find(
+      ({ window }) => hour >= window.from && hour < window.to,
+    );
+    bucket?.games.push(game);
+  }
+
+  let worst: (typeof hourWindows)[number] | null = null;
   let worstRate = Infinity;
-  for (const window of HOUR_WINDOWS) {
-    const bucket = games.filter((game) => {
-      const hour = localHour(game.playedAt, timezone);
-      return hour >= window.from && hour < window.to;
-    });
-    const { wins: w, n } = decisive(bucket);
+  for (const bucket of hourWindows) {
+    const { wins: w, n } = decisive(bucket.games);
     if (n < MIN_BUCKET_GAMES) continue;
     const rate = w / n;
     if (rate < worstRate) {
       worstRate = rate;
-      worstWindow = window;
+      worst = bucket;
     }
   }
-  if (worstWindow) {
-    const bucket = games.filter((game) => {
-      const hour = localHour(game.playedAt, timezone);
-      return hour >= worstWindow!.from && hour < worstWindow!.to;
-    });
-    const windowSignal = signalFor('time-of-day', bucket, baseline, {
-      title: `Playing ${worstWindow.label} is associated with a lower win rate`,
-      subject: worstWindow.label,
+  if (worst) {
+    const windowSignal = signalFor('time-of-day', worst.games, baseline, {
+      title: `Playing ${worst.window.label} is associated with a lower win rate`,
+      subject: worst.window.label,
     });
     if (windowSignal) signals.push(windowSignal);
   }

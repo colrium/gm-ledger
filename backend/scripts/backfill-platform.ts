@@ -3,6 +3,7 @@ import { OpeningsService } from '../src/openings/openings.service';
 import { PlatformsService } from '../src/platforms/platforms.service';
 import { ProgressService } from '../src/progress/progress.service';
 import { CoachingService } from '../src/progress/coaching.service';
+import { DashboardService } from '../src/progress/dashboard.service';
 import { PatternsService } from '../src/progress/patterns.service';
 import { SuggestionsService } from '../src/progress/suggestions.service';
 import type { PrismaService } from '../src/prisma/prisma.service';
@@ -34,15 +35,17 @@ async function main() {
   const prisma = new PrismaClient();
   // Standalone script: bypass Nest DI with equivalent wiring.
   const db = prisma as unknown as PrismaService;
+  const coaching = new CoachingService(
+    db,
+    new PatternsService(db),
+    new SuggestionsService(db),
+  );
   const service = new PlatformsService(
     db,
     new OpeningsService(),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     { allowVariants: process.env.ALLOW_VARIANTS === 'true' } as any,
-    new ProgressService(
-      db,
-      new CoachingService(db, new PatternsService(db), new SuggestionsService(db)),
-    ),
+    new ProgressService(db, coaching, new DashboardService(db, coaching)),
   );
   try {
     let totalImported = 0;

@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ProgressSnapshot } from '@prisma/client';
 import { CoachingService } from './coaching.service';
+import { DashboardService } from './dashboard.service';
 
 @Injectable()
 export class ProgressService {
@@ -11,6 +12,7 @@ export class ProgressService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly coaching: CoachingService,
+    private readonly dashboard: DashboardService,
   ) {}
 
   /**
@@ -382,6 +384,7 @@ export class ProgressService {
   /** The archive changed: drop the cached report and bootstrap goals once. */
   private async refreshCoaching(userId: string): Promise<void> {
     this.coaching.invalidate(userId);
+    this.dashboard.invalidate(userId);
     try {
       await this.coaching.ensureBootstrapGoals(userId);
     } catch (err) {

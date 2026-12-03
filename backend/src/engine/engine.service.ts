@@ -5,6 +5,7 @@ import { StockfishService, type EngineEvaluation } from './stockfish.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AnalysisCancelledError } from '../common/analysis-cancelled.error';
 import { explainMove } from './move-explanation';
+import { moveAccuracy as accuracyForMove, winPercent } from './accuracy';
 import type { MoveClassification } from '@prisma/client';
 
 export interface MoveEval {
@@ -263,8 +264,7 @@ export class EngineService {
 	 * finite.
 	 */
 	winPercent(whitePawns: number): number {
-		const cp = Math.max(-2000, Math.min(2000, whitePawns * 100));
-		return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+		return winPercent(whitePawns);
 	}
 
 	/**
@@ -283,11 +283,7 @@ export class EngineService {
 		);
 		if (relevant.length === 0) return 100;
 		const sum = relevant.reduce((total, move) => {
-			const before = this.winPercent(move.evalBefore);
-			const after = this.winPercent(move.evalAfter);
-			const lost = Math.abs(before - after);
-			const moveAccuracy = 103.1668 * Math.exp(-0.04354 * lost) - 3.1669;
-			return total + Math.min(100, Math.max(0, moveAccuracy));
+			return total + accuracyForMove(move.evalBefore, move.evalAfter);
 		}, 0);
 		return Math.round((sum / relevant.length) * 10) / 10;
 	}

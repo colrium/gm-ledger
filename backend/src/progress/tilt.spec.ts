@@ -2,7 +2,7 @@ import {
   MIN_SESSIONS,
   analyzeTilt,
   buildSessions,
-  localHour,
+  hourReader,
   lowerRatePValue,
   type TiltGame,
 } from './tilt';
@@ -68,15 +68,25 @@ describe('lowerRatePValue', () => {
   });
 });
 
-describe('localHour', () => {
+describe('hourReader', () => {
   it('reads the hour in the player’s zone', () => {
     const late = new Date('2026-11-30T22:30:00.000Z');
-    expect(localHour(late, 'Africa/Nairobi')).toBe(1);
-    expect(localHour(late, 'UTC')).toBe(22);
+    expect(hourReader('Africa/Nairobi')(late)).toBe(1);
+    expect(hourReader('UTC')(late)).toBe(22);
+  });
+
+  it('reads a series of dates, including local midnight', () => {
+    const hourOf = hourReader('Africa/Nairobi');
+    const hours = [
+      '2026-11-30T22:30:00.000Z',
+      '2026-12-01T09:00:00.000Z',
+      '2026-12-01T21:15:00.000Z',
+    ].map((iso) => hourOf(new Date(iso)));
+    expect(hours).toEqual([1, 12, 0]);
   });
 
   it('falls back to UTC for an unusable zone', () => {
-    expect(localHour(new Date('2026-11-30T09:30:00.000Z'), 'Not/AZone')).toBe(9);
+    expect(hourReader('Not/AZone')(new Date('2026-11-30T09:30:00.000Z'))).toBe(9);
   });
 });
 
@@ -138,6 +148,35 @@ describe('analyzeTilt', () => {
 
     expect(report.enoughSessions).toBe(true);
     expect(report.signals).toEqual([]);
+  });
+
+  it('puts each game in exactly one local-hour window', () => {
+    // 22:30 UTC is 01:30 in Nairobi, so the night window holds the losses and
+    // the afternoon window (12:00 local) holds the wins.
+    const games = Array.from({ length: MIN_SESSIONS }, (_, day) => [
+      {
+        id: `night-${day}`,
+        playedAt: new Date(Date.UTC(2026, 10, 1 + day, 22, 30)),
+        result: 'LOSS',
+        accuracy: null,
+      },
+      {
+        id: `afternoon-${day}`,
+        playedAt: new Date(Date.UTC(2026, 10, 1 + day, 9, 0)),
+        result: 'WIN',
+        accuracy: null,
+      },
+    ]).flat();
+
+    const report = analyzeTilt(games, { timezone: 'Africa/Nairobi' });
+    const timeOfDay = report.signals.find(
+      (signal) => signal.id === 'time-of-day',
+    );
+
+    expect(timeOfDay).toBeDefined();
+    expect(timeOfDay!.title).toContain('night games (00:00-05:59)');
+    expect(timeOfDay!.games).toBe(MIN_SESSIONS);
+    expect(timeOfDay!.winRate).toBe(0);
   });
 });
 

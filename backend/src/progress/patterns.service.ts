@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { Chess } from 'chess.js';
 import { PrismaService } from '../prisma/prisma.service';
+import { moveAccuracy } from '../engine/accuracy';
 import { analyzeTilt, type TiltGame, type TiltReport } from './tilt';
+import { phaseOfPly, type GamePhase } from './phases';
+import { toUsernameSet, userColor } from './user-color';
 
-export type GamePhase = 'opening' | 'middlegame' | 'endgame';
+export { phaseOfPly, type GamePhase } from './phases';
 
 export interface BlunderSquare {
   square: string;
@@ -17,6 +20,11 @@ export interface PhaseProfile {
   moves: number;
   avgCentipawnLoss: number;
   blunderRate: number;
+  /**
+   * Mean of the same per-move accuracy the game aggregate uses. Optional so
+   * older fixtures and callers that only read loss stay valid.
+   */
+  accuracy?: number | null;
   sampleGameIds?: string[];
 }
 
@@ -60,13 +68,6 @@ export interface PatternReport {
   tilt?: TiltReport;
 }
 
-/** Ply ranges per phase (opening <20, middlegame 20–59, endgame 60+). */
-export function phaseOfPly(ply: number): GamePhase {
-  if (ply < 20) return 'opening';
-  if (ply < 60) return 'middlegame';
-  return 'endgame';
-}
-
 /** The first `limit` distinct ids, in insertion order. */
 function addSample(ids: string[], id: string, limit = 3): void {
   if (ids.length < limit && !ids.includes(id)) ids.push(id);
@@ -97,7 +98,7 @@ export class PatternsService {
         select: { timezone: true },
       }),
     ]);
-    const usernames = new Set(accounts.map((a) => a.username.toLowerCase()));
+    const usernames = toUsernameSet(accounts);
 
     const games = await this.prisma.game.findMany({
       where: { account: { userId } },
@@ -110,11 +111,17 @@ export class PatternsService {
     const squareCounts = new Map<string, { count: number; games: string[] }>();
     const phaseStats: Record<
       GamePhase,
-      { loss: number; moves: number; blunders: number; games: string[] }
+      {
+        loss: number;
+        moves: number;
+        blunders: number;
+        accuracySum: number;
+        games: string[];
+      }
     > = {
-      opening: { loss: 0, moves: 0, blunders: 0, games: [] },
-      middlegame: { loss: 0, moves: 0, blunders: 0, games: [] },
-      endgame: { loss: 0, moves: 0, blunders: 0, games: [] },
+      opening: { loss: 0, moves: 0, blunders: 0, accuracySum: 0, games: [] },
+      middlegame: { loss: 0, moves: 0, blunders: 0, accuracySum: 0, games: [] },
+      endgame: { loss: 0, moves: 0, blunders: 0, accuracySum: 0, games: [] },
     };
     const openingStats = new Map<
       string,
@@ -169,6 +176,7 @@ export class PatternsService {
         const phase = phaseOfPly(move.ply);
         const stat = phaseStats[phase];
         stat.loss += move.centipawnLoss;
+        stat.accuracySum += moveAccuracy(move.evalBefore, move.evalAfter);
         stat.moves++;
         addSample(stat.games, game.id);
         if (move.classification === 'BLUNDER') {
@@ -236,6 +244,9 @@ export class PatternsService {
           moves: s.moves,
           avgCentipawnLoss: s.moves ? Math.round((s.loss / s.moves) * 10) / 10 : 0,
           blunderRate: s.moves ? Math.round((s.blunders / s.moves) * 1000) / 10 : 0,
+          accuracy: s.moves
+            ? Math.round((s.accuracySum / s.moves) * 10) / 10
+            : null,
           sampleGameIds: s.games,
         };
       }),
@@ -267,10 +278,7 @@ export class PatternsService {
     game: { whiteUsername?: string | null; blackUsername?: string | null },
     usernames: Set<string>,
   ): 'w' | 'b' | null {
-    const lowered = new Set([...usernames].map((u) => u.toLowerCase()));
-    if (game.whiteUsername && lowered.has(game.whiteUsername.toLowerCase())) return 'w';
-    if (game.blackUsername && lowered.has(game.blackUsername.toLowerCase())) return 'b';
-    return null;
+    return userColor(game, usernames);
   }
 }
 

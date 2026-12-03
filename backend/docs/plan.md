@@ -1302,3 +1302,95 @@ build is green.
   `tsconfig.build.json` (they had moved the entrypoint to `dist/src/main.js`
   and broken `npm run start:prod`). Frontend `tsc`, full `vitest` and `eslint`
   green.
+
+---
+
+## Milestone 19: Dashboard insight aggregates
+
+One cached, read-only payload behind the eight frontend dashboard panels
+(frontend Milestone 17). No new tables: every number is derived from games,
+analyses, puzzle sessions and review cards that already exist.
+
+- [x] `GET /api/progress/dashboard?userId=`: user-scoped, DTO-validated, with
+      Swagger docs and the same 401/403 contract as the other progress routes.
+- [x] Rating by time class from the player's stored games (latest and average
+      rating, games, win rate per class).
+- [x] Local-hour buckets from `playedAt` in the player's IANA timezone, with
+      win rate and accuracy per hour and a best hour only above a minimum
+      decisive sample.
+- [x] Per-phase accuracy: extend `PhaseProfile` with accuracy computed from the
+      same win-probability model as `EngineService.computeAccuracy`; move the
+      model into a shared pure module instead of duplicating the constants.
+- [x] Clock usage from PGN `[%clk]` comments: average seconds per move and left,
+      losses on time and per-phase move time, bounded to the newest games that
+      carry clock comments.
+- [x] Puzzle rating trend reconstructed by replaying solved sessions in order,
+      skipping solves that do not move the rating (repeat puzzles and
+      level-3-hint solves), then aligned to the stored current rating.
+- [x] Recent swings: the largest eval delta on the player's own moves in the
+      newest completed analyses, with the move and a link target.
+- [x] Training plan: due review count, the top weakness practice step and its
+      puzzle drill theme.
+- [x] 60s per-user cache, bounded like the coaching cache and invalidated by
+      the snapshot drain.
+- [x] Specs: clock parser (including multi-token and annotation comments), hour
+      bucketing, rating replay, swing selection, plan composition and user
+      scoping.
+
+**Acceptance**: the endpoint returns every dashboard row in one user-scoped
+response, degrades to empty arrays (not errors) for a new archive, and its
+numbers match the coaching report where they overlap.
+
+**Notes** (2026-12-01, planning): this is an aggregate read, not a new source
+of truth. Time trouble and weaknesses are reused from `CoachingService.report`,
+which already caches the archive replay; opening win rates are computed from
+every stored game, because the coaching report only counts analysed ones.
+Clock data
+is best-effort because only PGNs that store `[%clk]` can be measured; the
+payload says how many games it saw instead of silently averaging fewer.
+
+**Notes** (2026-12-01, implementation): shipped.
+- `progress/accuracy.ts` now owns `winPercent` and `moveAccuracy`;
+  `EngineService` delegates to it and `PatternsService` uses it per move, so a
+  phase's accuracy is the mean of the same per-move scores as the game's.
+  `PhaseProfile` gained `accuracy`; `moves` is unchanged.
+- `progress/dashboard.ts` is pure: `parsePgnClocks`, `clockSummary`,
+  `hourBuckets`, `ratingByTimeClass`, `puzzleRatingTrend` and `biggestSwings`,
+  all unit tested without a database.
+- `DashboardService` makes one parallel read (games, clock-bearing PGNs, solved
+  sessions, due review count, user timezone/rating) plus the cached coaching
+  report, then caches the payload for 60s. Opening win rates use those game
+  rows, so they cover the whole archive instead of only analysed games. `ProgressService.refreshCoaching`
+  invalidates it beside the coaching cache, so a sync or completed analysis
+  cannot leave yesterday's panel on screen for long.
+- The clock panel reads at most the 80 newest games whose PGN contains `%clk`;
+  swings read the 20 newest completed analyses with their moves. Puzzle
+  sessions are read narrow (no moves or PGNs), and the trend is downsampled to
+  60 points for the chart.
+- Specs: `dashboard.spec.ts` (parser, clock averages, hours, rating by class,
+  opening rows, rating replay including skipped solves, swings) and
+  `dashboard.service.spec` for plan composition and the empty archive.
+
+**Review** (2026-12-01): opening win rates were first reused from the coaching
+report, which only counts analysed games; they now come from every stored game.
+The best hour required three decisive games, which can crown a 3-0 start; the
+floor is now five. The shared user matcher rebuilt a lower-cased set per game,
+so it now does one direct lookup and scans only on a miss (a spec caught the
+mixed-case fallback). The plan briefly listed the same drill twice; each action
+appears once. Swings, clock binding and the 60s cache needed no change.
+
+---
+
+**Follow-up** (2026-12-03): `/progress` reported "Dashboard insights could not
+be loaded" and "Coaching data could not be loaded" for an account with 4,970
+games. The backend was running: a cold `GET /api/progress/dashboard` took 17.3s,
+past the frontend client's 10s abort, and it held the event loop long enough
+that the coaching request issued beside it timed out too. `localHour` built a
+new `Intl.DateTimeFormat` for every game, and the tilt report walked the archive
+once per hour window, so a cold read did about 25,000 formatter constructions.
+A report now builds one formatter for the zone (`hourReader`) and reads each
+game's local hour once, placing the game in its window in a single pass. The
+dashboard's 24 hour buckets hold the same reader across all games. No process
+wide cache: one formatter per request is enough, and it cannot grow or go
+stale. Same payload, cold read of the dev account after a restart: 2.9s, with
+the coaching read back to 30ms and the warm dashboard at 40ms.

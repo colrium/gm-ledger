@@ -1,6 +1,7 @@
 import { ProgressService } from './progress.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { CoachingService } from './coaching.service';
+import type { DashboardService } from './dashboard.service';
 
 type CoachingStub = Pick<CoachingService, 'invalidate' | 'ensureBootstrapGoals'>;
 
@@ -32,6 +33,7 @@ function makeService(
     service: new ProgressService(
       prisma as unknown as PrismaService,
       coaching as unknown as CoachingService,
+      { invalidate: jest.fn() } as unknown as DashboardService,
     ),
     prisma,
     upsert,

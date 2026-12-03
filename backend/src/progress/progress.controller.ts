@@ -8,6 +8,7 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { ProgressService } from './progress.service';
 import { CoachingService } from './coaching.service';
+import { DashboardService } from './dashboard.service';
 import { SummaryQueryDto, TimelineQueryDto } from './dto/progress.dto';
 import { IsString } from 'class-validator';
 import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
@@ -31,6 +32,7 @@ export class ProgressController {
   constructor(
     private readonly progressService: ProgressService,
     private readonly coaching: CoachingService,
+    private readonly dashboardService: DashboardService,
   ) {}
 
   @Get('timeline')
@@ -52,6 +54,22 @@ export class ProgressController {
     assertSelf(query.userId, req);
     const since = new Date(Date.now() - (query.days ?? 30) * 86_400_000);
     return this.progressService.summary(query.userId, since);
+  }
+
+  @Get('dashboard')
+  @ApiOperation({
+    summary: 'One payload for the eight progress dashboard panels',
+    description:
+      'Rating by time class, today\'s plan, accuracy by phase, clock usage, ' +
+      'best hours, opening win rates, puzzle rating trend and recent swings. ' +
+      'Derived read-only from the stored archive; cached for 60 seconds.',
+  })
+  @ApiResponse({ status: 200, description: 'DashboardReport' })
+  @ApiResponse({ status: 401, description: AUTH_ERRORS[0].description, type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
+  dashboard(@Query() query: UserQueryDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(query.userId, req);
+    return this.dashboardService.report(query.userId);
   }
 
   @Get('coaching')

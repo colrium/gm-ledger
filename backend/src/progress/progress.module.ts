@@ -3,6 +3,7 @@ import { ProgressService } from './progress.service';
 import { PatternsService } from './patterns.service';
 import { SuggestionsService } from './suggestions.service';
 import { CoachingService } from './coaching.service';
+import { DashboardService } from './dashboard.service';
 import { GoalsService } from './goals.service';
 import { ProgressController } from './progress.controller';
 import { GoalsController } from './goals.controller';
@@ -13,6 +14,7 @@ import { GoalsController } from './goals.controller';
     PatternsService,
     SuggestionsService,
     CoachingService,
+    DashboardService,
     GoalsService,
   ],
   controllers: [ProgressController, GoalsController],
@@ -21,6 +23,7 @@ import { GoalsController } from './goals.controller';
     PatternsService,
     SuggestionsService,
     CoachingService,
+    DashboardService,
     GoalsService,
   ],
 })

@@ -9,6 +9,7 @@ import {
 	SuggestionFeed,
 } from "@/app/components/progress/CoachingGoals";
 import { PuzzleDrillCard } from "@/app/components/progress/PuzzleDrillCard";
+import { DashboardInsights } from "@/app/components/progress/DashboardInsights";
 import { useGoalsStore } from "@/app/store/goalsStore";
 import { useAccountStore } from "@/app/store/accountStore";
 import { Message, PageTitle, Spinner } from "@/app/components/ui";
@@ -134,6 +135,8 @@ export default function ProgressPage() {
 			/>
 
 			<ProgressDashboard />
+
+			<DashboardInsights />
 
 			{coachLoading && (
 				<p className="flex items-center gap-2 text-xs text-dim">

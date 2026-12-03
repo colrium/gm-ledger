@@ -1195,3 +1195,81 @@ error rate, not exact play.
 Tests: three new cases in `BotGame.test.tsx` (15 in the file). A `profile:`
 option is rendered and its id is sent unchanged; one submit builds once and
 preselects the result; the backend's too-small-sample message is shown.
+
+---
+
+## Milestone 17: Progress dashboard insights
+
+Eight reads that turn the stored archive into one scannable dashboard. Every
+number comes from the single backend payload `GET /api/progress/dashboard`
+(backend Milestone 19); the page makes one request and renders each panel from
+server data, never from client-side estimates.
+
+Priority order for the work: (1) today's training plan, (2) accuracy by phase,
+(3) clock usage and time trouble, (4) rating by time class, (5) best hours,
+(6) opening win rates, (7) puzzle rating trend, (8) recent swings. The plan
+first, because it is the only panel that tells the player what to do.
+
+- [x] `progressApi.dashboard(userId)` with typed rows for every panel, plus the
+      new `accuracy` field on `PatternReport.phaseProfile`.
+- [x] Rating by time class: latest and average rating, games and win rate per
+      class, ordered by games played.
+- [x] Today's training plan: due review cards, the top weakness practice step
+      and its puzzle drill, each a working link.
+- [x] Accuracy by phase: opening / middlegame / endgame accuracy, moves and
+      average centipawn loss, from the same win-probability model as the game
+      accuracy.
+- [x] Clock usage and time trouble: average seconds per move and left on the
+      clock, losses on time and per-phase move time.
+- [x] Best hours to play: 24 local-hour buckets with win rate, plus the best
+      hour once there is a minimum sample.
+- [x] Opening win rates: W/D/L and win rate per opening, with a link to a
+      sample game.
+- [x] Puzzle rating trend: the rating line reconstructed from solved sessions.
+- [x] Recent games with biggest swing: the largest eval swing on the player's
+      own moves in the newest analyzed games, linked to the workspace.
+- [x] `DashboardInsights` on `/progress`: signed out, offline and empty archive
+      each render an honest state instead of an empty frame.
+- [x] Tests: panels render the mocked payload's values, the plan links point at
+      the right routes, and an empty payload renders the empty states.
+
+**Acceptance**: a signed-in player with imported games opens `/progress` and
+reads all eight panels from one request; a player with no archive sees empty
+states that say what to do next.
+
+**Notes** (2026-12-01, planning): the panels sit on `/progress`, which is the
+analytics dashboard; `/` stays the work surface (session, setup, goals). Clock
+usage is only measurable where the stored PGN carries `[%clk]` comments
+(chess.com today; the Lichess adapter rebuilds PGNs without comments), so that
+panel reports how many games it could measure instead of implying full
+coverage. Puzzle history is reconstructed from the server's own Elo rule, not
+stored per attempt.
+
+**Notes** (2026-12-01, implementation): shipped.
+- `progressApi.dashboard` returns one typed `DashboardReport`. `DashboardInsights`
+  fetches it per signed-in user and renders the plan, rating by time class,
+  accuracy by phase, clock, hours, openings, puzzle trend and swings panels.
+  Signed out renders nothing (the existing dashboard empty state covers it); a
+  failed request says so; each panel keeps its own empty state.
+- The puzzle trend uses the existing `LineChart` (dynamically imported, as on
+  the rating chart). Hour bars and phase bars are plain divs with an accessible
+  label per bucket, so no chart dependency was added.
+- Tests: `DashboardInsights.test.tsx` covers the rendered payload, the plan
+  links and the empty archive state.
+
+**Review** (2026-12-01): the average rating came back in the payload but was not
+rendered, so the table now shows it under the latest rating. Clock phases with
+no measurable move are hidden rather than printing "n/a" for a phase a short
+game never reached. Everything else held: one request per user, no client-side
+statistics, and an empty state on every panel.
+
+**Follow-up** (2026-12-03): today's plan also stands on `/`, where a returning
+player starts; the other seven panels stay on `/progress`. The panel markup
+moved to `TrainingPlan.tsx` (`TrainingPlanPanel`) and the payload read to
+`useDashboardReport`, so `/` and `/progress` share one implementation and each
+page still makes a single dashboard request. Signed out the home panel renders
+nothing, and while the backend is offline it says the plan is unavailable
+rather than showing an empty plan. `DashboardInsights` changed only to use the
+shared hook and panel.
+
+---

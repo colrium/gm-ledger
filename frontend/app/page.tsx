@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { Icon } from "@/app/components/icons";
 import { PgnImport } from "@/app/components/Analysis/PgnImport";
 import { ReviewDueCard } from "@/app/components/Review/ReviewDueCard";
+import { TodayTrainingPlan } from "@/app/components/progress/TrainingPlan";
 import {
 	Button,
 	EmptyState,
@@ -86,6 +87,8 @@ export default function DashboardPage() {
 
 			<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
 				<div className="flex min-w-0 flex-col gap-4">
+					<TodayTrainingPlan />
+
 					<Panel>
 						<PanelHeader
 							action={

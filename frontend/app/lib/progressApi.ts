@@ -79,6 +79,8 @@ export interface PatternReport {
 		moves: number;
 		avgCentipawnLoss: number;
 		blunderRate: number;
+		/** Mean per-move accuracy for the phase; absent on older payloads. */
+		accuracy?: number | null;
 	}[];
 	openings: {
 		name: string;
@@ -114,6 +116,89 @@ export interface CoachingPayload {
 	patterns: PatternReport;
 	weaknesses: Weakness[];
 	suggestions: ApiSuggestion[];
+}
+
+export interface DashboardTimeClassRow {
+	timeClass: string;
+	games: number;
+	latestRating: number | null;
+	averageRating: number | null;
+	winRate: number | null;
+}
+
+export interface DashboardHour {
+	hour: number;
+	games: number;
+	wins: number;
+	draws: number;
+	losses: number;
+	winRate: number | null;
+	accuracy: number | null;
+}
+
+export interface DashboardClock {
+	gamesWithClock: number;
+	moves: number;
+	averageSecondsPerMove: number | null;
+	averageSecondsLeft: number | null;
+	lossesOnTime: number;
+	shareOfLosses: number | null;
+	byPhase: {
+		phase: "opening" | "middlegame" | "endgame";
+		moves: number;
+		averageSecondsPerMove: number | null;
+		averageSecondsLeft: number | null;
+	}[];
+}
+
+export interface DashboardSwing {
+	gameId: string;
+	playedAt: string | null;
+	timeClass: string | null;
+	result: string | null;
+	opening: string | null;
+	opponent: string | null;
+	color: "w" | "b";
+	accuracy: number | null;
+	swingPawns: number;
+	move: {
+		ply: number;
+		san: string;
+		classification: string;
+		evalBefore: number;
+		evalAfter: number;
+		centipawnLoss: number;
+	};
+}
+
+export interface DashboardPlanItem {
+	kind: "review" | "focus" | "analyze";
+	title: string;
+	detail: string;
+	href: string;
+}
+
+/** `GET /api/progress/dashboard`: every panel's data in one read. */
+export interface DashboardReport {
+	generatedAt: string;
+	games: number;
+	ratingByTimeClass: DashboardTimeClassRow[];
+	accuracyByPhase: PatternReport["phaseProfile"];
+	clock: DashboardClock;
+	hours: DashboardHour[];
+	bestHour: { hour: number; winRate: number; games: number } | null;
+	openings: PatternReport["openings"];
+	puzzle: {
+		rating: number;
+		solved: number;
+		trend: { date: string; rating: number }[];
+	};
+	swings: DashboardSwing[];
+	plan: {
+		day: string;
+		reviewDue: number;
+		items: DashboardPlanItem[];
+	};
 }
 
 async function get<T>(path: string): Promise<T | null> {
@@ -206,5 +291,11 @@ export const progressApi = {
 	coaching: (userId: string) =>
 		get<CoachingPayload>(
 			`/api/progress/coaching?userId=${encodeURIComponent(userId)}`,
+		),
+
+	/** One payload for the eight progress dashboard panels. */
+	dashboard: (userId: string) =>
+		get<DashboardReport>(
+			`/api/progress/dashboard?userId=${encodeURIComponent(userId)}`,
 		),
 };

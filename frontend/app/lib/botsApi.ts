@@ -1,9 +1,11 @@
 /**
- * Client for the bot endpoints (`GET /api/bots`, `POST /api/bots/move`).
+ * Client for the bot endpoints (`/api/bots`).
  *
  * The bot is stateless server-side: the client owns the game and sends the FEN
- * it wants a reply in. Errors are surfaced as messages the player can act on
- * ("sign in", "retry") rather than as a frozen board.
+ * it wants a reply in. A `profile:` bot is built by a background job, so the
+ * build returns a job id and its stages arrive over the socket (or by polling
+ * the by-username route). Errors are surfaced as messages the player can act
+ * on ("sign in", "retry") rather than as a frozen board.
  */
 
 import { authHeaders } from "./auth";
@@ -16,6 +18,10 @@ export interface PublicBot {
 	label: string;
 	rating: number;
 	description: string;
+	/** A `profile:` bot this user built, so they may rename or delete it. */
+	editable?: boolean;
+	/** A `profile:` bot built once from a rival archive every user can play. */
+	shared?: boolean;
 }
 
 /** A legal reply for the side to move. */
@@ -29,6 +35,30 @@ export interface BotMove {
 	depth: number;
 	/** Profile bots only: their stored opening choice, or an engine pick. */
 	source?: "tree" | "engine";
+}
+
+export type BotBuildStage =
+	| "searching"
+	| "importing"
+	| "analysing"
+	| "done"
+	| "failed";
+
+/** One profile build: its stage, its progress and, at the end, its bot. */
+export interface BotBuildJob {
+	jobId: string;
+	username: string;
+	stage: BotBuildStage;
+	message: string;
+	/** Games imported for this build (0 when the archive already had them). */
+	imported: number;
+	platform: "CHESS_COM" | "LICHESS" | null;
+	/** Analyses that finished out of the ones this build started. */
+	analysed: { done: number; total: number } | null;
+	bot: PublicBot | null;
+	queued: number;
+	error: string | null;
+	done: boolean;
 }
 
 /** A bot request failure that carries the HTTP status it came from. */
@@ -49,6 +79,9 @@ function botErrorMessage(status: number): string {
 	if (status === 400) {
 		return "The bot cannot move in this position.";
 	}
+	if (status === 403) {
+		return "Only the player who built this bot can edit it.";
+	}
 	if (status === 404) {
 		return "That bot is no longer available: reload the list.";
 	}
@@ -61,55 +94,96 @@ function botErrorMessage(status: number): string {
 	return `The bot request failed (HTTP ${status}).`;
 }
 
-/** The bot catalog. Throws `BotApiError` when the backend refuses or is down. */
-export async function listBots(): Promise<PublicBot[]> {
-	const res = await fetch(`${BASE}/api/bots`, {
-		headers: { ...authHeaders() },
-		signal: AbortSignal.timeout(10_000),
-	}).catch(() => {
-		throw new BotApiError("Could not reach the backend to load the bots.");
-	});
-	if (!res.ok) throw new BotApiError(botErrorMessage(res.status), res.status);
-	return (await res.json()) as PublicBot[];
+/** The backend's own message when it sent one, else the status text. */
+async function failure(res: Response): Promise<BotApiError> {
+	const payload = (await res.json().catch(() => null)) as {
+		message?: string | string[];
+	} | null;
+	const message = Array.isArray(payload?.message)
+		? payload.message[0]
+		: payload?.message;
+	return new BotApiError(
+		typeof message === "string" && message ? message : botErrorMessage(res.status),
+		res.status,
+	);
 }
 
-/** One built profile bot plus how many games its build queued for analysis. */
-export interface ProfileBuildResult {
-	bot: PublicBot;
-	queued: number;
+async function request<T>(
+	path: string,
+	init?: RequestInit,
+	timeoutMs = 30_000,
+): Promise<T> {
+	const res = await fetch(`${BASE}${path}`, {
+		...init,
+		headers: {
+			"Content-Type": "application/json",
+			...authHeaders(),
+			...(init?.headers ?? {}),
+		},
+		signal: AbortSignal.timeout(timeoutMs),
+	}).catch(() => {
+		throw new BotApiError("Could not reach the backend: is it running?");
+	});
+	if (!res.ok) throw await failure(res);
+	return (await res.json()) as T;
+}
+
+/** The bot catalog. Throws `BotApiError` when the backend refuses or is down. */
+export async function listBots(): Promise<PublicBot[]> {
+	return request<PublicBot[]>("/api/bots", undefined, 10_000);
+}
+
+/** Start (or join) a `profile:<username>` build; the answer is a receipt. */
+export async function startProfileBuild(
+	username: string,
+): Promise<BotBuildJob> {
+	return request<BotBuildJob>(
+		`/api/bots/profile/${encodeURIComponent(username)}`,
+		{ method: "POST" },
+		20_000,
+	);
+}
+
+/** The newest build for a username, or null when there has never been one. */
+export async function getProfileBuild(
+	username: string,
+): Promise<BotBuildJob | null> {
+	const res = await fetch(
+		`${BASE}/api/bots/profile/${encodeURIComponent(username)}/build`,
+		{
+			headers: { ...authHeaders() },
+			signal: AbortSignal.timeout(10_000),
+		},
+	).catch(() => {
+		throw new BotApiError("Could not reach the backend to read the build.");
+	});
+	if (res.status === 404) return null;
+	if (!res.ok) throw await failure(res);
+	return (await res.json()) as BotBuildJob;
 }
 
 /**
- * Build a `profile:<username>` bot from the signed-in player's archive. A 400
- * carries the backend's own message (usually "not enough games"), which is
- * more useful than a generic failure line.
+ * Rename a bot this user built. `key` is the stable id suffix, not the
+ * display label, so a renamed bot is still found by its own key.
  */
-export async function buildProfileBot(
-	username: string,
-): Promise<ProfileBuildResult> {
-	const res = await fetch(
-		`${BASE}/api/bots/profile/${encodeURIComponent(username)}`,
-		{
-			method: "POST",
-			headers: { ...authHeaders() },
-			signal: AbortSignal.timeout(30_000),
-		},
-	).catch(() => {
-		throw new BotApiError("Could not reach the backend to build the profile.");
-	});
-	if (!res.ok) {
-		const payload = (await res.json().catch(() => null)) as {
-			message?: string | string[];
-		} | null;
-		const message = Array.isArray(payload?.message)
-			? payload.message[0]
-			: payload?.message;
-		throw new BotApiError(
-			res.status === 400 && message ? message : botErrorMessage(res.status),
-			res.status,
-		);
-	}
-	return (await res.json()) as ProfileBuildResult;
+export async function renameProfileBot(
+	key: string,
+	label: string,
+): Promise<{ bot: PublicBot }> {
+	return request<{ bot: PublicBot }>(
+		`/api/bots/profile/${encodeURIComponent(key)}`,
+		{ method: "PATCH", body: JSON.stringify({ label }) },
+	);
+}
+
+/** Delete a bot this user built; the imported games stay in the archive. */
+export async function deleteProfileBot(
+	key: string,
+): Promise<{ deleted: boolean }> {
+	return request<{ deleted: boolean }>(
+		`/api/bots/profile/${encodeURIComponent(key)}`,
+		{ method: "DELETE" },
+	);
 }
 
 /** Ask the bot for a legal move in `fen`. */
@@ -117,17 +191,8 @@ export async function requestBotMove(
 	fen: string,
 	botId: string,
 ): Promise<BotMove> {
-	const res = await fetch(`${BASE}/api/bots/move`, {
+	return request<BotMove>("/api/bots/move", {
 		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			...authHeaders(),
-		},
 		body: JSON.stringify({ fen, botId }),
-		signal: AbortSignal.timeout(30_000),
-	}).catch(() => {
-		throw new BotApiError("Could not reach the backend: the bot did not move.");
 	});
-	if (!res.ok) throw new BotApiError(botErrorMessage(res.status), res.status);
-	return (await res.json()) as BotMove;
 }

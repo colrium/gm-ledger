@@ -1,10 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Chess } from "chess.js";
 import { ChessProvider } from "@/app/core/ChessGameContext";
 import { api } from "@/app/lib/api";
-import { BotApiError } from "@/app/lib/botsApi";
+import { BotApiError, type BotBuildJob } from "@/app/lib/botsApi";
 import { gameEndReason } from "@/app/lib/gameEnd";
 import { useAccountStore } from "@/app/store/accountStore";
 import { BotGame } from "./BotGame";
@@ -16,12 +16,42 @@ vi.mock("@/app/lib/auth", () => ({
 
 // The network boundary is mocked: these tests are about the turn guard and
 // applying the reply, not about the backend.
-const mocks = vi.hoisted(() => ({
-	listBots: vi.fn(),
-	requestBotMove: vi.fn(),
-	buildProfileBot: vi.fn(),
-	playSound: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+	const handlers = new Map<string, (payload: unknown) => void>();
+	return {
+		listBots: vi.fn(),
+		requestBotMove: vi.fn(),
+		startProfileBuild: vi.fn(),
+		getProfileBuild: vi.fn(),
+		renameProfileBot: vi.fn(),
+		deleteProfileBot: vi.fn(),
+		requestOverSocket: vi.fn(),
+		playSound: vi.fn(),
+		handlers,
+		emit: (event: string, payload: unknown) =>
+			handlers.get(event)?.(payload),
+	};
+});
+
+// A connected socket that records its listeners, so a test can relay the
+// backend's build stages without a real network connection.
+vi.mock("@/app/utils/socket", () => {
+	const socket = {
+		connected: true,
+		on: (event: string, handler: (payload: unknown) => void) => {
+			mocks.handlers.set(event, handler);
+			return socket;
+		},
+		off: (event: string) => {
+			mocks.handlers.delete(event);
+			return socket;
+		},
+	};
+	return {
+		ensureSocket: () => socket,
+		requestOverSocket: mocks.requestOverSocket,
+	};
+});
 
 vi.mock("@/app/lib/moveSound", () => ({
 	playMoveSound: mocks.playSound,
@@ -39,7 +69,10 @@ vi.mock("@/app/lib/botsApi", () => {
 		BotApiError,
 		listBots: mocks.listBots,
 		requestBotMove: mocks.requestBotMove,
-		buildProfileBot: mocks.buildProfileBot,
+		startProfileBuild: mocks.startProfileBuild,
+		getProfileBuild: mocks.getProfileBuild,
+		renameProfileBot: mocks.renameProfileBot,
+		deleteProfileBot: mocks.deleteProfileBot,
 	};
 });
 
@@ -55,7 +88,32 @@ const PROFILE_BOT = {
 	label: "Rival",
 	rating: 1720,
 	description: "Plays like Rival.",
+	editable: true,
 };
+
+const SHARED_BOT = {
+	id: "profile:grandmaster",
+	label: "Grandmaster",
+	rating: 2500,
+	description: "Plays like Grandmaster.",
+	shared: true,
+};
+
+/** A build job payload; the socket and the route share this shape. */
+const job = (partial: Partial<BotBuildJob> = {}): BotBuildJob => ({
+	jobId: "job-1",
+	username: "rival",
+	stage: "searching",
+	message: "Searching the archive for rival",
+	imported: 0,
+	platform: null,
+	analysed: null,
+	bot: null,
+	queued: 0,
+	error: null,
+	done: false,
+	...partial,
+});
 
 /** A reply payload; only `san` matters to the turn engine. */
 const reply = (san: string) => ({
@@ -111,8 +169,18 @@ describe("BotGame", () => {
 		mocks.listBots.mockReset();
 		mocks.requestBotMove.mockReset();
 		mocks.listBots.mockResolvedValue([BOT]);
-		mocks.buildProfileBot.mockReset();
-		mocks.buildProfileBot.mockResolvedValue({ bot: PROFILE_BOT, queued: 0 });
+		mocks.startProfileBuild.mockReset();
+		mocks.getProfileBuild.mockReset();
+		mocks.renameProfileBot.mockReset();
+		mocks.deleteProfileBot.mockReset();
+		mocks.requestOverSocket.mockReset();
+		mocks.handlers.clear();
+		// The socket is connected: subscribing to the job is acknowledged.
+		mocks.requestOverSocket.mockImplementation(
+			async (_event: string, payload: { jobId: string }) => ({
+				subscribed: payload.jobId,
+			}),
+		);
 		createGame.mockReset();
 		mocks.playSound.mockReset();
 		createGame.mockResolvedValue({ id: "saved-game" });
@@ -336,11 +404,14 @@ describe("BotGame", () => {
 		);
 	});
 
-	it("labels profile replies by origin and rebuilds the selected profile in place", async () => {
+	it("labels profile replies by origin and rebuilds the selected bot in place", async () => {
 		mocks.listBots.mockResolvedValue([BOT, PROFILE_BOT]);
 		mocks.requestBotMove
 			.mockResolvedValueOnce({ ...reply("e5"), botId: PROFILE_BOT.id, source: "tree" })
 			.mockResolvedValueOnce({ ...reply("Nf6"), botId: PROFILE_BOT.id, source: "engine" });
+		mocks.startProfileBuild.mockResolvedValue(
+			job({ message: "Rebuilding from Rival's games" }),
+		);
 		const user = userEvent.setup();
 
 		renderBotGame();
@@ -361,20 +432,33 @@ describe("BotGame", () => {
 
 		await user.click(screen.getByRole("button", { name: "Rebuild" }));
 		await waitFor(() =>
-			expect(mocks.buildProfileBot).toHaveBeenCalledWith("Rival"),
+			expect(mocks.startProfileBuild).toHaveBeenCalledWith("rival"),
 		);
-		await screen.findByText(/Rebuilt Rival \(1720 Elo\)/);
+		await screen.findByText("Rebuilding from Rival's games");
+
+		act(() =>
+			mocks.emit(
+				"bot:complete",
+				job({
+					stage: "done",
+					done: true,
+					message: "Ready",
+					bot: PROFILE_BOT,
+				}),
+			),
+		);
+		await screen.findByText(/Bot Rival \(1720 Elo\) is ready\./);
 		// A rebuild refreshes the profile, it does not restart the game.
 		expect(screen.getByText("e5")).toBeInTheDocument();
 	});
 
-	it("builds one profile per submit and preselects the result", async () => {
+	it("builds one profile per submit and follows the job over the socket", async () => {
 		mocks.listBots.mockResolvedValue([BOT, PROFILE_BOT]);
-		let resolveBuild: (value: unknown) => void = () => {};
-		mocks.buildProfileBot.mockImplementation(
+		let resolveStart: (value: BotBuildJob) => void = () => {};
+		mocks.startProfileBuild.mockImplementation(
 			() =>
 				new Promise((resolve) => {
-					resolveBuild = resolve;
+					resolveStart = resolve;
 				}),
 		);
 		const user = userEvent.setup();
@@ -386,21 +470,55 @@ describe("BotGame", () => {
 		await user.click(build);
 
 		expect(build).toBeDisabled();
-		expect(mocks.buildProfileBot).toHaveBeenCalledTimes(1);
-		expect(mocks.buildProfileBot).toHaveBeenCalledWith("rival");
+		expect(mocks.startProfileBuild).toHaveBeenCalledTimes(1);
+		expect(mocks.startProfileBuild).toHaveBeenCalledWith("rival");
 
-		resolveBuild({ bot: PROFILE_BOT, queued: 3 });
+		resolveStart(job());
+		await screen.findByText("Searching the archive for rival");
+		await waitFor(() =>
+			expect(mocks.requestOverSocket).toHaveBeenCalledWith(
+				"bot:subscribe",
+				{ jobId: "job-1" },
+				3_000,
+			),
+		);
 
-		await screen.findByText(/Built Rival \(1720 Elo\)/);
-		expect(screen.getByText(/3 games are being analysed/)).toBeInTheDocument();
+		act(() =>
+			mocks.emit(
+				"bot:progress",
+				job({
+					stage: "analysing",
+					message: "Analysing 3 of 5 games",
+					analysed: { done: 3, total: 5 },
+				}),
+			),
+		);
+		await screen.findByText("Analysing 3 of 5 games");
+
+		act(() =>
+			mocks.emit(
+				"bot:complete",
+				job({
+					stage: "done",
+					done: true,
+					message: "Ready",
+					imported: 5,
+					platform: "CHESS_COM",
+					bot: PROFILE_BOT,
+				}),
+			),
+		);
+
+		await screen.findByText(/Bot Rival \(1720 Elo\) is ready\./);
+		expect(screen.getByText(/Imported 5 games from chess.com/)).toBeInTheDocument();
 		expect(screen.getByRole("combobox")).toHaveValue(PROFILE_BOT.id);
 		// The catalog was read again, and the form is clear for the next name.
 		expect(mocks.listBots).toHaveBeenCalledTimes(2);
 		expect(input).toHaveValue("");
 	});
 
-	it("shows the backend's reason when the sample is too small", async () => {
-		mocks.buildProfileBot.mockRejectedValue(
+	it("shows the backend's reason when it refuses a build", async () => {
+		mocks.startProfileBuild.mockRejectedValueOnce(
 			new BotApiError("Not enough games for rival: found 2, need 5.", 400),
 		);
 		const user = userEvent.setup();
@@ -415,6 +533,110 @@ describe("BotGame", () => {
 		expect(
 			await screen.findByText(/Not enough games for rival: found 2, need 5\./),
 		).toBeInTheDocument();
+		expect(mocks.startProfileBuild).toHaveBeenCalledTimes(1);
+	});
+
+	it("retries a build that failed mid-way", async () => {
+		mocks.listBots.mockResolvedValue([BOT, PROFILE_BOT]);
+		mocks.startProfileBuild.mockResolvedValue(job());
+		const user = userEvent.setup();
+
+		renderBotGame();
+		const input = await screen.findByLabelText("Username for a profile bot");
+		await user.type(input, "rival");
+		await user.click(screen.getByRole("button", { name: "Build" }));
+		await screen.findByText("Searching the archive for rival");
+
+		act(() =>
+			mocks.emit(
+				"bot:failed",
+				job({
+					stage: "failed",
+					done: true,
+					message: "The analysis was interrupted.",
+					error: "The analysis was interrupted.",
+				}),
+			),
+		);
+		await screen.findByText(/The analysis was interrupted\./);
+
+		await user.click(screen.getByRole("button", { name: "Retry" }));
+		await waitFor(() =>
+			expect(mocks.startProfileBuild).toHaveBeenCalledTimes(2),
+		);
+		expect(mocks.startProfileBuild).toHaveBeenLastCalledWith("rival");
+	});
+
+	it("renames a bot this user built by its stable key", async () => {
+		const renamed = { ...PROFILE_BOT, label: "Rival (club)" };
+		mocks.listBots.mockResolvedValue([BOT, PROFILE_BOT]);
+		mocks.renameProfileBot.mockResolvedValue({ bot: renamed });
+		const user = userEvent.setup();
+
+		renderBotGame();
+		const select = await screen.findByRole("combobox");
+		await user.selectOptions(select, PROFILE_BOT.id);
+
+		const input = await screen.findByLabelText("Rename this bot");
+		await user.clear(input);
+		await user.type(input, "Rival (club)");
+		await user.click(screen.getByRole("button", { name: "Rename" }));
+
+		await waitFor(() =>
+			expect(mocks.renameProfileBot).toHaveBeenCalledWith(
+				"rival",
+				"Rival (club)",
+			),
+		);
+		await screen.findByText("Renamed to Rival (club).");
+		expect(
+			screen.getByRole("option", { name: /Rival \(club\)/ }),
+		).toBeInTheDocument();
+	});
+
+	it("deletes a bot this user built after a confirmation", async () => {
+		mocks.listBots.mockResolvedValueOnce([BOT, PROFILE_BOT]);
+		mocks.listBots.mockResolvedValue([BOT]);
+		mocks.deleteProfileBot.mockResolvedValue({ deleted: true });
+		const user = userEvent.setup();
+
+		renderBotGame();
+		const select = await screen.findByRole("combobox");
+		await user.selectOptions(select, PROFILE_BOT.id);
+
+		await user.click(await screen.findByRole("button", { name: "Delete" }));
+		expect(
+			screen.getByText(/Delete Rival\? The games imported for it stay/),
+		).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Delete bot" }));
+
+		await waitFor(() =>
+			expect(mocks.deleteProfileBot).toHaveBeenCalledWith("rival"),
+		);
+		await screen.findByText(/Rival was deleted\./);
+		expect(screen.getByRole("combobox")).toHaveValue(BOT.id);
+	});
+
+	it("marks a shared bot and offers no editing controls for it", async () => {
+		mocks.listBots.mockResolvedValue([BOT, SHARED_BOT]);
+		const user = userEvent.setup();
+
+		renderBotGame();
+		const select = await screen.findByRole("combobox");
+		await user.selectOptions(select, SHARED_BOT.id);
+
+		expect(
+			await screen.findByText(/every user can play it, and only/),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Rename" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Delete" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Rebuild" }),
+		).not.toBeInTheDocument();
 	});
 });
 

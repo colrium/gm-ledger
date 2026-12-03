@@ -1273,3 +1273,124 @@ rather than showing an empty plan. `DashboardInsights` changed only to use the
 shared hook and panel.
 
 ---
+
+---
+
+## Milestone 18: Bot build progress and bot management
+
+"Play like a player" held one request open while the backend searched, and the
+picker could not tell its own bots from a shared one. This milestone shows the
+build as it happens and lets a player manage the bots they created.
+
+- [x] `botsApi` gains `startProfileBuild`, `getProfileBuild`,
+      `renameProfileBot` and `deleteProfileBot`, and `PublicBot` gains
+      `editable` and `shared`.
+- [x] The "Play like a player" form starts a job and follows
+      `bot:progress` on the socket for that job id (`bot:subscribe`), with a
+      polling fallback against `GET /api/bots/profile/:username/build` when
+      the socket is not connected or the ack is lost.
+- [x] Each stage is rendered in plain words: searching the archive,
+      importing games (with the platform), analysing `done` of `total`, and
+      building. A failed build shows the backend's message and a retry.
+- [x] A finished build refreshes the catalog and preselects the new bot, then
+      says whether it is shared, how many games were used, and whether more
+      analysis is queued.
+- [x] Own bots (`editable`) get a rename form and a two-step delete in the
+      Opponent panel. A shared bot shows a `Shared` badge and no edit
+      actions.
+- [x] Tests: one job per submit, progress followed from the socket, polling
+      fallback after a missed ack, rename and delete only for `editable`
+      rows.
+
+**Acceptance**: a signed-in user builds a bot from a rival's username, sees
+the import and analysis progress, plays the finished bot, renames it, and
+deletes it; a shared bot is visible but has no edit controls.
+
+**Notes** (2026-12-03, implementation):
+- Rename/delete take the stable id suffix (`rival`), not the display label:
+  the backend looks a bot up by `profile:<lowercase username>`, so the label
+  cannot be the key or a renamed bot would 404 on the next action. The panel
+  reads it from `bot.id`, which never changes.
+- `useProfileBuild(onFinished)` keeps the socket listeners and poll timer in
+  refs and removes them on unmount, so leaving the page mid-build leaves no
+  listener behind. The subscribe ack has a 3 s timeout; a missing ack or a
+  disconnected socket switches to a 3 s poll of the by-username route.
+- A finished *new* build preselects the bot and restarts the board; a rebuild
+  of the bot already on the board reports "is ready" without resetting the
+  game, which is what the previous test asserted.
+- Progress UI: `Analysing 3 of 5 games` plus a thin bar, the stage label
+  under it, and the platform the games came from. A failed job shows the
+  backend's message with Retry (a start that rejects leaves the typed name in
+  the form, so Build is the retry).
+- Shared bots render the "every user can play it, only the builder can edit
+  it" note and no Rebuild/Rename/Delete; own bots get all three, with the
+  delete behind a confirmation that says the imported games stay.
+- Checks: `tsc` 0, `npx vitest run` 0, `eslint .` 0 errors (2 pre-existing
+  TanStack Table warnings), `npm run build` 0. The socket is faked in the
+  tests, so the polling fallback itself was not exercised: do that with the
+  backend stopped if the socket subscribe path changes.
+
+---
+
+## Milestone 19: Refresh and retry on /progress
+
+`/progress` read once on mount, so a failed backend read left the page with a
+dead message and no way back short of a reload.
+
+- [ ] `ProgressPage` gets a Refresh action that re-reads the coaching payload
+      and the dashboard panels together, keeping the goals list as it is.
+- [ ] A failed coaching or dashboard read renders the backend's message beside
+      a Retry button that runs the same refresh.
+- [ ] `useDashboardReport` accepts a refresh token and re-fetches when it
+      changes; `DashboardInsights` takes an `onRetry` and a refresh token.
+- [ ] Tests: Refresh issues one coaching request and one dashboard request,
+      and Retry after a failure issues another.
+
+**Acceptance**: on `/progress` with the backend stopped, Refresh and Retry
+both show the honest failure message, and starting the backend plus either
+action renders the real panels without a page reload.
+
+**Notes**: (2026-12-03) planning.
+
+---
+
+## Milestone 20: Sticky navigation and the repertoire route
+
+The sidebar scrolled away with the page, and `/repertoire` had no nav entry
+(M14 struck it).
+
+- [ ] The desktop rail is sticky for its whole height with its own scroll, so
+      the nav stays visible while the board column scrolls.
+- [ ] `/repertoire` joins `NAV_ITEMS` with its own icon, and the mobile tab
+      bar moves to nine columns so every entry still fits.
+- [ ] Tests: the route list contains `/repertoire` once, and the active
+      state matches its sub-paths.
+
+**Acceptance**: on a long page the rail stays on screen at any scroll depth,
+and `/repertoire` is reachable from both navs and marked current.
+
+**Notes**: (2026-12-03) planning.
+
+---
+
+## Milestone 21: Account panel and password recovery
+
+Settings could link platforms but not touch the account itself, and the login
+modal had no way back in for a forgotten password.
+
+- [ ] `auth.ts` gains `updateProfile`, `changePassword`,
+      `issueRecoveryCode` and `recover`, and tolerates both token formats
+      (`gml.<user>.<exp>.<sig>` and `gml.<user>.<version>.<exp>.<sig>`).
+- [ ] A Settings `AccountPanel` edits name and email, changes the password
+      with the current one, and issues a recovery code that is shown once
+      with a copy action.
+- [ ] `LoginModal` gains a "Forgot password?" flow: username, recovery code,
+      new password, then the issued session.
+- [ ] Tests: profile update keeps the stored session user in step, a wrong
+      current password surfaces the backend message, and recovery signs in.
+
+**Acceptance**: a signed-in user edits their name, changes their password and
+stays signed in, sees a recovery code once, and recovers a forgotten password
+from the login modal.
+
+**Notes**: (2026-12-03) planning.

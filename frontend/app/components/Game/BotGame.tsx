@@ -21,16 +21,35 @@ import { api } from "@/app/lib/api";
 import { getCurrentUserId } from "@/app/lib/auth";
 import {
 	BotApiError,
-	buildProfileBot,
+	deleteProfileBot,
 	listBots,
+	renameProfileBot,
 	requestBotMove,
+	type BotBuildJob,
+	type BotBuildStage,
 	type PublicBot,
 } from "@/app/lib/botsApi";
+import { useProfileBuild } from "@/app/hooks/useProfileBuild";
 import { createBotTurnGuard } from "@/app/lib/botTurn";
 import { playMoveSound } from "@/app/lib/moveSound";
 import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
 
 type ColourChoice = "w" | "b" | "random";
+
+const STAGE_LABELS: Record<BotBuildStage, string> = {
+	searching: "Searching the archive",
+	importing: "Importing games",
+	analysing: "Analysing games",
+	done: "Ready",
+	failed: "Build failed",
+};
+
+/** The stable key behind a `profile:` bot id; a rename keeps it. */
+function profileKey(bot: PublicBot): string {
+	return bot.id.startsWith("profile:")
+		? bot.id.slice("profile:".length)
+		: bot.label;
+}
 
 const COLOUR_OPTIONS: { id: ColourChoice; label: string }[] = [
 	{ id: "w", label: "White" },
@@ -100,9 +119,15 @@ export function BotGame() {
 	const [saveError, setSaveError] = useState<string | null>(null);
 	const [savedGameId, setSavedGameId] = useState<string | null>(null);
 	const [profileName, setProfileName] = useState("");
-	const [building, setBuilding] = useState(false);
-	const [buildError, setBuildError] = useState<string | null>(null);
 	const [buildNote, setBuildNote] = useState<string | null>(null);
+	const [manageError, setManageError] = useState<string | null>(null);
+	const [renameValue, setRenameValue] = useState("");
+	const [renaming, setRenaming] = useState(false);
+	const [confirmDelete, setConfirmDelete] = useState(false);
+	const [deleting, setDeleting] = useState(false);
+	// The id of the bot currently on the board, read by `finishBuild` so a
+	// rebuild of that same bot does not reset the game.
+	const selectedBot = useRef(botId);
 	// Bot replies this game, so the panel can say whether a move came from the
 	// profile's opening tree or from the engine.
 	const [botReplies, setBotReplies] = useState<
@@ -211,48 +236,116 @@ export function BotGame() {
 	};
 
 	/**
-	 * Build a profile bot from the player's archive and preselect it. The guard
-	 * keeps a double click to one request; a small sample comes back as the
-	 * backend's own explanation.
+	 * A finished build refreshes the catalog and preselects the new bot.
+	 * Importing and analysing games happens in the background, so the panel
+	 * shows the stages instead of one long request.
 	 */
-	const runBuild = async (name: string, select: boolean) => {
-		setBuilding(true);
-		setBuildError(null);
-		setBuildNote(null);
-		try {
-			const result = await buildProfileBot(name);
-			setBots(await listBots());
-			if (select) chooseBot(result.bot.id);
+	const finishBuild = useCallback(
+		async (finished: BotBuildJob) => {
+			const list = await listBots().catch(() => null);
+			if (list) setBots(list);
+			const built = finished.bot;
+			if (built) {
+				setBotId(built.id);
+				if (built.id !== selectedBot.current) restart();
+			}
 			setBuildNote(
-				`${select ? "Built" : "Rebuilt"} ${result.bot.label} (${result.bot.rating} Elo).` +
-					(result.queued > 0
-						? ` ${result.queued} games are being analysed; rebuild later for a fuller error model.`
+				`${built?.shared ? "Shared bot" : "Bot"} ${built?.label ?? finished.username} (${built?.rating ?? "?"} Elo) is ready.` +
+					(finished.imported > 0
+						? ` Imported ${finished.imported} games from ${finished.platform === "LICHESS" ? "Lichess" : "chess.com"}.`
+						: "") +
+					(finished.queued > 0
+						? ` ${finished.queued} games are being analysed; rebuild later for a fuller error model.`
 						: ""),
 			);
-			return true;
+		},
+		[restart],
+	);
+
+	const build = useProfileBuild(finishBuild);
+
+	/** Keep the rename field in step with the bot the player selected. */
+	useEffect(() => {
+		selectedBot.current = botId;
+	}, [botId]);
+
+	/** Keep the rename field in step with the bot the player selected. */
+	useEffect(() => {
+		setRenameValue(bot?.label ?? "");
+		setConfirmDelete(false);
+		setManageError(null);
+	}, [bot?.id, bot?.label]);
+
+	/** Start a build and follow its stages; a double click is one job. */
+	const startBuild = async (event: React.FormEvent) => {
+		event.preventDefault();
+		const name = profileName.trim();
+		if (!name || build.starting) return;
+		setBuildNote(null);
+		if (await build.start(name)) setProfileName("");
+	};
+
+	/** Rebuild a bot this user built, without leaving the game. */
+	const rebuildProfile = () => {
+		if (!bot || !bot.editable || build.starting) return;
+		setBuildNote(null);
+		void build.start(profileKey(bot));
+	};
+
+	const renameSelected = async (event: React.FormEvent) => {
+		event.preventDefault();
+		if (!bot || !bot.editable || renaming) return;
+		const label = renameValue.trim();
+		if (!label) {
+			setManageError("Enter a name for this bot.");
+			return;
+		}
+		setRenaming(true);
+		setManageError(null);
+		try {
+			const { bot: updated } = await renameProfileBot(
+				profileKey(bot),
+				label,
+			);
+			setBots(
+				(prev) =>
+					prev?.map((b) => (b.id === updated.id ? updated : b)) ?? null,
+			);
+			setBuildNote(`Renamed to ${updated.label}.`);
 		} catch (err) {
-			setBuildError(
+			setManageError(
 				err instanceof BotApiError
 					? err.message
-					: "Could not build that profile.",
+					: "Could not rename this bot.",
 			);
-			return false;
 		} finally {
-			setBuilding(false);
+			setRenaming(false);
 		}
 	};
 
-	const buildProfile = async (event: React.FormEvent) => {
-		event.preventDefault();
-		const name = profileName.trim();
-		if (!name || building) return;
-		if (await runBuild(name, true)) setProfileName("");
-	};
-
-	/** Rebuild the selected profile without leaving or restarting the game. */
-	const rebuildProfile = async () => {
-		if (!bot || building) return;
-		await runBuild(bot.label, false);
+	const deleteSelected = async () => {
+		if (!bot || !bot.editable || deleting) return;
+		const label = bot.label;
+		setDeleting(true);
+		setManageError(null);
+		try {
+			await deleteProfileBot(profileKey(bot));
+			const list = await listBots().catch(() => null);
+			if (list) {
+				setBots(list);
+				chooseBot(list[0]?.id ?? "");
+			}
+			setConfirmDelete(false);
+			setBuildNote(`${label} was deleted.`);
+		} catch (err) {
+			setManageError(
+				err instanceof BotApiError
+					? err.message
+					: "Could not delete this bot.",
+			);
+		} finally {
+			setDeleting(false);
+		}
 	};
 
 	/**
@@ -429,6 +522,7 @@ export function BotGame() {
 	};
 
 	const isProfileBot = botId.startsWith("profile:");
+	const buildJob = build.job;
 	const lastBotReply = botReplies[botReplies.length - 1] ?? null;
 	const treeReplies = botReplies.filter((r) => r.source === "tree").length;
 
@@ -590,29 +684,108 @@ export function BotGame() {
 								)}
 
 								{isProfileBot && (
-									<div className="flex flex-wrap items-center justify-between gap-2">
-										<p className="text-xs text-dim">
-											{botReplies.length === 0
-												? "No replies yet this game."
-												: `${treeReplies} from openings, ${
-														botReplies.length - treeReplies
-													} from the engine.`}
-										</p>
-										<Button
-											size="sm"
-											variant="secondary"
-											onClick={() => void rebuildProfile()}
-											disabled={building}
-											title="Recompute this profile from your archive"
-										>
-											<Icon name="refresh" size={13} />
-											{building ? "Rebuilding…" : "Rebuild"}
-										</Button>
+									<p className="text-xs text-dim">
+										{botReplies.length === 0
+											? "No replies yet this game."
+											: `${treeReplies} from openings, ${
+													botReplies.length - treeReplies
+												} from the engine.`}
+									</p>
+								)}
+
+								{/* Only the player who built a bot can edit it; a shared bot
+								    says why it has no controls here. */}
+								{bot && (bot.editable || bot.shared) && (
+									<div className="flex flex-col gap-2 border-t border-seam pt-3">
+										{bot.shared ? (
+											<p className="text-xs text-dim">
+												This bot is shared: every user can play it, and only
+												the player who built it can edit it.
+											</p>
+										) : (
+											<>
+												<div className="flex flex-wrap items-center justify-between gap-2">
+													<p className="text-xs text-dim">
+														You built this bot: rename, rebuild or delete it.
+													</p>
+													<div className="flex items-center gap-2">
+														<Button
+															size="sm"
+															variant="secondary"
+															onClick={rebuildProfile}
+															disabled={build.starting}
+															title="Recompute this profile from your archive"
+														>
+															<Icon name="refresh" size={13} />
+															{build.starting ? "Rebuilding…" : "Rebuild"}
+														</Button>
+														<Button
+															size="sm"
+															variant="danger"
+															onClick={() => setConfirmDelete(true)}
+															disabled={deleting}
+														>
+															<Icon name="trash" size={13} />
+															Delete
+														</Button>
+													</div>
+												</div>
+
+												<form
+													onSubmit={(event) => void renameSelected(event)}
+													className="flex gap-2"
+												>
+													<input
+														value={renameValue}
+														onChange={(e) => setRenameValue(e.target.value)}
+														aria-label="Rename this bot"
+														maxLength={40}
+														className="h-8 min-w-0 flex-1 rounded-[3px] border border-seam bg-inset px-2 text-xs text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
+													/>
+													<Button
+														type="submit"
+														size="sm"
+														disabled={renaming || !renameValue.trim()}
+													>
+														{renaming ? "Saving…" : "Rename"}
+													</Button>
+												</form>
+
+												{confirmDelete && (
+													<div className="flex flex-wrap items-center gap-2">
+														<Message kind="err">
+															Delete {bot.label}? The games imported for it stay
+															in your archive.
+														</Message>
+														<Button
+															size="sm"
+															variant="danger"
+															onClick={() => void deleteSelected()}
+															disabled={deleting}
+														>
+															{deleting ? "Deleting…" : "Delete bot"}
+														</Button>
+														<Button
+															size="sm"
+															variant="ghost"
+															onClick={() => setConfirmDelete(false)}
+															disabled={deleting}
+														>
+															Cancel
+														</Button>
+													</div>
+												)}
+											</>
+										)}
+										{manageError && <Message kind="err">{manageError}</Message>}
 									</div>
 								)}
 
+								{/* Build progress is a job, not one long request: the socket
+								    relays each stage and the polling fallback covers a
+								    missed ack. */}
 								<form
-									onSubmit={(event) => void buildProfile(event)}
+									onSubmit={(event) => void startBuild(event)}
 									className="flex flex-col gap-2 border-t border-seam pt-3"
 								>
 									<label className="flex flex-col gap-1.5">
@@ -631,18 +804,73 @@ export function BotGame() {
 											<Button
 												type="submit"
 												size="sm"
-												disabled={building || !profileName.trim()}
+												disabled={build.starting || !profileName.trim()}
 											>
-												{building ? "Building…" : "Build"}
+												{build.starting ? "Starting…" : "Build"}
 											</Button>
 										</div>
 									</label>
 									<p className="text-xs text-dim">
 										Copies opening choices and a measured error rate from
-										games already in your archive, not a real person&apos;s
+										the player&apos;s public games. The newest five are imported
+										when none are in your archive. Not a real person&apos;s
 										exact play.
 									</p>
-									{buildError && <Message kind="err">{buildError}</Message>}
+									{build.error && <Message kind="err">{build.error}</Message>}
+									{buildJob && !buildJob.done && (
+										<div
+											aria-live="polite"
+											className="rounded-[3px] border border-seam px-2.5 py-2"
+										>
+											<p className="flex items-center gap-2 text-xs text-muted">
+												<Spinner size="sm" label="Building the bot" />
+												{buildJob.message}
+											</p>
+											{buildJob.analysed && buildJob.analysed.total > 0 && (
+												<div
+													aria-hidden="true"
+													className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-raised"
+												>
+													<div
+														className="h-full rounded-full bg-accent"
+														style={{
+															width: `${Math.round(
+																(buildJob.analysed.done /
+																	buildJob.analysed.total) *
+																	100,
+															)}%`,
+														}}
+													/>
+												</div>
+											)}
+											<p className="mt-1 text-[10px] text-dim">
+												{STAGE_LABELS[buildJob.stage]}
+												{buildJob.platform
+													? ` from ${
+															buildJob.platform === "LICHESS"
+																? "Lichess"
+																: "chess.com"
+														}`
+													: ""}
+											</p>
+										</div>
+									)}
+									{buildJob?.stage === "failed" && (
+										<div className="flex flex-wrap items-center gap-2">
+											<Message kind="err">
+												{buildJob.error ?? "The build failed."}
+											</Message>
+											<Button
+												size="sm"
+												variant="secondary"
+												onClick={() => void build.start(buildJob.username)}
+												disabled={build.starting}
+											>
+												<Icon name="refresh" size={13} />
+												Retry
+											</Button>
+										</div>
+									)}
 									{buildNote && <Message kind="ok">{buildNote}</Message>}
 								</form>
 

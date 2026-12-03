@@ -12,6 +12,7 @@ export type IconName =
 	| "analyze"
 	| "library"
 	| "progress"
+	| "repertoire"
 	| "settings"
 	| "first"
 	| "prev"
@@ -55,6 +56,13 @@ const PATHS: Record<IconName, React.ReactNode> = {
 		<>
 			<rect x="2.75" y="3.25" width="14.5" height="13.5" rx="1.5" />
 			<path d="M6.25 3.25v13.5M6.25 7.25h11M6.25 11.25h11" />
+		</>
+	),
+	// A branching move tree: the root on the left, its replies to the right.
+	repertoire: (
+		<>
+			<circle cx="4.75" cy="10" r="1.75" />
+			<path d="M6.5 10h3.25M9.75 4.75V10M9.75 15.25V10M9.75 4.75h4.75M9.75 10h4.75M9.75 15.25h4.75" />
 		</>
 	),
 	// Knight on a board edge.

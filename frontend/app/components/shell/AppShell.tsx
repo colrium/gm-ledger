@@ -22,6 +22,7 @@ const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
 	{ href: "/analyze", label: "Analyze", icon: "analyze" },
 	{ href: "/library", label: "Library", icon: "library" },
 	{ href: "/progress", label: "Progress", icon: "progress" },
+	{ href: "/repertoire", label: "Repertoire", icon: "repertoire" },
 	{ href: "/play", label: "Play", icon: "play" },
 	{ href: "/puzzles", label: "Puzzles", icon: "target" },
 	{ href: "/review", label: "Review", icon: "book" },
@@ -79,8 +80,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	return (
 		<div className="flex min-h-dvh flex-col bg-canvas md:flex-row">
 			{/* Nav rail on desktop. The product lives or dies on the board, so the
-			    rail is a fixed 216px column and never competes for that width. */}
-			<aside className="hidden w-54 shrink-0 flex-col border-r border-seam bg-panel md:flex">
+			    rail is a fixed 216px column and never competes for that width. It
+			    sticks so the nav stays reachable however far the content scrolls. */}
+			<aside className="hidden w-54 shrink-0 flex-col border-r border-seam bg-panel md:sticky md:top-0 md:flex md:h-dvh md:self-start md:overflow-y-auto">
 				<div className="flex h-14 items-center gap-2 border-b border-seam px-4">
 					<Link href="/" className="flex items-baseline gap-2">
 						<span className="text-[15px] font-semibold tracking-tight text-ink">
@@ -209,7 +211,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				aria-label="Main navigation"
 				className="fixed inset-x-0 bottom-0 z-30 border-t border-seam bg-panel/95 backdrop-blur-sm md:hidden"
 			>
-				<ul className="grid grid-cols-8">
+				<ul className="grid grid-cols-9">
 					{NAV_ITEMS.map((item) => {
 						const active = isActive(pathname, item.href);
 						return (
@@ -222,7 +224,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 									}`}
 								>
 									<Icon name={item.icon} size={18} />
-									{item.label}
+									<span className="max-w-full truncate px-0.5">
+										{item.label}
+									</span>
 								</Link>
 							</li>
 						);

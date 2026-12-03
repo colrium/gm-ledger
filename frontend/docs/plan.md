@@ -1375,17 +1375,33 @@ action renders the real panels without a page reload.
 The sidebar scrolled away with the page, and `/repertoire` had no nav entry
 (M14 struck it).
 
-- [ ] The desktop rail is sticky for its whole height with its own scroll, so
+- [x] The desktop rail is sticky for its whole height with its own scroll, so
       the nav stays visible while the board column scrolls.
-- [ ] `/repertoire` joins `NAV_ITEMS` with its own icon, and the mobile tab
+- [x] `/repertoire` joins `NAV_ITEMS` with its own icon, and the mobile tab
       bar moves to nine columns so every entry still fits.
-- [ ] Tests: the route list contains `/repertoire` once, and the active
+- [x] Tests: the route list contains `/repertoire` once, and the active
       state matches its sub-paths.
 
 **Acceptance**: on a long page the rail stays on screen at any scroll depth,
 and `/repertoire` is reachable from both navs and marked current.
 
-**Notes**: (2026-12-03) planning.
+**Notes** (2026-12-03, implementation):
+- The rail is `md:sticky md:top-0 md:h-dvh md:self-start md:overflow-y-auto`.
+  `self-start` is what makes it sticky inside the flex row: a stretched item
+  has no room to travel. It keeps its 216px width and stacks above the
+  board column's own sticky status bar, which is `z-30` on the other side.
+- `/repertoire` sits between Progress and Play, with a branching-tree icon
+  drawn on the same 20px grid as the rest of the set.
+- Nine mobile columns make the labels tight on a 360px screen, so each label
+  is a truncating span rather than unwrapped text. Dashboard and Repertoire
+  clip; the icon still identifies them. Check it on a narrow phone before
+  calling the tab bar finished.
+- `isActive` needed no change: `/repertoire` matches its sub-paths through
+  the existing `startsWith` rule.
+- Checks: `tsc` 0, `npx vitest run app/components/shell/AppShell.test.tsx`
+  2/2 (both navs list the route once and mark it current on
+  `/repertoire/wizard`, and Progress wins on `/progress`). The sticky
+  behaviour itself is CSS: the rail was not scrolled in a browser here.
 
 ---
 

@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useDashboardReport } from "@/app/hooks/useDashboardReport";
 import {
+	Button,
 	Message,
 	Panel,
 	PanelBody,
@@ -97,15 +98,30 @@ function PanelEmpty({ children }: { children: ReactNode }) {
  * disagree with the coaching report beside it. The plan panel is shared with
  * the home dashboard, which shows it on its own.
  */
-export function DashboardInsights() {
-	const { userId, report, failed } = useDashboardReport();
+export function DashboardInsights({
+	refreshToken = 0,
+	onRetry,
+}: {
+	/** Bumped by the page's Refresh action to re-read every panel. */
+	refreshToken?: number;
+	/** Runs the page's refresh; the panel itself cannot re-read. */
+	onRetry?: () => void;
+} = {}) {
+	const { userId, report, failed } = useDashboardReport(refreshToken);
 
 	if (!userId) return null;
 	if (failed) {
 		return (
-			<Message kind="err">
-				Dashboard insights could not be loaded: is the backend running?
-			</Message>
+			<div className="flex flex-wrap items-center gap-2">
+				<Message kind="err">
+					Dashboard insights could not be loaded: is the backend running?
+				</Message>
+				{onRetry && (
+					<Button size="sm" onClick={onRetry}>
+						Retry
+					</Button>
+				)}
+			</div>
 		);
 	}
 	if (!report) {

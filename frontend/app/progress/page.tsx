@@ -12,7 +12,7 @@ import { PuzzleDrillCard } from "@/app/components/progress/PuzzleDrillCard";
 import { DashboardInsights } from "@/app/components/progress/DashboardInsights";
 import { useGoalsStore } from "@/app/store/goalsStore";
 import { useAccountStore } from "@/app/store/accountStore";
-import { Message, PageTitle, Spinner } from "@/app/components/ui";
+import { Button, Message, PageTitle, Spinner } from "@/app/components/ui";
 import {
 	toPatternCards,
 	toSuggestions,
@@ -56,6 +56,10 @@ export default function ProgressPage() {
 		suggestions: ApiSuggestion[];
 	} | null>(null);
 	const [failedFor, setFailedFor] = useState<string | null>(null);
+	// The panel reads and the coaching read share one token, so Refresh
+	// re-reads them together; goals are left alone.
+	const [refreshToken, setRefreshToken] = useState(0);
+	const [refreshing, setRefreshing] = useState(false);
 
 	// Goals are server state: load them once per signed-in user.
 	useEffect(() => {
@@ -73,6 +77,7 @@ export default function ProgressPage() {
 		let active = true;
 		void progressApi.coaching(userId).then((payload) => {
 			if (!active) return;
+			setRefreshing(false);
 			if (!payload) {
 				setFailedFor(userId);
 				return;
@@ -88,7 +93,14 @@ export default function ProgressPage() {
 		return () => {
 			active = false;
 		};
-	}, [userId]);
+	}, [userId, refreshToken]);
+
+	/** Re-reads the coaching payload and every dashboard panel together. */
+	const refresh = () => {
+		if (!userId) return;
+		setRefreshing(true);
+		setRefreshToken((token) => token + 1);
+	};
 
 	const current = loaded && userId && loaded.userId === userId ? loaded : null;
 	const coachError =
@@ -132,11 +144,21 @@ export default function ProgressPage() {
 			<PageTitle
 				title="Progress"
 				description="Where you are, what keeps costing you games, and the next thing to work on."
+				action={
+					<Button
+						size="sm"
+						onClick={refresh}
+						disabled={!signedIn || refreshing || coachLoading}
+						title="Re-read your coaching data and panels"
+					>
+						{refreshing ? "Refreshing…" : "Refresh"}
+					</Button>
+				}
 			/>
 
-			<ProgressDashboard />
+			<ProgressDashboard refreshToken={refreshToken} />
 
-			<DashboardInsights />
+			<DashboardInsights refreshToken={refreshToken} onRetry={refresh} />
 
 			{coachLoading && (
 				<p className="flex items-center gap-2 text-xs text-dim">
@@ -144,7 +166,14 @@ export default function ProgressPage() {
 					Reading your analyzed games…
 				</p>
 			)}
-			{coachError && <Message kind="err">{coachError}</Message>}
+			{coachError && (
+				<div className="flex flex-wrap items-center gap-2">
+					<Message kind="err">{coachError}</Message>
+					<Button size="sm" onClick={refresh} disabled={refreshing}>
+						Retry
+					</Button>
+				</div>
+			)}
 
 			{(!signedIn || current) && (
 				<PatternCards

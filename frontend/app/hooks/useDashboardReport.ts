@@ -10,7 +10,7 @@ import { useAccountStore } from "@/app/store/accountStore";
  * numbers. The home plan and the progress panels read the same cached endpoint,
  * one request each on their own page.
  */
-export function useDashboardReport() {
+export function useDashboardReport(refreshToken = 0) {
 	const userId = useAccountStore((s) => s.userId);
 	const [loaded, setLoaded] = useState<{
 		userId: string;
@@ -33,7 +33,7 @@ export function useDashboardReport() {
 		return () => {
 			active = false;
 		};
-	}, [userId]);
+	}, [userId, refreshToken]);
 
 	const report = loaded && loaded.userId === userId ? loaded.report : null;
 	return {

@@ -1337,20 +1337,36 @@ deletes it; a shared bot is visible but has no edit controls.
 `/progress` read once on mount, so a failed backend read left the page with a
 dead message and no way back short of a reload.
 
-- [ ] `ProgressPage` gets a Refresh action that re-reads the coaching payload
+- [x] `ProgressPage` gets a Refresh action that re-reads the coaching payload
       and the dashboard panels together, keeping the goals list as it is.
-- [ ] A failed coaching or dashboard read renders the backend's message beside
+- [x] A failed coaching or dashboard read renders the backend's message beside
       a Retry button that runs the same refresh.
-- [ ] `useDashboardReport` accepts a refresh token and re-fetches when it
+- [x] `useDashboardReport` accepts a refresh token and re-fetches when it
       changes; `DashboardInsights` takes an `onRetry` and a refresh token.
-- [ ] Tests: Refresh issues one coaching request and one dashboard request,
+- [x] Tests: Refresh issues one coaching request and one dashboard request,
       and Retry after a failure issues another.
 
 **Acceptance**: on `/progress` with the backend stopped, Refresh and Retry
 both show the honest failure message, and starting the backend plus either
 action renders the real panels without a page reload.
 
-**Notes**: (2026-12-03) planning.
+**Notes** (2026-12-03, implementation):
+- One `refreshToken` counter drives both reads: the page passes it to
+  `ProgressDashboard` and `DashboardInsights`, and the coaching effect lists it
+  in its deps. Refresh therefore re-reads the timeline, the summary and the
+  coaching payload with one click, and goals are not re-loaded.
+- The Refresh button sits in `PageTitle`'s `action` and is disabled while a
+  read is in flight, so a second click cannot stack requests. The button says
+  `Refreshing…` until the coaching read answers.
+- `ProgressDashboard` keeps its last read in a ref keyed by `user:token`, so a
+  re-render does not fetch again and a refresh does. A failed refresh keeps
+  the numbers already on screen rather than swapping real data for samples.
+- Both failures show a Retry that calls the same `refresh`, and the dashboard
+  panel also takes `onRetry` so it cannot re-read itself behind the page's
+  back.
+- Checks: `tsc` 0, `npx vitest run app/progress/page.test.tsx` 2/2. The
+  real backend was not stopped: the tests fake `progressApi`, so the honest
+  message on a dead backend was not seen in a browser.
 
 ---
 

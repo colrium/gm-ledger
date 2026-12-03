@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -54,7 +54,12 @@ function StatStrip({
 	);
 }
 
-export function ProgressDashboard() {
+export function ProgressDashboard({
+	refreshToken = 0,
+}: {
+	/** Bumped by the page's Refresh action to re-read the timeline. */
+	refreshToken?: number;
+} = {}) {
 	const accounts = useLinkedAccounts();
 	const userId = useAccountStore((s) => s.userId);
 	const timezone = useAccountStore((s) => s.timezone);
@@ -62,14 +67,19 @@ export function ProgressDashboard() {
 	const [snapshots, setSnapshots] = useState<ProgressSnapshot[] | null>(null);
 	const [summary, setSummary] = useState<ProgressSummary | null>(null);
 	const [loading, setLoading] = useState(false);
-	const [loadedFor, setLoadedFor] = useState<string | null>(null);
+	// The user and refresh token behind the last read, so a refresh re-reads
+	// and a plain re-render does not.
+	const lastRead = useRef<string | null>(null);
 
 	useEffect(() => {
 		// Progress is per user: fetch as soon as there is a session. The linked
 		// account cache is a separate, slower store, so gating on it left a fresh
 		// profile showing samples even though the server had real snapshots.
 		const uid = userId;
-		if (!uid || loadedFor === uid) return;
+		if (!uid) return;
+		const read = `${uid}:${refreshToken}`;
+		if (lastRead.current === read) return;
+		lastRead.current = read;
 		let cancelled = false;
 		(async () => {
 			setLoading(true);
@@ -78,15 +88,16 @@ export function ProgressDashboard() {
 				progressApi.summary(uid).catch(() => null),
 			]);
 			if (cancelled) return;
-			setSnapshots(timeline ?? []);
-			setSummary(sum);
+			// A failed refresh keeps the numbers on screen instead of swapping
+			// them for samples halfway through a session.
+			if (timeline) setSnapshots(timeline);
+			if (sum) setSummary(sum);
 			setLoading(false);
-			setLoadedFor(uid);
 		})();
 		return () => {
 			cancelled = true;
 		};
-	}, [loadedFor, userId]);
+	}, [refreshToken, userId]);
 
 	const connected = accounts.length > 0;
 	const hasRealData = (snapshots?.length ?? 0) > 0;

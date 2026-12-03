@@ -29,9 +29,15 @@ function client(token?: string): FakeClient {
 }
 
 function setup() {
-  const auth = { verify: jest.fn().mockReturnValue({ userId: 'user_1' }) };
+  const auth = {
+    verify: jest.fn().mockReturnValue({ userId: 'user_1', version: 0 }),
+  };
   const prisma = {
-    user: { findUnique: jest.fn().mockResolvedValue({ id: 'user_1' }) },
+    user: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ id: 'user_1', tokenVersion: 0 }),
+    },
     game: { findFirst: jest.fn().mockResolvedValue({ id: 'game_1' }) },
   };
   const analysis = {
@@ -105,7 +111,7 @@ describe('EngineGateway authentication', () => {
     expect(auth.verify).toHaveBeenCalledWith('valid');
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: 'user_1' },
-      select: { id: true },
+      select: { id: true, tokenVersion: true },
     });
     expect(socket.data.userId).toBe('user_1');
     expect(next).toHaveBeenCalledWith();

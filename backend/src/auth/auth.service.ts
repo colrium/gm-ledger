@@ -9,12 +9,22 @@ export interface TokenUser {
   email: string | null;
 }
 
+/** What a valid token proves: who it is for, and which generation it signed. */
+export interface VerifiedToken {
+  userId: string;
+  version: number;
+}
+
 const PREFIX = 'gml';
 
 /**
- * Minimal token auth: HMAC-signed `gml.<userId>.<exp>.<sig>` bearer tokens.
- * Issued by username/password login (`POST /api/auth/login`); the password hash
- * lives in `password.ts`. Rotate via APP_SECRET; tokens carry an expiry.
+ * Minimal token auth: HMAC-signed
+ * `gml.<userId>.<tokenVersion>.<exp>.<sig>` bearer tokens.
+ *
+ * The version is the user's `tokenVersion` at issue time. A password change or
+ * a recovery bumps that column, so every token signed with an older value is
+ * rejected by the guard even though its signature is still valid: there is no
+ * session table to sweep.
  */
 @Injectable()
 export class AuthService {
@@ -31,10 +41,13 @@ export class AuthService {
     }
   }
 
-  issue(userId: string): { token: string; expiresAt: string } {
+  issue(
+    userId: string,
+    tokenVersion: number,
+  ): { token: string; expiresAt: string } {
     const exp =
       Math.floor(Date.now() / 1000) + this.config.authTokenTtlHours * 3600;
-    const payload = `${userId}.${exp}`;
+    const payload = `${userId}.${tokenVersion}.${exp}`;
     const sig = createHmac('sha256', this.config.authSecret)
       .update(payload)
       .digest('hex');
@@ -44,16 +57,18 @@ export class AuthService {
     };
   }
 
-  verify(token: string): { userId: string } | null {
+  verify(token: string): VerifiedToken | null {
     const parts = token.split('.');
-    if (parts.length !== 4 || parts[0] !== PREFIX) return null;
-    const [, userId, expRaw, sig] = parts;
+    if (parts.length !== 5 || parts[0] !== PREFIX) return null;
+    const [, userId, versionRaw, expRaw, sig] = parts;
+    const version = Number(versionRaw);
     const exp = Number(expRaw);
-    if (!userId || !Number.isFinite(exp) || exp * 1000 < Date.now()) return null;
+    if (!userId || !Number.isInteger(version) || version < 0) return null;
+    if (!Number.isFinite(exp) || exp * 1000 < Date.now()) return null;
     // Strict hex shape: Buffer.from(hex) silently drops trailing garbage.
     if (!/^[0-9a-f]{64}$/.test(sig)) return null;
     const expected = createHmac('sha256', this.config.authSecret)
-      .update(`${userId}.${expRaw}`)
+      .update(`${userId}.${versionRaw}.${expRaw}`)
       .digest();
     try {
       const actual = Buffer.from(sig, 'hex');
@@ -62,6 +77,6 @@ export class AuthService {
     } catch {
       return null;
     }
-    return { userId };
+    return { userId, version };
   }
 }

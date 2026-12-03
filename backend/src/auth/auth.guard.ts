@@ -42,10 +42,21 @@ export class AuthGuard implements CanActivate {
 
     const user = await this.prisma.user.findUnique({
       where: { id: verified.userId },
-      select: { id: true, username: true, email: true },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        tokenVersion: true,
+      },
     });
     if (!user) throw new UnauthorizedException('Unknown user');
-    req.user = user;
+    // A password change or recovery bumps the version: old tokens stop here.
+    if (user.tokenVersion !== verified.version) {
+      throw new UnauthorizedException(
+        'This session has ended: sign in again.',
+      );
+    }
+    req.user = { id: user.id, username: user.username, email: user.email };
     return true;
   }
 }

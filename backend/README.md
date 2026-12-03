@@ -60,15 +60,35 @@ Accounts have a **username** and password. `POST /api/auth/register
 `POST /api/auth/login { username, password }` signs in. Passwords are stored
 as salted scrypt hashes (`User.passwordHash`), never in plain text. All
 endpoints except `GET /api/health`, `GET /api/engine/health`,
-`GET /api/openings*`, and `/api/auth/*` require
-`Authorization: Bearer <token>`, and user-scoped resources (`userId`,
-account-owned games) are restricted to the token owner. Import/analysis
-endpoints are additionally throttled to 10 req/min (120/min default).
+`GET /api/openings*`, `POST /api/auth/register`, `POST /api/auth/login` and
+`POST /api/auth/recover` require `Authorization: Bearer <token>`, and
+user-scoped resources (`userId`, account-owned games) are restricted to the
+token owner. Import/analysis endpoints are additionally throttled to
+10 req/min (120/min default).
 
 `PATCH /api/auth/timezone { timezone }` stores the browser's IANA zone (for
 example `Africa/Nairobi`); a name `Intl` does not recognise is a `400`. The
 frontend sends it once per signed-in session, and daily snapshots and tilt
 hours use it. `UTC` is the default when the browser reports nothing.
+
+Tokens are `gml.<userId>.<version>.<expiry>.<signature>`. The version is
+`User.tokenVersion`, checked against the row on every request and every socket
+handshake, so a password change or a recovery ends all older sessions without
+a session table.
+
+`PATCH /api/auth/profile { name?, email? }` corrects the display name or the
+email (the username is the login handle and is not editable); a taken email is
+a `409`. `PATCH /api/auth/password { currentPassword, newPassword }` checks the
+current password, stores the new hash, bumps the version and returns a fresh
+session, so the caller stays signed in while every other device does not.
+
+Account recovery does not depend on email. `POST /api/auth/recovery-code`
+(signed in) returns a 10-character code once, valid for 30 minutes and stored
+only as a SHA-256 hash; issuing another code burns the previous unused one.
+`POST /api/auth/recover { username, code, newPassword }` is public, claims the
+code atomically, sets the new password, bumps the version and signs the caller
+in. An unknown username, a wrong code, an expired code and a used code all
+answer the same `401`, so the route does not reveal which accounts exist.
 
 The seed creates `dev` / `dev-password`.
 
@@ -92,6 +112,10 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | ------ | ------------------------- | ---------------------------------------- |
 | POST   | `/api/auth/register`      | Create an account → bearer token         |
 | POST   | `/api/auth/login`         | Username + password → bearer token       |
+| PATCH  | `/api/auth/profile`       | Update display name/email → updated user |
+| PATCH  | `/api/auth/password`      | Change password → fresh session          |
+| POST   | `/api/auth/recovery-code` | Issue a single-use recovery code         |
+| POST   | `/api/auth/recover`       | Reset a password with a recovery code    |
 | GET    | `/api/health`             | DB + engine health probe                 |
 | GET    | `/api/engine/health`      | Engine module health check               |
 | POST   | `/api/engine/evaluate`    | Evaluate a FEN `{ fen, depth? }`         |

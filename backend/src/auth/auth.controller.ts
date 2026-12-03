@@ -29,6 +29,12 @@ import { hashPassword, verifyPassword } from './password';
 import { Public } from './public.decorator';
 import type { AuthenticatedRequest } from './auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
+import {
+  createRecoveryCode,
+  hashRecoveryCode,
+  RECOVERY_CODE_PATTERN,
+  RECOVERY_CODE_TTL_MS,
+} from './recovery';
 
 // Case-insensitive input; stored lowercased (see normalizeUsername).
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9_.-]{2,31}$/i;
@@ -87,8 +93,77 @@ class AuthUserDto {
   @ApiProperty({ nullable: true })
   email!: string | null;
 
+  @ApiProperty({ nullable: true })
+  name!: string | null;
+
   @ApiProperty({ description: 'IANA timezone used for local-day bucketing' })
   timezone!: string;
+}
+
+/** The columns a session response needs; every write selects these. */
+type SessionUser = {
+  id: string;
+  username: string | null;
+  email: string | null;
+  name: string | null;
+  timezone: string;
+  tokenVersion: number;
+};
+
+const SESSION_SELECT = {
+  id: true,
+  username: true,
+  email: true,
+  name: true,
+  timezone: true,
+  tokenVersion: true,
+} as const;
+
+class ProfileDto {
+  @ApiProperty({ required: false, maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  name?: string;
+
+  @ApiProperty({ required: false, example: 'player@example.com' })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(160)
+  email?: string;
+}
+
+class PasswordDto {
+  @ApiProperty({ minLength: 1 })
+  @IsString()
+  @MinLength(1)
+  currentPassword!: string;
+
+  @ApiProperty({ minLength: 8, maxLength: 128 })
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters.' })
+  @MaxLength(128)
+  newPassword!: string;
+}
+
+class RecoverDto {
+  @ApiProperty({ example: 'club-player' })
+  @IsString()
+  @MinLength(1)
+  username!: string;
+
+  @ApiProperty({ example: 'K7M2QP4XZR' })
+  @IsString()
+  @Matches(RECOVERY_CODE_PATTERN, {
+    message: 'Recovery codes are 10 letters and digits.',
+  })
+  code!: string;
+
+  @ApiProperty({ minLength: 8, maxLength: 128 })
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters.' })
+  @MaxLength(128)
+  newPassword!: string;
 }
 
 class TimezoneDto {
@@ -146,15 +221,7 @@ export class AuthController {
           name: dto.name,
         },
       });
-      return {
-        user: {
-          id: user.id,
-          username: user.username,
-          email: user.email,
-          timezone: user.timezone,
-        },
-        ...this.auth.issue(user.id),
-      };
+      return this.session(user);
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -189,14 +256,20 @@ export class AuthController {
     if (!user || !verifyPassword(dto.password, user.passwordHash)) {
       throw new UnauthorizedException('Wrong username or password.');
     }
+    return this.session(user);
+  }
+
+  /** The response shape every sign-in path shares: user plus a fresh token. */
+  private session(user: SessionUser) {
     return {
       user: {
         id: user.id,
         username: user.username,
         email: user.email,
+        name: user.name,
         timezone: user.timezone,
       },
-      ...this.auth.issue(user.id),
+      ...this.auth.issue(user.id, user.tokenVersion),
     };
   }
 
@@ -225,5 +298,153 @@ export class AuthController {
       data: { timezone: zone },
       select: { timezone: true },
     });
+  }
+
+  /**
+   * Correct the caller's own profile. The username is the login handle and the
+   * recovery key, so it is deliberately not editable here; the display name
+   * and the contact email are.
+   */
+  @Patch('profile')
+  @ApiOperation({ summary: "Update the caller's display name or email" })
+  @ApiResponse({ status: 200, description: 'The updated user', type: AuthUserDto })
+  @ApiResponse({ status: 400, description: 'Nothing to update', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 409, description: 'Email already in use', type: ErrorEnvelopeDto })
+  async updateProfile(
+    @Body() dto: ProfileDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<AuthUserDto> {
+    const data: { name?: string | null; email?: string } = {};
+    if (dto.name !== undefined) data.name = dto.name.trim() || null;
+    if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase();
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException('Send a name or an email to update.');
+    }
+    try {
+      return await this.prisma.user.update({
+        where: { id: req.user!.id },
+        data,
+        select: { id: true, username: true, email: true, name: true, timezone: true },
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        throw new ConflictException('That email is already in use.');
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Change the password of the signed-in user. The current password is checked
+   * first, then the token version is bumped: every other session ends, and the
+   * caller receives a token for the new version so they stay signed in.
+   */
+  @Patch('password')
+  @ApiOperation({ summary: "Change the caller's password" })
+  @ApiResponse({ status: 200, description: 'Password stored, fresh session issued', type: AuthResponseDto })
+  @ApiResponse({ status: 400, description: 'Current password is wrong', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  async changePassword(
+    @Body() dto: PasswordDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { ...SESSION_SELECT, passwordHash: true },
+    });
+    if (!user) throw new UnauthorizedException('Unknown user');
+    if (!verifyPassword(dto.currentPassword, user.passwordHash)) {
+      throw new BadRequestException('Current password is incorrect.');
+    }
+    const updated = await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: hashPassword(dto.newPassword),
+        tokenVersion: { increment: 1 },
+      },
+      select: SESSION_SELECT,
+    });
+    return this.session(updated);
+  }
+
+  /**
+   * Issue a single-use recovery code for the signed-in user. It is returned
+   * once, only its hash is stored, and issuing a new one burns the previous
+   * unused code so an old slip of paper cannot be redeemed later.
+   */
+  @Post('recovery-code')
+  @ApiOperation({ summary: 'Issue a single-use account recovery code' })
+  @ApiResponse({ status: 201, description: '{ code, expiresAt }' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  async issueRecoveryCode(@Req() req: AuthenticatedRequest) {
+    const userId = req.user!.id;
+    const now = new Date();
+    await this.prisma.passwordRecovery.updateMany({
+      where: { userId, usedAt: null },
+      data: { usedAt: now },
+    });
+    const code = createRecoveryCode();
+    const expiresAt = new Date(now.getTime() + RECOVERY_CODE_TTL_MS);
+    await this.prisma.passwordRecovery.create({
+      data: { userId, codeHash: hashRecoveryCode(code), expiresAt },
+    });
+    return { code, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * Redeem a recovery code for a new password. Public by design: the browser
+   * that forgot the password has no session. The code is claimed atomically,
+   * so two requests cannot reset the same account twice, and the response is
+   * one generic error for an unknown user, a wrong code and a used code.
+   */
+  @Public()
+  @Post('recover')
+  @ApiOperation({ summary: 'Set a new password with a recovery code' })
+  @ApiResponse({ status: 201, description: 'Password reset, session issued', type: AuthResponseDto })
+  @ApiResponse({ status: 400, description: 'Invalid code or weak password', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Code invalid, expired or already used', type: ErrorEnvelopeDto })
+  async recover(@Body() dto: RecoverDto) {
+    const invalid = new UnauthorizedException(
+      'That recovery code is invalid or has expired.',
+    );
+    const user = await this.prisma.user.findUnique({
+      where: { username: normalizeUsername(dto.username) },
+      select: { id: true },
+    });
+    if (!user) throw invalid;
+
+    const now = new Date();
+    const recovery = await this.prisma.passwordRecovery.findFirst({
+      where: {
+        userId: user.id,
+        codeHash: hashRecoveryCode(dto.code),
+        usedAt: null,
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    if (!recovery) throw invalid;
+
+    // Claiming first means only one request can reset with this code, even if
+    // two arrive together; a failed write after this burns the code safely.
+    const claimed = await this.prisma.passwordRecovery.updateMany({
+      where: { id: recovery.id, usedAt: null },
+      data: { usedAt: now },
+    });
+    if (claimed.count !== 1) throw invalid;
+
+    const updated = await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: hashPassword(dto.newPassword),
+        tokenVersion: { increment: 1 },
+      },
+      select: SESSION_SELECT,
+    });
+    return this.session(updated);
   }
 }

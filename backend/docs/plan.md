@@ -1479,29 +1479,58 @@ Accounts could be created and signed in, but never corrected: no display name
 or email change, no password change, and no way back into an account whose
 password was lost. This milestone adds the missing account lifecycle.
 
-- [ ] `User.tokenVersion` plus migration `20261203110000_account_recovery`.
+- [x] `User.tokenVersion` plus migration `20261203110000_account_recovery`.
       Tokens become `gml.<userId>.<version>.<exp>.<sig>`; a token whose
       version no longer matches the row is rejected, so a password reset ends
       every existing session.
-- [ ] `PasswordRecovery` (`userId`, `codeHash`, `expiresAt`, `usedAt`) stores
+- [x] `PasswordRecovery` (`userId`, `codeHash`, `expiresAt`, `usedAt`) stores
       a single-use, 30-minute recovery code hashed with SHA-256. Issuing a new
       code invalidates the previous unused one.
-- [ ] `PATCH /api/auth/profile { name?, email? }` updates the caller's profile
+- [x] `PATCH /api/auth/profile { name?, email? }` updates the caller's profile
       and answers the updated user; a taken email is `409`.
-- [ ] `PATCH /api/auth/password { currentPassword, newPassword }` verifies the
+- [x] `PATCH /api/auth/password { currentPassword, newPassword }` verifies the
       current password, stores the new scrypt hash, bumps `tokenVersion` and
       returns a fresh session so the caller stays signed in.
-- [ ] `POST /api/auth/recovery-code` (authenticated) returns the code once,
+- [x] `POST /api/auth/recovery-code` (authenticated) returns the code once,
       `POST /api/auth/recover { username, code, newPassword }` (public)
       redeems it, resets the password and returns a session.
-- [ ] Swagger, README and specs for every route, including a reused code, an
+- [x] Swagger, README and specs for every route, including a reused code, an
       expired code, a code for another user, and the version bump.
 
 **Acceptance**: a signed-in user renames themselves, changes their password
 and stays signed in, generates a recovery code, and a signed-out browser can
 recover the account with it and only once.
 
-**Notes**: (2026-12-03) planning.
+**Notes** (2026-12-03, implementation):
+- `verify()` returns `{ userId, version }`; the guard and the socket handshake
+  both compare it with the row and answer `401` / a refused handshake when the
+  versions differ. Register, login, password change and recovery share one
+  `session(user)` helper, so every path signs the current version.
+- The username stays read-only: it is the login handle and the recovery
+  lookup, so renaming it would silently break the only way back in.
+  `PATCH profile` lowercases the email, clears the name on an empty string,
+  refuses an empty body, and maps a taken email to `409`.
+- Password change and recovery both `{ increment: 1 }` the version. The caller
+  of the password change receives a token for the new version, so they stay
+  signed in; every other device answers `401` on its next request.
+- Recovery codes are 10 characters from a 32-symbol alphabet (no I, O, 0, 1),
+  expire in 30 minutes, and are stored as SHA-256 hex only. Issuing burns the
+  previous unused rows with `updateMany`; redeeming claims the row with
+  `updateMany({ where: { id, usedAt: null } })` before writing, so a second
+  request cannot reset the same account. A claim that loses the race and every
+  other failure share one `401` message, which also avoids user enumeration.
+- Specs: `auth.service.spec` (5-part token, version carried, old 4-part shape
+  rejected), `auth.controller.spec` (profile, password change, code issuance,
+  recovery, race, reused/expired/other-user codes) and a new
+  `auth.guard.spec` (version match, stale version, no token).
+- Checks: `tsc` 0, eslint 0, `jest src` 363/365 with 41/42 suites. The two
+  failures are `games.integration.spec`, which talks to Postgres and needs the
+  two new migrations: `npx prisma migrate status` shows
+  `20261203100000_shared_bot_scope` and `20261203110000_account_recovery`
+  unapplied. They were not applied here because they alter the configured
+  development database; run `npx prisma migrate deploy` before starting the
+  API. Both are additive (nullable column plus backfill, one new column with a
+  default, one new table).
 
 ---
 

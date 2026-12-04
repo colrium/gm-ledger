@@ -1,0 +1,271 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import type { PrismaService } from '../prisma/prisma.service';
+import { AdminService } from './admin.service';
+
+type Role = 'USER' | 'ADMIN';
+
+type Row = {
+  id: string;
+  username: string | null;
+  email: string | null;
+  name: string | null;
+  role: Role;
+  disabled: boolean;
+  createdAt: Date;
+  accounts: { _count: { games: number } }[];
+};
+
+type Target = { id: string; role: Role; disabled: boolean };
+
+function row(overrides: Partial<Row> = {}): Row {
+  return {
+    id: 'user-1',
+    username: 'club-player',
+    email: null,
+    name: null,
+    role: 'USER',
+    disabled: false,
+    createdAt: new Date('2026-12-01T10:00:00.000Z'),
+    accounts: [{ _count: { games: 3 } }],
+    ...overrides,
+  };
+}
+
+function target(overrides: Partial<Target> = {}): Target {
+  return { id: 'user-1', role: 'USER', disabled: false, ...overrides };
+}
+
+function makeService() {
+  const prisma = {
+    user: {
+      findMany: jest.fn<Promise<Row[]>, [unknown]>(),
+      findUnique: jest.fn<Promise<Target | null>, [unknown]>(),
+      update: jest.fn<Promise<Row>, [unknown]>(),
+      delete: jest.fn<Promise<Row>, [unknown]>(),
+      count: jest.fn<Promise<number>, [unknown]>(),
+    },
+  };
+  const service = new AdminService(prisma as unknown as PrismaService);
+  return { service, prisma };
+}
+
+describe('AdminService.list', () => {
+  it('searches username, email and name with one insensitive OR', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findMany.mockResolvedValue([row()]);
+
+    await service.list({ query: '  CLUB-PLAYER ' });
+
+    const args = prisma.user.findMany.mock.calls[0][0] as {
+      where: unknown;
+      take: number;
+    };
+    expect(args.where).toEqual({
+      AND: [
+        {
+          OR: [
+            { username: { contains: 'CLUB-PLAYER', mode: 'insensitive' } },
+            { email: { contains: 'CLUB-PLAYER', mode: 'insensitive' } },
+            { name: { contains: 'CLUB-PLAYER', mode: 'insensitive' } },
+          ],
+        },
+      ],
+    });
+    expect(args.take).toBe(26);
+  });
+
+  it('returns a full page and a cursor pointing at its last row', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findMany.mockResolvedValue([
+      row({ id: 'a' }),
+      row({ id: 'b' }),
+      row({ id: 'c' }),
+    ]);
+
+    const page = await service.list({ take: 2 });
+
+    expect(page.data.map((user) => user.id)).toEqual(['a', 'b']);
+    expect(page.data[0].gameCount).toBe(3);
+    expect(page.nextCursor).not.toBeNull();
+    const token = JSON.parse(
+      Buffer.from(page.nextCursor!, 'base64url').toString('utf8'),
+    ) as { id: string; createdAt: string };
+    expect(token).toEqual({ id: 'b', createdAt: '2026-12-01T10:00:00.000Z' });
+  });
+
+  it('continues from a cursor with a keyset predicate, not an offset', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findMany.mockResolvedValue([row({ id: 'z' })]);
+    const cursor = Buffer.from(
+      JSON.stringify({ id: 'b', createdAt: '2026-12-01T10:00:00.000Z' }),
+      'utf8',
+    ).toString('base64url');
+
+    const page = await service.list({ take: 2, cursor });
+
+    expect(page.nextCursor).toBeNull();
+    const args = prisma.user.findMany.mock.calls[0][0] as {
+      where: { AND: Array<Record<string, unknown>> };
+    };
+    expect(args.where.AND.at(-1)).toEqual({
+      OR: [
+        { createdAt: { lt: new Date('2026-12-01T10:00:00.000Z') } },
+        {
+          createdAt: new Date('2026-12-01T10:00:00.000Z'),
+          id: { lt: 'b' },
+        },
+      ],
+    });
+  });
+
+  it('rejects a malformed cursor with a 400', async () => {
+    const { service, prisma } = makeService();
+
+    await expect(
+      service.list({ cursor: 'not-a-token' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminService.update', () => {
+  it('refuses an empty update rather than writing nothing', async () => {
+    const { service, prisma } = makeService();
+
+    await expect(service.update('user-1', 'admin-1', {})).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to change your own role', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target({ id: 'admin-1', role: 'ADMIN' }));
+
+    await expect(
+      service.update('admin-1', 'admin-1', { role: 'USER' }),
+    ).rejects.toThrow('You cannot change your own role.');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to disable your own account', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(
+      target({ id: 'admin-1', role: 'ADMIN' }),
+    );
+
+    await expect(
+      service.update('admin-1', 'admin-1', { disabled: true }),
+    ).rejects.toThrow('You cannot disable your own account.');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last active admin rather than demoting it', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target({ role: 'ADMIN' }));
+    prisma.user.count.mockResolvedValue(0);
+
+    await expect(
+      service.update('user-1', 'admin-1', { role: 'USER' }),
+    ).rejects.toThrow('Keep at least one active admin.');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('demotes an admin while another active admin exists', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target({ role: 'ADMIN' }));
+    prisma.user.count.mockResolvedValue(1);
+    prisma.user.update.mockResolvedValue(row({ role: 'USER' }));
+
+    const result = await service.update('user-1', 'admin-1', { role: 'USER' });
+
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      select: { id: true, role: true, disabled: true },
+    });
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'user-1' },
+        data: { role: 'USER' },
+      }),
+    );
+    expect(result.role).toBe('USER');
+  });
+
+  it('disables a player and answers the updated summary', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target());
+    prisma.user.update.mockResolvedValue(row({ disabled: true }));
+
+    const result = await service.update('user-1', 'admin-1', {
+      disabled: true,
+    });
+
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { disabled: true } }),
+    );
+    expect(result).toEqual({
+      id: 'user-1',
+      username: 'club-player',
+      email: null,
+      name: null,
+      role: 'USER',
+      disabled: true,
+      createdAt: '2026-12-01T10:00:00.000Z',
+      gameCount: 3,
+    });
+  });
+
+  it('answers 404 for an unknown user', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.update('missing', 'admin-1', { disabled: true }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService.remove', () => {
+  it('refuses to delete your own account', async () => {
+    const { service, prisma } = makeService();
+
+    await expect(
+      service.remove('admin-1', 'admin-1'),
+    ).rejects.toThrow('You cannot delete your own account.');
+    expect(prisma.user.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last active admin', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target({ role: 'ADMIN' }));
+    prisma.user.count.mockResolvedValue(0);
+
+    await expect(
+      service.remove('user-1', 'admin-1'),
+    ).rejects.toThrow('Keep at least one active admin.');
+    expect(prisma.user.delete).not.toHaveBeenCalled();
+  });
+
+  it('deletes a player and reports it', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target());
+    prisma.user.delete.mockResolvedValue(row());
+
+    await expect(service.remove('user-1', 'admin-1')).resolves.toEqual({
+      deleted: true,
+    });
+    expect(prisma.user.delete).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+    });
+  });
+
+  it('answers 404 for an unknown user', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.remove('missing', 'admin-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

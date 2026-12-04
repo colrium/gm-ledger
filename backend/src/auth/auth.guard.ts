@@ -46,6 +46,8 @@ export class AuthGuard implements CanActivate {
         id: true,
         username: true,
         email: true,
+        role: true,
+        disabled: true,
         tokenVersion: true,
       },
     });
@@ -56,7 +58,32 @@ export class AuthGuard implements CanActivate {
         'This session has ended: sign in again.',
       );
     }
-    req.user = { id: user.id, username: user.username, email: user.email };
+    // A disabled account keeps its data, but no request gets past the guard.
+    if (user.disabled) {
+      throw new ForbiddenException('This account has been disabled.');
+    }
+    req.user = {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+    };
+    return true;
+  }
+}
+
+/**
+ * Admin-only routes. Runs after the global `AuthGuard`, which attaches
+ * `req.user`, so this is one role check, not a second identity check.
+ */
+@Injectable()
+export class AdminGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    if (!req.user) throw new UnauthorizedException('Not authenticated');
+    if (req.user.role !== 'ADMIN') {
+      throw new ForbiddenException('Admins only.');
+    }
     return true;
   }
 }

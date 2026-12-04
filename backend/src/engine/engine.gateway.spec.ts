@@ -34,9 +34,11 @@ function setup() {
   };
   const prisma = {
     user: {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue({ id: 'user_1', tokenVersion: 0 }),
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'user_1',
+        tokenVersion: 0,
+        disabled: false,
+      }),
     },
     game: { findFirst: jest.fn().mockResolvedValue({ id: 'game_1' }) },
   };
@@ -111,10 +113,26 @@ describe('EngineGateway authentication', () => {
     expect(auth.verify).toHaveBeenCalledWith('valid');
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: 'user_1' },
-      select: { id: true, tokenVersion: true },
+      select: { id: true, tokenVersion: true, disabled: true },
     });
     expect(socket.data.userId).toBe('user_1');
     expect(next).toHaveBeenCalledWith();
+  });
+
+  it('refuses a handshake for a disabled account', async () => {
+    const { gateway, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user_1',
+      tokenVersion: 0,
+      disabled: true,
+    });
+    const socket = client('valid');
+    const next = jest.fn();
+
+    await handshake(gateway)(socket, next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+    expect(socket.data.userId).toBeUndefined();
   });
 });
 

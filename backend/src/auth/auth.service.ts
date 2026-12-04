@@ -1,12 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
+import type { UserRole } from '@prisma/client';
 import { appConfig } from '../config/app.config';
 
 export interface TokenUser {
   id: string;
   username: string | null;
   email: string | null;
+  role: UserRole;
 }
 
 /** What a valid token proves: who it is for, and which generation it signed. */

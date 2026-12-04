@@ -1583,3 +1583,92 @@ migrations run once.
 - The local `gml-db` on 5432 was left untouched; `npx prisma migrate dev`
   applies the two new migrations there when working outside Docker.
 - Verification stacks were torn down with `down`; both named volumes kept.
+
+---
+
+## Milestone 23: User roles and administration
+
+Every account was equal: the API could only answer "who is this", never "may
+this user administer others". This milestone adds a role to the user row, a
+second authorization step on top of the existing bearer guard, and the user
+management endpoints an admin surface needs.
+
+**Approach**: reuse the global `AuthGuard` for identity and add one narrow
+`AdminGuard` for the role check, so there is no second token system and every
+admin route is owner-checked the same way as the rest of the API. `disabled`
+is a flag, not a delete: the row, its games, its recovery codes and its
+relationships stay, while login and every request refuse it.
+
+- [x] `UserRole` enum (`USER`, `ADMIN`), `User.role` (default `USER`) and
+      `User.disabled` (default `false`), with an additive migration.
+- [x] Session responses carry `role` (login, register, recovery, password
+      change, profile), so the client can gate an admin surface without a
+      second round trip.
+- [x] Login answers `403` for a disabled account after the password check;
+      the guard refuses a disabled account and an ended session alike.
+- [x] `AdminGuard` (`403 Admins only.`) and `AdminModule`:
+      `GET /api/admin/users` with a case-insensitive `query` over username,
+      email and name, keyset-paged by `(createdAt, id)` and capped at 100;
+      each row carries `role`, `disabled`, `gameCount` and `createdAt`.
+- [x] `PATCH /api/admin/users/:id` changes `role` and `disabled` and answers
+      the updated summary; `DELETE /api/admin/users/:id` answers
+      `{ deleted: true }` and cascades like the game owner delete.
+- [x] Invariants: an admin cannot change their own role, disable or delete
+      themselves, and the last active admin can be neither demoted, disabled
+      nor deleted (`400 Keep at least one active admin.`).
+- [x] Seed adds an `admin` / `admin-password` account (role `ADMIN`), so a
+      fresh `prisma db seed` has somewhere to sign in as an admin.
+- [x] Swagger, README API table and specs: admin list paging and search,
+      role/disabled updates, self and last-admin refusals, foreign token `403`,
+      disabled login `403`, disabled token `403`.
+
+**Acceptance**: a seeded admin signs in, pages through users, searches by
+username, promotes a player and disables them (their next login is `403`);
+that player's token gets `403` on an admin route and `403` on a normal route
+once disabled; a plain user gets `403` on every admin route; and the last
+active admin cannot be demoted, disabled or deleted.
+
+**Notes** (2026-12-05, implementation):
+- `UserRole` (`USER`, `ADMIN`) and `User.disabled` were additive: migration
+  `20261204154102_user_admin` (the type plus two columns with defaults) was
+  applied to the local dev database with `prisma migrate dev`.
+- Every auth response now selects and returns `role`: register, login,
+  recovery, password change and profile. The token carries the version, not
+  the role, so a promotion or demotion takes effect on the next request
+  rather than at the next login.
+- Disabled accounts: `login` checks the password first and then answers
+  `403 This account has been disabled.`, so a wrong password never reveals
+  the state. `AuthGuard` selects `disabled` with the row and answers the same
+  `403`; `socketUserId` refuses a disabled handshake too, so a live socket
+  does not outlive the account.
+- Admin routes are `GET /api/admin/users`, `PATCH /api/admin/users/:id` and
+  `DELETE /api/admin/users/:id`, behind `AdminGuard` (`403 Admins only.`),
+  which runs after the global `AuthGuard` and only checks the role.
+- `list` is keyset-paged by `(createdAt, id)` (newest first, `take` 25,
+  capped at 100) and searches username, email or name with one insensitive
+  `contains`. `nextCursor` is base64url JSON; a malformed token is a `400`
+  before any query runs.
+- `gameCount` sums `accounts._count.games` in the same row, so one query
+  serves the page.
+- Self and last-admin invariants: an admin cannot change their own role,
+  disable or delete themselves, and the last active admin can be neither
+  demoted, disabled nor deleted. `assertAnotherAdmin` counts active admins
+  other than the target before the write, so a refused edit changes nothing.
+- Delete relies on the existing cascades (accounts and their games, analyses,
+  review cards, recoveries), so there is no manual cleanup.
+- The seed creates `admin` / `admin-password` (`role: ADMIN`, upsert by
+  username) beside the dev login.
+- Verified live on the dev API: admin login `201` with `role: ADMIN`; the
+  list `200` with three rows and a cursor on `take=3`, and following the
+  cursor returned the next rows; a player token on `/api/admin/users` got
+  `403 Admins only.` and no token `401`; disabling a throwaway user
+  answered `200`, their login `403 This account has been disabled.` and their
+  old token `403` on `/api/games`; re-enabling restored the login `201`;
+  promoting then demoting answered the role changes; self role, disable and
+  delete answered the three `400`s; deleting the throwaway user answered
+  `{ deleted: true }` and emptied its search.
+- Checks: `prisma migrate dev` 0, `npm run build` 0, `npm test` 386/386
+  across 43 suites, `npm run lint` 0. New specs: `admin.service.spec.ts`
+  (15) plus the role, disabled and `AdminGuard` cases in
+  `auth.guard.spec.ts`, `auth.controller.spec.ts` and
+  `engine.gateway.spec.ts` (the disabled handshake).

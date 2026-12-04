@@ -1,16 +1,28 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
-import { AuthGuard } from './auth.guard';
+import { AdminGuard, AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 
-function makeGuard() {
+type Row = {
+  id: string;
+  username: string;
+  email: string | null;
+  role: 'USER' | 'ADMIN';
+  disabled: boolean;
+  tokenVersion: number;
+};
+
+function makeGuard(row: Partial<Row> = {}) {
   const prisma = {
     user: {
       findUnique: jest.fn().mockResolvedValue({
         id: 'user-1',
         username: 'club-player',
         email: null,
+        role: 'USER',
+        disabled: false,
         tokenVersion: 2,
+        ...row,
       }),
     },
   };
@@ -38,6 +50,18 @@ function httpContext(token: string): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
+function adminContext(user?: { role: 'USER' | 'ADMIN' }): ExecutionContext {
+  const req: { headers: Record<string, string>; user?: unknown } = {
+    headers: {},
+    ...(user ? { user } : {}),
+  };
+  return {
+    switchToHttp: () => ({ getRequest: () => req }),
+    getHandler: () => undefined,
+    getClass: () => undefined,
+  } as unknown as ExecutionContext;
+}
+
 describe('AuthGuard token version', () => {
   it('accepts a token signed with the current version and attaches the user', async () => {
     const { guard, auth } = makeGuard();
@@ -49,6 +73,7 @@ describe('AuthGuard token version', () => {
       id: 'user-1',
       username: 'club-player',
       email: null,
+      role: 'USER',
     });
   });
 
@@ -64,6 +89,17 @@ describe('AuthGuard token version', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('refuses a disabled account with 403 even with a valid token', async () => {
+    const { guard, auth } = makeGuard({ disabled: true });
+
+    await expect(
+      guard.canActivate(httpContext(auth.issue('user-1', 2).token)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      guard.canActivate(httpContext(auth.issue('user-1', 2).token)),
+    ).rejects.toThrow('This account has been disabled.');
+  });
+
   it('rejects a missing bearer token before touching the database', async () => {
     const { guard, prisma } = makeGuard();
     const context = {
@@ -76,5 +112,28 @@ describe('AuthGuard token version', () => {
       UnauthorizedException,
     );
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminGuard role check', () => {
+  const guard = new AdminGuard();
+
+  it('lets an admin through', () => {
+    expect(guard.canActivate(adminContext({ role: 'ADMIN' }))).toBe(true);
+  });
+
+  it('refuses a plain user with 403', () => {
+    expect(() => guard.canActivate(adminContext({ role: 'USER' }))).toThrow(
+      ForbiddenException,
+    );
+    expect(() => guard.canActivate(adminContext({ role: 'USER' }))).toThrow(
+      'Admins only.',
+    );
+  });
+
+  it('refuses a request the auth guard did not mark with 401', () => {
+    expect(() => guard.canActivate(adminContext())).toThrow(
+      UnauthorizedException,
+    );
   });
 });

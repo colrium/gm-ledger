@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Patch,
   Post,
   Req,
@@ -98,6 +99,9 @@ class AuthUserDto {
 
   @ApiProperty({ description: 'IANA timezone used for local-day bucketing' })
   timezone!: string;
+
+  @ApiProperty({ enum: ['USER', 'ADMIN'], description: 'ADMIN manages users' })
+  role!: 'USER' | 'ADMIN';
 }
 
 /** The columns a session response needs; every write selects these. */
@@ -107,6 +111,7 @@ type SessionUser = {
   email: string | null;
   name: string | null;
   timezone: string;
+  role: 'USER' | 'ADMIN';
   tokenVersion: number;
 };
 
@@ -116,6 +121,7 @@ const SESSION_SELECT = {
   email: true,
   name: true,
   timezone: true,
+  role: true,
   tokenVersion: true,
 } as const;
 
@@ -256,6 +262,10 @@ export class AuthController {
     if (!user || !verifyPassword(dto.password, user.passwordHash)) {
       throw new UnauthorizedException('Wrong username or password.');
     }
+    // Checked after the password: a wrong password never confirms the state.
+    if (user.disabled) {
+      throw new ForbiddenException('This account has been disabled.');
+    }
     return this.session(user);
   }
 
@@ -268,6 +278,7 @@ export class AuthController {
         email: user.email,
         name: user.name,
         timezone: user.timezone,
+        role: user.role,
       },
       ...this.auth.issue(user.id, user.tokenVersion),
     };
@@ -324,7 +335,7 @@ export class AuthController {
       return await this.prisma.user.update({
         where: { id: req.user!.id },
         data,
-        select: { id: true, username: true, email: true, name: true, timezone: true },
+        select: { id: true, username: true, email: true, name: true, timezone: true, role: true },
       });
     } catch (err) {
       if (

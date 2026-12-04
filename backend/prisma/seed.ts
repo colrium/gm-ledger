@@ -40,6 +40,19 @@ async function main() {
         },
       });
 
+  // The admin login is how a local checkout reaches /api/admin/*.
+  await prisma.user.upsert({
+    where: { username: 'admin' },
+    create: {
+      username: 'admin',
+      email: 'admin@gml.local',
+      passwordHash: hashPassword('admin-password'),
+      name: 'GML Admin',
+      role: 'ADMIN',
+    },
+    update: { role: 'ADMIN' },
+  });
+
   const account = await prisma.platformAccount.upsert({
     where: {
       scopeKey_platform_username: {
@@ -91,6 +104,7 @@ async function main() {
   console.log(
     `Seeded dev user ${user.username} (${user.email}) with ${SAMPLE_GAMES.length} games.`,
   );
+  console.log('Seeded admin user admin / admin-password (role ADMIN).');
 }
 
 main()

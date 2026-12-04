@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -16,6 +17,8 @@ type UserRow = {
   email: string | null;
   name: string | null;
   timezone: string;
+  role: 'USER' | 'ADMIN';
+  disabled: boolean;
   tokenVersion: number;
   passwordHash: string | null;
 };
@@ -51,6 +54,8 @@ function user(overrides: Partial<UserRow> = {}): UserRow {
     email: null,
     name: null,
     timezone: 'UTC',
+    role: 'USER',
+    disabled: false,
     tokenVersion: 0,
     passwordHash: null,
     ...overrides,
@@ -86,6 +91,7 @@ describe('AuthController username/password', () => {
       email: null,
       name: null,
       timezone: 'UTC',
+      role: 'USER',
     });
     expect(JSON.stringify(result)).not.toContain('hunter2');
     expect(auth.verify(result.token)).toEqual({ userId: 'user-1', version: 0 });
@@ -158,6 +164,17 @@ describe('AuthController username/password', () => {
       controller.login({ username: 'club-player', password: 'wrong-password' }),
     ).rejects.toThrow('Wrong username or password.');
   });
+
+  it('refuses a disabled account after the right password with 403', async () => {
+    const { controller, prisma } = makeController();
+    prisma.user.findUnique.mockResolvedValue(
+      user({ passwordHash: hashPassword('hunter2-hunter2'), disabled: true }),
+    );
+
+    await expect(
+      controller.login({ username: 'club-player', password: 'hunter2-hunter2' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
 });
 
 describe('AuthController profile', () => {
@@ -185,6 +202,7 @@ describe('AuthController profile', () => {
         email: true,
         name: true,
         timezone: true,
+        role: true,
       },
     });
     expect(result.name).toBe('Club Player');

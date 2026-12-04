@@ -16,6 +16,7 @@ import { PuzzlesModule } from './puzzles/puzzles.module';
 import { ReviewModule } from './review/review.module';
 import { RepertoireModule } from './repertoire/repertoire.module';
 import { AuthModule } from './auth/auth.module';
+import { AdminModule } from './admin/admin.module';
 import { AuthGuard } from './auth/auth.guard';
 import { appConfig, type AppConfig } from './config/app.config';
 import { RequestLoggingMiddleware } from './common/request-logging.middleware';
@@ -41,6 +42,7 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
     }),
     PrismaModule,
     AuthModule,
+    AdminModule,
     EngineModule,
     BotsModule,
     PuzzlesModule,

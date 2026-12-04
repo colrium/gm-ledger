@@ -50,6 +50,10 @@ model User {
   puzzleRating Int   @default(1200)
   /// IANA timezone for local-day snapshots and local-hour tilt buckets.
   timezone  String  @default("UTC")
+  /// Authorization role: ADMIN may manage every user through /api/admin.
+  role      UserRole @default(USER)
+  /// Disabled accounts keep their data but cannot sign in or call the API.
+  disabled  Boolean  @default(false)
 
   playerProfiles PlayerProfile[]
   createdAt DateTime @default(now())
@@ -381,6 +385,11 @@ model PlayerProfile {
 
   @@unique([scope, key])
   @@index([userId])
+}
+
+enum UserRole {
+  USER
+  ADMIN
 }
 
 enum Platform {

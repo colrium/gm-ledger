@@ -58,7 +58,14 @@ npm run start:dev            # http://localhost:3001/api
 Accounts have a **username** and password. `POST /api/auth/register
 { username, password, email? }` creates one and returns a bearer token;
 `POST /api/auth/login { username, password }` signs in. Passwords are stored
-as salted scrypt hashes (`User.passwordHash`), never in plain text. All
+as salted scrypt hashes (`User.passwordHash`), never in plain text. `User.role`
+is `USER` or `ADMIN`: the seed creates `admin` / `admin-password`, and only an
+`ADMIN` may call `/api/admin/*` (a plain `USER` gets `403 Admins only.`).
+`User.disabled` locks an account without deleting it: the password is still
+checked first, then login answers `403`, and an old token answers `403` until
+an admin re-enables the account. An admin cannot change their own role,
+disable or delete themselves, and the last active admin cannot be demoted,
+disabled or deleted (`400 Keep at least one active admin.`). All
 endpoints except `GET /api/health`, `GET /api/engine/health`,
 `GET /api/openings*`, `POST /api/auth/register`, `POST /api/auth/login` and
 `POST /api/auth/recover` require `Authorization: Bearer <token>`, and
@@ -138,6 +145,9 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | PATCH  | `/api/auth/password`      | Change password → fresh session          |
 | POST   | `/api/auth/recovery-code` | Issue a single-use recovery code         |
 | POST   | `/api/auth/recover`       | Reset a password with a recovery code    |
+| GET    | `/api/admin/users`        | Page and search users (ADMIN only)       |
+| PATCH  | `/api/admin/users/:id`    | Change a user's role or disabled flag   |
+| DELETE | `/api/admin/users/:id`    | Delete a user and everything they own    |
 | GET    | `/api/health`             | DB + engine health probe                 |
 | GET    | `/api/engine/health`      | Engine module health check               |
 | POST   | `/api/engine/evaluate`    | Evaluate a FEN `{ fen, depth? }`         |
@@ -195,6 +205,11 @@ audit live in [`docs/pagination.md`](docs/pagination.md).
 - `/api/goals` defaults to 20 goals (max 100); `/api/platforms` defaults to
   20 accounts (max 50); `/api/progress/timeline` defaults to 20 snapshots
   (max 365). Charts ask for the window they draw explicitly.
+- `/api/admin/users` is one user stream ordered by `(createdAt, id)`, newest
+  first. It returns `{ data, nextCursor }`, `take` defaults to **25**
+  (maximum **100**), and `query` is a case-insensitive substring of the
+  username, email or display name. An admin edit or delete of the last active
+  admin, or of themselves, is a `400`, never a silent no-op.
 
 ```bash
 # First page (20 newest games for the signed-in user)

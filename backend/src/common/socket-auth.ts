@@ -17,8 +17,9 @@ export function socketBearerToken(socket: Socket): string | null {
 
 /**
  * The user id behind a socket's handshake, or null when the token is missing,
- * invalid, expired or signed before a password change. Gateways run this as
- * handshake middleware, so the id is bound before the client's own events fire.
+ * invalid, expired, signed before a password change, or belongs to a disabled
+ * account. Gateways run this as handshake middleware, so the id is bound
+ * before the client's own events fire.
  */
 export async function socketUserId(
   socket: Socket,
@@ -32,12 +33,14 @@ export async function socketUserId(
   const user = await prisma.user
     .findUnique({
       where: { id: verified.userId },
-      select: { id: true, tokenVersion: true },
+      select: { id: true, tokenVersion: true, disabled: true },
     })
     .catch((err: Error) => {
       logger?.warn(`Socket auth lookup failed: ${err.message}`);
       return null;
     });
-  if (!user || user.tokenVersion !== verified.version) return null;
+  if (!user || user.disabled || user.tokenVersion !== verified.version) {
+    return null;
+  }
   return user.id;
 }

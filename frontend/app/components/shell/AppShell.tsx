@@ -3,6 +3,7 @@
 import Icon from "@mdi/react";
 import {
 	mdiAccount,
+	mdiAccountCog,
 	mdiBookOpenVariant,
 	mdiBookshelf,
 	mdiChartLine,
@@ -38,19 +39,29 @@ const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
 	{ href: "/settings", label: "Settings", icon: mdiCogOutline },
 ];
 
+/** Shown only to an admin; the page refuses a player as well. */
+const ADMIN_ITEM: { href: string; label: string; icon: string } = {
+	href: "/admin",
+	label: "Admin",
+	icon: mdiAccountCog,
+};
+
 const isActive = (pathname: string, href: string) =>
 	href === "/" ? pathname === "/" : pathname.startsWith(href);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const pathname = usePathname();
 	const health = useBackendHealth();
+	// The gate only renders this shell for a stored session; the store keeps
+	// this header in step with every login, profile change and sign-out.
+	const session = useSession();
+	// An admin gets one more route; a player never sees the row.
+	const items =
+		session?.user.role === "ADMIN" ? [...NAV_ITEMS, ADMIN_ITEM] : NAV_ITEMS;
 	// Idempotent: records real client-side route changes so /library can tell
 	// an arrival from a direct load. Repeated renders of one path are no-ops.
 	recordPathname(pathname);
 	const [theme, setTheme] = useTheme();
-	// The gate only renders this shell for a stored session; the store keeps
-	// this header in step with every login, profile change and sign-out.
-	const session = useSession();
 	const setUser = useAccountStore((s) => s.setUser);
 	const setTimezone = useAccountStore((s) => s.setTimezone);
 
@@ -74,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	}, [session, setTimezone]);
 
 	const current =
-		NAV_ITEMS.find((item) => isActive(pathname, item.href))?.label ?? "GML";
+		items.find((item) => isActive(pathname, item.href))?.label ?? "GML";
 
 	const healthState = {
 		checking: { label: "Checking engine", color: "var(--dim)" },
@@ -99,7 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 				<nav aria-label="Main navigation" className="flex-1 p-2">
 					<ul className="space-y-0.5">
-						{NAV_ITEMS.map((item) => {
+						{items.map((item) => {
 							const active = isActive(pathname, item.href);
 							return (
 								<li key={item.href}>
@@ -207,8 +218,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				aria-label="Main navigation"
 				className="fixed inset-x-0 bottom-0 z-30 border-t border-seam bg-panel/95 backdrop-blur-sm md:hidden"
 			>
-				<ul className="grid grid-cols-9">
-					{NAV_ITEMS.map((item) => {
+				<ul
+					className={`grid ${
+						items.length > 9 ? "grid-cols-10" : "grid-cols-9"
+					}`}
+				>
+					{items.map((item) => {
 						const active = isActive(pathname, item.href);
 						return (
 							<li key={item.href}>

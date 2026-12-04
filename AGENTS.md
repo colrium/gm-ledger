@@ -41,7 +41,9 @@ Two apps live in this repo:
 4. **Only `/login`, `/signup` and `/forgot-password` are public.** They live
    in `frontend/app/(auth)`; everything else lives in `frontend/app/(app)`,
    whose layout sends a visitor without a stored session to
-   `/login?next=<path>`.
+   `/login?next=<path>`. `/admin` is admin-only as well: the session's `role`
+   hides the nav row and refuses the page, and `/api/admin/*` enforces it
+   with `AdminGuard`.
 5. Follow each app's own `AGENTS.md` for app-specific conventions.
 6. Never commit `.env` files or secrets. Templates live in `.env.example`.
 7. Keep changes minimal and focused; run the app's typecheck/build/tests

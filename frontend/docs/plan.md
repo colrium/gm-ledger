@@ -1533,3 +1533,68 @@ added by importing its path.
 - Checks: `tsc` 0, `npm run lint` 0 errors, `npm test` 197/197, `next build`
   green. In the browser the mobile tab icons measured 18x18 and every rendered
   icon used `viewBox="0 0 24 24"` with a single `mdi` path.
+
+---
+
+## Milestone 24: An admin section for user management
+
+An admin role with no surface is a hidden API. This milestone puts the
+management table behind that role: the nav gains an Admin row only for an
+admin, the page refuses a player without a request, and the table can search,
+page, promote, disable and delete.
+
+**Approach**: the session already carries `role`, so the page and the nav read
+it from `useSession` instead of probing the API. Actions call the backend and
+replace the row from its response, so the table follows the server rather than
+guessing; search resets the cursor, and a refusal (`403`) renders the same
+"Admins only" panel as a player's direct visit.
+
+- [x] `AuthUser.role` (`"USER" | "ADMIN"`) and `app/lib/admin.ts` with
+      `listUsers({ query, cursor })`, `updateUser(id, { role, disabled })` and
+      `deleteUser(id)`, all bearer-authenticated.
+- [x] `app/(app)/admin/page.tsx`: admins only, otherwise "Admins only" with a
+      link back to the dashboard and no request.
+- [x] The table lists username, name/email, role, status, games and joined,
+      pages with Load more through `nextCursor`, and searches as you type
+      (debounced) over username, email and name.
+- [x] Row actions: Make admin / Make player, Disable / Enable and Delete
+      (with a confirmation), disabled where the server would refuse (own row).
+- [x] The nav shows Admin only when the session role is `ADMIN`, desktop and
+      mobile, with the existing icon size and the same active styling.
+- [x] Tests: the page refuses a player without fetching and renders the list
+      for an admin; a role change and a search call the API with the right
+      body and a reset cursor.
+
+**Acceptance**: the seeded admin sees Admin in the nav, opens it, finds a
+player by username, promotes and disables them, and that player cannot sign
+in; a player who visits `/admin` sees "Admins only" and no user data.
+
+**Notes** (2026-12-05, implementation):
+- `AuthUser.role` is optional, so a session stored before this milestone
+  still parses; it simply has no Admin row until the next sign-in writes the
+  role the backend now returns.
+- `app/lib/admin.ts` mirrors the auth client: same base URL, bearer headers,
+  error-envelope parsing and a 15s timeout, so the admin page shows the
+  backend's own message (including `Admins only.` or the last-admin `400`).
+- The page reads the role from `useSession`, so a player gets "Admins only"
+  without a request. The nav builds its rows from the session too, and the
+  mobile tab bar switches to `grid-cols-10` only when the Admin row exists.
+- Search is a 250ms debounce and every query is a fresh first page, so a
+  cursor from the previous search cannot leak into a new one. Load more
+  appends the next keyset page through `nextCursor`.
+- Actions replace the row with the backend's `PATCH` response, so the role
+  and status badges come from the server; delete removes the row only after
+  the success. The signed-in admin's own actions are disabled with a title,
+  matching the server's self-edit refusals.
+- Checks: `tsc` 0, `npm run lint` 0 errors (the two pre-existing DataTable
+  warnings), `npm test` 202/202 across 38 files, `next build` 0 from a copy
+  with 14 routes including `/admin`. In the browser at 3002: `dev` had no
+  Admin row and `/admin` said "Admins only" with no request; signing in as
+  `admin` / `admin-password` added the row in both navs, the table listed
+  the users with game counts, the own row's buttons were disabled, "Make
+  admin" on `verify-ui-1205` flipped the badge to ADMIN and "Make player"
+  restored it, and typing `mutugi` narrowed the table to the two matching
+  accounts.
+- The dev server on 3000 still holds `.next/dev/lock`, so the checks ran
+  from a throwaway copy (`frontend-build-check`) on port 3002; the copy and
+  the server were removed afterwards.

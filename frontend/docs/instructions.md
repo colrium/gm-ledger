@@ -26,7 +26,9 @@ Read this file top-to-bottom before writing code.
   another icon package or an inline `<svg>` icon.
 - **Only `/login`, `/signup` and `/forgot-password` are public.** They live
   in `app/(auth)`; every other page lives in `app/(app)`, whose layout sends
-  a visitor without a stored session to `/login?next=<path>`.
+  a visitor without a stored session to `/login?next=<path>`. `/admin` is
+  admin-only on top of that: the session's `role` hides the nav row and
+  refuses the page, and `/api/admin/*` enforces it with `AdminGuard`.
 - The `Chess` instance lives in `ChessProvider`. Components must not construct
   their own mutable `Chess` for app state (a read-only parse of the current
   FEN for rendering is acceptable, as in `Chessboard`).

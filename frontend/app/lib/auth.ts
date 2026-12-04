@@ -29,6 +29,8 @@ export interface AuthUser {
 	name?: string | null;
 	/** IANA timezone stored on the server, when the response carries it. */
 	timezone?: string;
+	/** `ADMIN` may open /admin and manage users; the server enforces it. */
+	role?: "USER" | "ADMIN";
 }
 
 export interface AuthSession {

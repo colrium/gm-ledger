@@ -1672,3 +1672,341 @@ active admin cannot be demoted, disabled or deleted.
   (15) plus the role, disabled and `AdminGuard` cases in
   `auth.guard.spec.ts`, `auth.controller.spec.ts` and
   `engine.gateway.spec.ts` (the disabled handshake).
+
+---
+
+## Milestone 24: Serialize the last-admin invariant (priority 1 of 12)
+
+Item 1 of the post-M23 review. `assertAnotherAdmin` counts active admins
+and the write follows as a separate statement, so two admins demoting each
+other at the same moment can both pass the count and leave the app with no
+admin at all. There is no API path back from that state, which makes it
+the costliest gap in the role work.
+
+**Approach**: put the target read, the invariant and the write in one
+interactive `prisma.$transaction` with `isolationLevel: Serializable`.
+PostgreSQL aborts one of two conflicting read-then-write transactions with
+`40001` (Prisma `P2034`), so the pair cannot both commit. Retry `P2034` a
+bounded number of times (3 attempts, 20 to 100ms jitter), then let the
+retry answer the normal `400 Keep at least one active admin.` once the
+winner has committed. Keep the self-edit refusal outside the transaction:
+it cannot race. Prefer this to `pg_advisory_xact_lock`, which is
+Postgres-only; a serializable transaction is portable and needs no
+migration.
+
+- [ ] `assertAnotherAdmin(client, id)` reads the count through a
+      `Prisma.TransactionClient`
+- [ ] `update` runs target read, invariant and write in one serializable
+      transaction; `remove` does the same before its `delete`
+- [ ] `withAdminRetry(fn)` retries only `P2034`, 3 attempts, jittered
+      backoff, so a genuine invariant failure is never retried
+- [ ] Specs: `P2034` then success keeps the update; the invariant `400`
+      still surfaces when the other admin has committed
+- [ ] Concurrency spec (integration, skipped without a database): two
+      parallel demotions of two admins leave exactly one active admin
+- [ ] Live probe: two concurrent `PATCH { role: "USER" }` requests answer
+      one `200` and one `400 Keep at least one active admin.`
+
+**Acceptance**: two admins demoting each other at the same instant end
+with one admin and one `400`; a refused edit changes nothing. No frontend
+change: the losing admin already renders the row error.
+
+**Notes**:
+
+---
+
+## Milestone 25: Admin audit trail and disable reasons (priority 2 and 12 of 12)
+
+Items 2 and 12 of the review. Promotions, demotions, disables and deletes
+leave no record, so a change cannot be explained to the user or to another
+admin, and a disabled account gets `This account has been disabled.` with
+no hint why.
+
+**Approach**: write one `AdminAudit` row per mutation inside the same
+transaction as the mutation, so a logged action always happened and a
+refused one never did. Store ids plus display snapshots (`actorUsername`,
+`targetUsername`) and no foreign keys: deleting an actor or a target must
+not delete history, and an `onDelete: SetNull` relation would cost two
+migrations for the same outcome. Add `User.disabledReason` (max 200) and
+`User.disabledAt`, accepted by `PATCH`, cleared on re-enable, and appended
+to the login `403` so the user reads the admin's own sentence rather than
+a bare refusal.
+
+- [ ] Migration: `AdminAudit` (`id`, `actorId`, `actorUsername`,
+      `action` enum, `targetId`, `targetUsername`, `details` JSON,
+      `createdAt`) plus `User.disabledReason` and `User.disabledAt`
+- [ ] `update` and `remove` write the audit row in the same transaction
+      (reuse `withAdminRetry` from M24), a delete records the archived
+      action from M27 once that lands
+- [ ] `GET /api/admin/audit?targetId=&actorId=&cursor=&take=`, keyset
+      paged by `(createdAt, id)`, newest first, `take` 25 capped at 100
+- [ ] `PATCH` accepts `reason`; disabling stores it with `disabledAt`,
+      re-enabling clears both, and a reason on a non-disable is a `400`
+- [ ] Login `403` reads `This account has been disabled: <reason>.` when a
+      reason exists, `This account has been disabled.` otherwise; the
+      password check stays first so a wrong password never confirms it
+- [ ] Specs: audit on role change, disable and delete; no row on a failed
+      mutation; ordering, paging and the reason round trip
+- [ ] Swagger and the README API table
+
+**Acceptance**: every admin action appears in `/api/admin/audit` with the
+actor and target usernames; a disabled user's login names the admin's
+reason; deleting the actor or the target keeps the row readable.
+
+**Notes**:
+
+---
+
+## Milestone 26: Login attempt throttling and lockout (priority 3 of 12)
+
+Item 3 of the review. Login is only limited by the global `120/min` per
+IP, so one password can be guessed against every admin account from one
+machine, and a distributed attempt is slowed by nothing at all.
+
+**Approach**: count failures per submitted username in a `LoginAttempt`
+table (`username` unique, `failedCount`, `lockedUntil`, `updatedAt`), not
+on `User`: an unknown username must lock too, otherwise the lockout itself
+reveals which accounts exist. After 5 failures lock for
+`min(30 * 2^(n - 5), 900)` seconds and refuse with
+`429 Too many attempts. Try again in 1 minute.` before the hash check,
+resetting on success. Add a per-route
+`@Throttle({ default: { limit: 10, ttl: 60_000 } })` to login, register
+and recover, and count wrong recovery codes the same way. A nightly prune
+job drops rows untouched for 30 days.
+
+- [ ] Migration: `LoginAttempt` (`username` unique, `failedCount`,
+      `lockedUntil`, `updatedAt`)
+- [ ] `login`: a locked username answers `429` before the hash check; a
+      wrong password increments and sets `lockedUntil`; success deletes
+      the row in the same write as the session
+- [ ] The same counter for `recover` (a wrong or used code)
+- [ ] `@Throttle` on login, register and recover; the global guard keeps
+      its own limit
+- [ ] Nightly prune plus a README note
+- [ ] Specs: 5 failures then `429`; the lock expires and the correct
+      password works again; success clears the count; an unknown username
+      locks with the same body as a real one
+- [ ] Live probe: 6 wrong passwords, then `429`, then the correct password
+      during the lock `429` and after expiry `201`
+
+**Acceptance**: six wrong attempts on one username answer `429` with the
+remaining time; the correct password works again once the lock expires;
+an unknown username behaves exactly like a real one.
+
+**Notes**:
+
+---
+
+## Milestone 27: Reversible user deletion (priority 4 of 12)
+
+Item 4 of the review. `DELETE /api/admin/users/:id` cascades accounts,
+games, analyses and cards away in one statement, and the only guard is a
+`window.confirm`. `disabled` already covers suspension, so the
+destructive path should be archived and recoverable for a while.
+
+**Approach**: `User.deletedAt` becomes the delete: the row and its data
+stay, login and the guard refuse it, the default list hides it, and a
+nightly job hard-deletes rows older than `DELETED_USER_TTL_DAYS` (30).
+The request must name the target,
+`DELETE /api/admin/users/:id?confirm=<username or email>`, so a stale page
+or a wrong id cannot delete someone else. `POST :id/restore` clears
+`deletedAt` inside the window. Keep `disabled` for suspension and
+document the difference: suspend is immediate and reversible, delete is
+archived and purged.
+
+- [ ] Migration: `User.deletedAt` (nullable, indexed)
+- [ ] `DELETE` requires `?confirm=` matching the username or email,
+      otherwise `400 Type the username to confirm.`
+- [ ] Delete sets `deletedAt`; restore clears it; both write an audit row
+      from M25
+- [ ] Login, `AuthGuard` and the socket handshake refuse an archived
+      account with the existing `403`
+- [ ] `purge-deleted-users` script plus a nightly cron, TTL from config
+- [ ] Admin specs updated: delete no longer cascades at request time,
+      restore works, a confirm mismatch is a `400`
+- [ ] Live probe: wrong confirm `400`, the handle `200`, login `403`,
+      restore `200`, login `201`
+
+**Acceptance**: deleting a user with the typed handle archives them,
+their games stay, their login is refused, and restore brings the row
+back; the purge script removes a row past the window.
+
+**Notes**:
+
+---
+
+## Milestone 28: Admin filters, stats and user detail (priority 6 to 8 of 12)
+
+Items 6, 7 and 8 of the review. The list searches free text only, the
+page opens on a bare table, and a disable or delete decision is made from
+a username and an email.
+
+**Approach**: extend the existing keyset list rather than adding a second
+one: `role` and `status` (`active|disabled|archived|all`) join the where
+clause and the cursor still works because the ordering does not change.
+`all` is explicit so the default stays the smallest set. Stats come from
+`count` and `groupBy` in one read-only transaction. Detail is one row plus
+its counts and audit trail, and `User.lastLoginAt` is written on a
+successful login so the detail has a support-relevant fact.
+
+- [ ] `ListAdminUsersDto` gains `role` and `status`
+- [ ] `GET /api/admin/stats`: total, active, disabled, archived, admins,
+      signups in the last 7 and 30 days
+- [ ] `GET /api/admin/users/:id`: profile, `lastLoginAt`, linked accounts,
+      games, analyses by status, goals active/done and audit rows
+- [ ] `User.lastLoginAt` set in the login write (and after the 2FA step
+      in M29)
+- [ ] Specs: role filter, status filter, filter plus cursor, stats
+      counts, detail shape
+- [ ] Swagger and the README API table
+
+**Acceptance**: an admin filters to disabled players and pages through
+them; the page opens with real counts; a detail row answers last login,
+games and that user's audit history.
+
+**Notes**:
+
+---
+
+## Milestone 29: TOTP two-factor for admins (priority 9 of 12)
+
+Item 9 of the review. One stolen admin password can disable every user in
+the app, and nothing beyond that password guards the role.
+
+**Approach**: implement RFC 6238 in `src/auth/totp.ts` with `node:crypto`
+(HMAC-SHA1, 30s step, 6 digits, plus or minus one step window) rather
+than adding a dependency, and test it against the RFC vectors. Store the
+secret encrypted with AES-256-GCM under `TOTP_SECRET_KEY` (env only,
+documented in `.env.example`). Login splits in two: a correct password
+for an enrolled user answers `200 { mfaRequired: true, challengeToken }`
+(5 minutes, single use, signed with the same key), then
+`POST /auth/login/totp` issues the session. Enrollment is session
+authenticated and answers the secret and otpauth URL once. Policy is one
+env flag, `ADMIN_MFA_REQUIRED`: when on, an admin without 2FA can still
+sign in but `/api/admin/*` answers
+`403 Set up two-factor authentication first.`, so the flag can never lock
+out the admins who still have to enroll.
+
+- [ ] `totp.ts` plus `totp.spec.ts` (RFC vectors, window, reuse refusal)
+- [ ] Migration: `User.totpSecret` (encrypted), `User.totpEnabledAt`,
+      `TotpRecoveryCode` (hashed, single use)
+- [ ] `POST /auth/2fa/start`, `/confirm` (10 recovery codes, shown once),
+      `/disable` (password plus code)
+- [ ] Login challenge and `POST /auth/login/totp`; a recovery code is
+      accepted once in place of a TOTP code
+- [ ] `ADMIN_MFA_REQUIRED` gates `/api/admin/*` with the enrollment `403`
+- [ ] Specs plus a live probe: enroll, challenge, wrong code, recovery
+      code, disable
+
+**Acceptance**: an admin enrolls, signs out and is asked for a code after
+the password; a wrong code is refused; a recovery code works once; the
+API refuses admin routes until enrollment when the flag is on.
+
+**Notes**:
+
+---
+
+## Milestone 30: Invite-only registration (priority 11 of 12)
+
+Item 11 of the review, and the lowest priority: it only matters if open
+signup becomes a problem. There is no mailer in this app, so an invite
+code keeps email out of it.
+
+**Approach**: `Invite` rows with a unique code, a note and the creator;
+`REGISTRATION_MODE=open|invite` (default `open`). In invite mode
+`register` requires `invite` and claims the row atomically
+(`updateMany where usedAt: null`), answering
+`400 That invite code is invalid or already used.` for a used code and an
+unknown one alike.
+
+- [ ] Migration: `Invite` model
+- [ ] `GET /api/admin/invites` and `POST /api/admin/invites` (with a
+      note), `DELETE /api/admin/invites/:id` to revoke an unused code
+- [ ] `RegisterDto.invite`, claimed only in invite mode
+- [ ] Specs: open mode ignores the field, invite mode refuses a used code,
+      two parallel registrations with one code create one account
+- [ ] `.env.example` and the README
+
+**Acceptance**: with invite mode on, a registration without a code is a
+`400`, one with a fresh code creates the account, and the same code
+cannot be used twice.
+
+**Notes**:
+
+---
+
+## Milestone 31: Bot archives are not synced accounts
+
+A username typed into "Play like a player" imported its newest games into a
+shared `PlatformAccount`, the same row a linked account uses. The games
+stayed out of the library only because that row had no owner, and the
+build's analysis of them still wrote the caller's progress row and review
+cards, so a rival's games leaked into the player's repertoire. The
+usernames are only for building bots.
+
+**Approach**: mark the row instead of inferring it. `PlatformAccount.purpose`
+separates a linked account (`SYNCED`) from the bot archive (`BOT`), and
+`GameAnalysis.origin` separates a run over the player's archive (`GAME`)
+from a bot build (`BOT`). Bot imports go through
+`findOrCreateBotArchive`, every account read selects `SYNCED` only, and a
+`BOT` run skips the progress rollup and the review queue, with
+`ReviewService.captureFromAnalysis` refusing a `BOT` row as a second line
+of defence. The migration marks existing shared rows, labels the analyses
+that already ran over them, and deletes the cards those builds created.
+
+- [x] `AccountPurpose` (`SYNCED`, `BOT`) on `PlatformAccount` and
+      `AnalysisOrigin` (`GAME`, `BOT`) on `GameAnalysis`; migration
+      `20261204171132_bot_archive_purpose` backfills shared rows, labels
+      their analyses and deletes the leaked review cards.
+- [x] `PlatformsService.findOrCreateBotArchive` writes `purpose: BOT` (and
+      flips a pre-marker shared row), `linkAccount` writes `SYNCED`, and
+      `importRecentGames` uses the bot archive instead of the shared one.
+- [x] `listAccounts` selects `purpose: SYNCED`, and a bot profile's own
+      account lookup adds the same filter, so a bot archive row is never
+      treated as one of the caller's accounts.
+- [x] `AnalysisService.start`/`run` take an `origin` (default `GAME`), store
+      it on create and on the `RUNNING` update, and only a `GAME` run calls
+      `snapshotAfterChange` or `captureFromAnalysis`; the build passes
+      `BOT` (`player-profile.service.ts`).
+- [x] `ReviewService.captureFromAnalysis` returns 0 for a non-`GAME` row.
+- [x] Frontend copy (`BotGame.tsx`): the build hint and the delete
+      confirmation say the imported games stay in the bot archive and out of
+      the library.
+- [x] Specs: bot archive create/upsert shape, `SYNCED`-only account list,
+      `BOT` run writes no snapshot, `BOT` analysis creates no cards, and the
+      build starts its analyses with `BOT`.
+
+**Acceptance**: building a bot from a rival username creates no linked
+account and no library row: Settings, the library, progress, the repertoire
+and the dashboard show nothing from it, and no review card can be created
+from those games.
+
+**Notes** (2026-12-04, implementation):
+- The column is on `PlatformAccount`, not a second archive table: `Game`
+  needs an account row, and the M20 shared archive is exactly the bot
+  archive once it is marked. `scopeKey = shared` plus `purpose = BOT` is the
+  bot archive; `userId`, `scopeKey` and the unique key are unchanged.
+- Isolation has two layers: the existing reads filter
+  `account: { userId }` (a shared row has no owner), and the marker makes
+  that explicit, so a future read cannot list a bot archive by accident.
+  `listAccounts` and the profile's `ownAccount` lookup now say
+  `purpose: SYNCED` too.
+- The real leak was the analysis side effect, not the row: a bot build ran
+  `analysis.start(game.id, 12, userId)` over shared games, and completion
+  called `snapshotAfterChange(owner, playedAt)` and
+  `captureFromAnalysis`. Both are now gated on `origin === 'GAME'`, and the
+  review service refuses a `BOT` row so a rehydrated or re-run row cannot
+  create cards later either.
+- `origin` is written on every run (`start` PENDING create/update, the
+  `RUNNING` update), so the decision matches the latest run rather than the
+  first one. A bot build re-running a game a player analysed as `GAME`
+  changes it to `BOT`, which is the safe direction.
+- The migration's card cleanup is a one-time repair of cards the earlier
+  code already queued; the guard prevents new ones.
+- Checks: `prisma migrate dev` 0 (applied and generated), `npm run build` 0,
+  `npm test` 388/388 across 43 suites, `npm run lint` 0; frontend `tsc` 0,
+  `vitest BotGame.test.tsx` 20/20, `eslint` 0.
+- Not verified live: this dev database has no shared accounts (0 `BOT` rows,
+  0 shared games before and after), so the backfill was a no-op here and no
+  real bot build was run against the new marker; isolation is covered by
+  the unit tests above, not by an end-to-end build.

@@ -146,9 +146,12 @@ export class PlayerProfileService {
 
     hooks.stage?.('searching', `Looking for ${username} in your archive`);
 
+    // Only a linked account counts as the caller's own archive; the bot
+    // archive row for the same username is not one of their accounts.
     const ownAccount = await this.prisma.platformAccount.findFirst({
       where: {
         scopeKey: userId,
+        purpose: 'SYNCED',
         username: { equals: username, mode: 'insensitive' },
       },
       select: { id: true },
@@ -236,7 +239,12 @@ export class PlayerProfileService {
     let queued = 0;
     for (const game of pending) {
       try {
-        await this.analysis.start(game.id, PROFILE_ANALYSIS_DEPTH, userId);
+        await this.analysis.start(
+          game.id,
+          PROFILE_ANALYSIS_DEPTH,
+          userId,
+          'BOT',
+        );
         queued += 1;
       } catch (err) {
         // A refused start (already running, rate limit) must not fail the

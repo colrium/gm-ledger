@@ -756,7 +756,7 @@ export function BotGame() {
 													<div className="flex flex-wrap items-center gap-2">
 														<Message kind="err">
 															Delete {bot.label}? The games imported for it stay
-															in your archive.
+															in the bot archive, not in your library.
 														</Message>
 														<Button
 															size="sm"
@@ -814,8 +814,9 @@ export function BotGame() {
 									<p className="text-xs text-dim">
 										Copies opening choices and a measured error rate from
 										the player&apos;s public games. The newest five are imported
-										when none are in your archive. Not a real person&apos;s
-										exact play.
+										when none are in your archive, into a bot archive that stays
+										out of your library, progress and repertoire. Not a real
+										person&apos;s exact play.
 									</p>
 									{build.error && <Message kind="err">{build.error}</Message>}
 									{buildJob && !buildJob.done && (

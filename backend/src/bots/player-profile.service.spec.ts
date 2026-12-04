@@ -233,7 +233,9 @@ describe('PlayerProfileService.build', () => {
 
     expect(queued).toBe(30);
     expect(analysis.start).toHaveBeenCalledTimes(30);
-    expect(analysis.start).toHaveBeenCalledWith('game_0', 12, 'user_1');
+    // A bot build's runs are marked BOT, so they never write the player's
+    // progress row or review queue from a rival's games.
+    expect(analysis.start).toHaveBeenCalledWith('game_0', 12, 'user_1', 'BOT');
   });
 
   it('never analyses private (token-imported) rival games', async () => {

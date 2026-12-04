@@ -179,6 +179,7 @@ describe('ReviewService.captureFromAnalysis', () => {
     game?: Record<string, unknown>;
     moves?: Record<string, unknown>[];
     existing?: { positionKey: string }[];
+    origin?: string;
   }) {
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
     const prisma = {
@@ -187,6 +188,7 @@ describe('ReviewService.captureFromAnalysis', () => {
           id: 'an_1',
           userId: 'user_1',
           status: 'COMPLETED',
+          origin: overrides.origin ?? 'GAME',
           game: {
             whiteUsername: 'anna',
             blackUsername: 'bob',
@@ -244,6 +246,12 @@ describe('ReviewService.captureFromAnalysis', () => {
     const { service, createMany } = captureService({
       game: { whiteUsername: 'bob', blackUsername: 'carl' },
     });
+    expect(await service.captureFromAnalysis('an_1')).toBe(0);
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('creates nothing for a bot build over the bot archive', async () => {
+    const { service, createMany } = captureService({ origin: 'BOT' });
     expect(await service.captureFromAnalysis('an_1')).toBe(0);
     expect(createMany).not.toHaveBeenCalled();
   });

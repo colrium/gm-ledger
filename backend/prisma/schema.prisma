@@ -13,10 +13,14 @@ datasource db {
 /// A chess platform account linked to a GML user (chess.com or Lichess).
 model PlatformAccount {
   id          String   @id @default(cuid())
-  /// Owner of the account; null for a shared archive every user may read.
+  /// Owner of the account; null for the bot archive every user may read.
   userId      String?
-  /// Scope key: the owner id, or `shared` for a shared import archive.
+  /// Scope key: the owner id, or `shared` for the bot-only archive.
   scopeKey    String
+  /// `SYNCED` is a linked account (Settings, library, progress); `BOT` is
+  /// the bot archive a "play like a player" build imports into, read only
+  /// by that build and never by a library, progress or repertoire read.
+  purpose     AccountPurpose @default(SYNCED)
   platform    Platform
   username    String
   externalId  String?
@@ -111,6 +115,9 @@ model GameAnalysis {
   gameId      String   @unique
   userId      String
   status      AnalysisStatus @default(PENDING)
+  /// `BOT` runs belong to a bot build over the bot archive: they never
+  /// write the player's progress row or review queue.
+  origin      AnalysisOrigin @default(GAME)
   depth       Int      @default(18)
   /// Engine build that produced the run (`id name` from UCI).
   engineVersion String?
@@ -390,6 +397,18 @@ model PlayerProfile {
 enum UserRole {
   USER
   ADMIN
+}
+
+/// What a platform account is for: a linked account or a bot archive row.
+enum AccountPurpose {
+  SYNCED
+  BOT
+}
+
+/// What a run is for: the player's own game or a bot build over the archive.
+enum AnalysisOrigin {
+  GAME
+  BOT
 }
 
 enum Platform {

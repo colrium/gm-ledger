@@ -5,6 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { AnalysisOrigin } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { withoutAccountSecret } from '../common/public-account';
 import { EngineService } from '../engine/engine.service';
@@ -33,7 +34,12 @@ export class AnalysisService {
   ) {}
 
   /** Queue a game for analysis (creates a PENDING record). */
-  async enqueue(gameId: string, depth = 16, userId?: string) {
+  async enqueue(
+    gameId: string,
+    depth = 16,
+    userId?: string,
+    origin: AnalysisOrigin = 'GAME',
+  ) {
     const game = await this.games.findOne(gameId);
     this.assertOwner(game, userId);
     return this.prisma.gameAnalysis.create({
@@ -41,6 +47,7 @@ export class AnalysisService {
         gameId: game.id,
         userId: this.runOwner(game, userId),
         depth,
+        origin,
         status: 'PENDING',
       },
     });
@@ -52,7 +59,12 @@ export class AnalysisService {
    * `GET /api/analysis/:gameId` or the `game:{gameId}` socket room instead of
    * holding a request open for the length of a full-game engine search.
    */
-  async start(gameId: string, depth = 16, userId?: string) {
+  async start(
+    gameId: string,
+    depth = 16,
+    userId?: string,
+    origin: AnalysisOrigin = 'GAME',
+  ) {
     const game = await this.games.findOne(gameId);
     this.assertOwner(game, userId);
 
@@ -82,6 +94,7 @@ export class AnalysisService {
             data: {
               status: 'PENDING',
               depth,
+              origin,
               // The previous run's numbers belong to a run that is no longer
               // the current answer; a fresh one replaces them (or fails
               // honestly).
@@ -99,6 +112,7 @@ export class AnalysisService {
             gameId: game.id,
             userId: this.runOwner(game, userId),
             depth,
+            origin,
             status: 'PENDING',
           },
         });
@@ -112,7 +126,7 @@ export class AnalysisService {
     // background failure is recorded on the row by runInner's catch path.
     void this.queue
       .enqueue(gameId, (signal) =>
-        this.runInner(gameId, depth, userId, signal),
+        this.runInner(gameId, depth, userId, signal, origin),
       )
       .catch((err) =>
         this.logger.warn(
@@ -139,9 +153,14 @@ export class AnalysisService {
    * Jobs are serialized through the in-process queue and coalesced per
    * gameId; progress streams to the `game:{gameId}` socket room.
    */
-  async run(gameId: string, depth = 16, userId?: string) {
+  async run(
+    gameId: string,
+    depth = 16,
+    userId?: string,
+    origin: AnalysisOrigin = 'GAME',
+  ) {
     return this.queue.enqueue(gameId, (signal) =>
-      this.runInner(gameId, depth, userId, signal),
+      this.runInner(gameId, depth, userId, signal, origin),
     );
   }
 
@@ -157,6 +176,7 @@ export class AnalysisService {
     depth: number,
     userId?: string,
     signal?: AbortSignal,
+    origin: AnalysisOrigin = 'GAME',
   ) {
     const game = await this.games.findOne(gameId);
     this.assertOwner(game, userId);
@@ -181,7 +201,7 @@ export class AnalysisService {
 
     	    await this.prisma.gameAnalysis.update({
 	      where: { id: analysis.id },
-	      data: { status: 'RUNNING', depth },
+	      data: { status: 'RUNNING', depth, origin },
 	    });
 
 	    try {
@@ -229,18 +249,23 @@ export class AnalysisService {
       });
 
       this.events.emitComplete(gameId, completed);
-      // A completed review is the moment the user has real numbers to chart.
-      // Best-effort and not awaited: the queue must not wait on (or fail
-      // because of) the dashboard rollup. The game's day is passed so only the
-      // row it affects is rebuilt, not the whole archive.
-      void this.progress.snapshotAfterChange(owner, game.playedAt);
-      // A completed review is also the moment its mistakes become a review
-      // queue. Best effort: a card failure must not fail the run.
-      void this.review?.captureFromAnalysis(analysis.id).catch((err) =>
-        this.logger.warn(
-          `Review cards for analysis ${analysis.id} failed: ${(err as Error).message}`,
-        ),
-      );
+      // A bot build reads a rival's public games from the bot archive. It
+      // must not write the player's own progress row or review queue from
+      // those games, so only a run over the player's own archive rolls up.
+      if (origin === 'GAME') {
+        // A completed review is the moment the user has real numbers to
+        // chart. Best-effort and not awaited: the queue must not wait on (or
+        // fail because of) the dashboard rollup. The game's day is passed so
+        // only the row it affects is rebuilt, not the whole archive.
+        void this.progress.snapshotAfterChange(owner, game.playedAt);
+        // A completed review is also the moment its mistakes become a review
+        // queue. Best effort: a card failure must not fail the run.
+        void this.review?.captureFromAnalysis(analysis.id).catch((err) =>
+          this.logger.warn(
+            `Review cards for analysis ${analysis.id} failed: ${(err as Error).message}`,
+          ),
+        );
+      }
       return completed;
     } catch (err) {
       // A stopped run must stand on its own: drop the previous run's move rows

@@ -307,7 +307,7 @@ describe('AnalysisService.findOne (stale runs)', () => {
 });
 
 describe('AnalysisService.run (snapshot after completion)', () => {
-  it('records a progress snapshot for the game owner once the run completes', async () => {
+  it('records a progress snapshot only for a run over the owner archive', async () => {
     const tx = {
       moveAnalysis: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -374,5 +374,11 @@ describe('AnalysisService.run (snapshot after completion)', () => {
 
     // The analysed game's day lets the rollup rebuild one row instead of all.
     expect(snapshotAfterChange).toHaveBeenCalledWith('user_1', playedAt);
+
+    // A bot build reads a rival's public games from the bot archive: those
+    // games are not the player's day and must not move their progress row.
+    snapshotAfterChange.mockClear();
+    await service.run('game_1', 16, 'user_1', 'BOT');
+    expect(snapshotAfterChange).not.toHaveBeenCalled();
   });
 });

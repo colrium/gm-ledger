@@ -50,26 +50,42 @@ export class PlatformsService {
     private readonly progress: ProgressService,
   ) {}
 
-  /** Ensure a PlatformAccount row exists for (userId, platform, username). */
+  /** Ensure a linked PlatformAccount row exists for the caller's username. */
   async linkAccount(userId: string, platform: PlatformName, username: string) {
     return this.prisma.platformAccount.upsert({
       where: { scopeKey_platform_username: { scopeKey: userId, platform, username } },
-      create: { userId, scopeKey: userId, platform, username },
+      create: {
+        userId,
+        scopeKey: userId,
+        platform,
+        username,
+        purpose: 'SYNCED',
+      },
       update: {},
     });
   }
 
   /**
-   * The ownerless archive a bot build imports into. One row per
-   * (platform, username), read by every user and never tagged to an account.
+   * The bot archive a "play like a player" build imports into. It is
+   * deliberately not a linked account: `purpose` is `BOT`, it has no owner,
+   * it is never synced, and every account read selects `SYNCED` rows only,
+   * so these games cannot appear in Settings, the library, progress, the
+   * repertoire or the dashboard.
    */
-  findOrCreateSharedAccount(platform: PlatformName, username: string) {
+  findOrCreateBotArchive(platform: PlatformName, username: string) {
     return this.prisma.platformAccount.upsert({
       where: {
         scopeKey_platform_username: { scopeKey: SHARED_SCOPE, platform, username },
       },
-      create: { userId: null, scopeKey: SHARED_SCOPE, platform, username },
-      update: {},
+      create: {
+        userId: null,
+        scopeKey: SHARED_SCOPE,
+        platform,
+        username,
+        purpose: 'BOT',
+      },
+      // A row imported before the marker existed is the bot archive too.
+      update: { purpose: 'BOT' },
     });
   }
 
@@ -79,7 +95,7 @@ export class PlatformsService {
    */
   async listAccounts(userId: string, take = 20) {
     const accounts = await this.prisma.platformAccount.findMany({
-      where: { userId },
+      where: { userId, purpose: 'SYNCED' },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: Math.min(Math.max(Math.trunc(take), 1), 50),
       include: { _count: { select: { games: true } } },
@@ -277,7 +293,7 @@ export class PlatformsService {
         return { platform, imported: 0, skipped: games.length };
       }
 
-      const account = await this.findOrCreateSharedAccount(platform, username);
+      const account = await this.findOrCreateBotArchive(platform, username);
       let imported = 0;
       let skipped = 0;
       for (const game of newest) {

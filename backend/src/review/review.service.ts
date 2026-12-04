@@ -104,6 +104,9 @@ export class ReviewService {
       },
     });
     if (!analysis || analysis.status !== 'COMPLETED') return 0;
+    // A bot build analyses a rival's public games from the bot archive. Those
+    // positions are not the player's repertoire, so they never become cards.
+    if (analysis.origin !== 'GAME') return 0;
     const game = analysis.game;
     const color = playerColorFor(game, game.account.username);
     if (!color) return 0;

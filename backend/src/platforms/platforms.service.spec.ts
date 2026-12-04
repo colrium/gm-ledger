@@ -118,8 +118,11 @@ describe('PlatformsService account management', () => {
 
     const rows = await svc.listAccounts('u1');
 
+    // The bot archive is not a linked account, so Settings never lists it.
     expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: 'u1' } }),
+      expect.objectContaining({
+        where: { userId: 'u1', purpose: 'SYNCED' },
+      }),
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -129,6 +132,31 @@ describe('PlatformsService account management', () => {
       hasToken: true,
     });
     expect('lichessToken' in rows[0]).toBe(false);
+  });
+
+  it('imports a bot build into the bot archive, not a linked account', async () => {
+    const upsert = jest.fn().mockResolvedValue({ id: 'acc-bot' });
+    const svc = makeServiceWith({ platformAccount: { upsert } });
+
+    await svc.findOrCreateBotArchive('CHESS_COM', 'rival');
+
+    expect(upsert).toHaveBeenCalledWith({
+      where: {
+        scopeKey_platform_username: {
+          scopeKey: 'shared',
+          platform: 'CHESS_COM',
+          username: 'rival',
+        },
+      },
+      create: {
+        userId: null,
+        scopeKey: 'shared',
+        platform: 'CHESS_COM',
+        username: 'rival',
+        purpose: 'BOT',
+      },
+      update: { purpose: 'BOT' },
+    });
   });
 
   it('reports an account the caller does not own as not found', async () => {

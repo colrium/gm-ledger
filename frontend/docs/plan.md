@@ -1330,6 +1330,14 @@ deletes it; a shared bot is visible but has no edit controls.
   tests, so the polling fallback itself was not exercised: do that with the
   backend stopped if the socket subscribe path changes.
 
+**Notes** (2026-12-04, bot archive copy): the "Play like a player" hint and
+  the delete confirmation no longer say a bot's imported games stay "in your
+  archive". Backend M31 imports them into a bot archive that is not a linked
+  account, so the copy now says they stay in the bot archive and out of the
+  library. No logic changed on this side; checks: `tsc` 0, `vitest
+  BotGame.test.tsx` 20/20 (the delete test matches the new wording),
+  `eslint BotGame.tsx` 0.
+
 ---
 
 ## Milestone 19: Refresh and retry on /progress
@@ -1598,3 +1606,124 @@ in; a player who visits `/admin` sees "Admins only" and no user data.
 - The dev server on 3000 still holds `.next/dev/lock`, so the checks ran
   from a throwaway copy (`frontend-build-check`) on port 3002; the copy and
   the server were removed afterwards.
+
+---
+
+## Milestone 25: Bulk actions, filters and stats on /admin (priority 5 to 7 of 12)
+
+Items 5, 6 and 7 of the review. One-row actions are fine for three users
+and nothing on the page answers "show me disabled accounts". These land
+after backend M27 and M28, which add the status filter and the stats
+endpoint; the role and status selects can ship against the current list
+first and simply return no extra rows.
+
+**Approach**: the list call gains `role` and `status`, so the filter bar
+is two selects beside the search. Every filter change is a fresh first
+page, exactly like a search, so a cursor cannot leak across filters.
+Selection is per page and clears on a search or filter change. Bulk
+actions loop the existing single-row `PATCH` and replace each row from its
+response, so the server keeps one row per request; a failure is reported
+for that row and the rest continue. Stats render from
+`GET /api/admin/stats`.
+
+- [ ] `listUsers` gains `role` and `status`; `getStats()` added
+- [ ] Filter bar: role (All/Admin/Player) and status
+      (All/Active/Disabled/Archived), each resetting the cursor
+- [ ] Stats header: total, active, disabled and admins, hidden when the
+      call fails rather than shown as zeros
+- [ ] Selection column plus an "N selected" bar with Disable, Enable and
+      Delete, disabled when nothing is selected
+- [ ] Bulk delete uses the typed confirm from M26 and names the count
+- [ ] Tests: a filter change resets the cursor, selection builds the
+      right set, stats render and a failed stats call hides the header
+
+**Acceptance**: an admin filters to disabled players, selects three,
+disables them in one pass, and the header shows real counts; a player
+never reaches any of it.
+
+**Notes**:
+
+---
+
+## Milestone 26: Typed delete confirmation, detail drawer and disable reasons (priority 4, 8, 10 and 12 of 12)
+
+Items 4, 8, 10 and 12 of the review, on the client side. The delete
+dialog is the one destructive control that was never exercised in a
+browser, and a delete currently shows a `window.confirm` that cannot
+carry a name the admin has to reproduce.
+
+**Approach**: one `ConfirmDialog` (the existing `Modal` plus an `Input`)
+replaces `window.confirm`, requires the exact username, and sends the
+matching `?confirm=` the backend now asks for. The same dialog serves
+bulk deletes. The detail drawer fetches `GET /api/admin/users/:id` when it
+opens and renders profile, last login, counts and audit rows, with
+Restore for an archived row. The login refusal already carries the
+backend's reason, so the form shows that message unchanged and
+`AccountPanel` shows the archived or disabled state.
+
+- [ ] `ConfirmDialog` requires the typed handle, wrong text keeps Delete
+      disabled, and the call sends `confirm`
+- [ ] Detail drawer with loading, error, counts, audit rows and Restore
+- [ ] Delete copy names what is archived and the purge window
+- [ ] Login and `AccountPanel` show the backend's disabled reason when
+      present
+- [ ] Browser check, once: open the dialog, type a wrong handle, then the
+      right one and delete (the item 10 gap)
+- [ ] Tests: typed confirm gating, detail fetch on open, restore call
+
+**Acceptance**: Delete opens a dialog that names the user and stays
+disabled until the handle matches; the row disappears only after the
+success; a detail row shows last login, counts and the audit trail.
+
+**Notes**:
+
+---
+
+## Milestone 27: Two-factor enrollment in Account (priority 9 of 12)
+
+Item 9 of the review, after backend M29. One admin password currently
+disables every user, and there is no second factor.
+
+**Approach**: manual secret entry instead of a QR image: the app has no
+QR dependency, and every authenticator app accepts a typed base32 secret.
+Show the otpauth link as a fallback and the recovery codes once with a
+copy button. When `ADMIN_MFA_REQUIRED` is on, the Admin page shows a
+banner linking to the section instead of a dead end on `403`.
+
+- [ ] `app/lib/twoFactor.ts`: start, confirm, disable, and the challenge
+      step needed to resend a code after login
+- [ ] Account section: secret, otpauth link, 6-digit confirm, recovery
+      codes shown once, disable (password plus code)
+- [ ] The login form asks for a code when the response is
+      `{ mfaRequired: true }`
+- [ ] Admin banner when required and not yet enrolled
+- [ ] Tests: confirm gating, codes shown once, disable call, challenge
+      step
+
+**Acceptance**: an admin enrolls from Account, signs out, is asked for a
+code after the password, and signs in with it; a recovery code works
+once.
+
+**Notes**:
+
+---
+
+## Milestone 28: Invite codes (priority 11 of 12)
+
+Item 11 of the review, and only if backend M30 lands. There is no mailer,
+so the panel issues codes an admin can hand out.
+
+**Approach**: a small panel on `/admin` above the user table: create with
+a note, copy the code, revoke an unused one. The signup form gains an
+invite field only when registration mode is invite, which the backend
+reports on a public config read rather than the client guessing.
+
+- [ ] `app/lib/invites.ts`: list, create, revoke
+- [ ] Admin panel: create, copy, revoke, unused rows only
+- [ ] Signup invite field when invite mode is on
+- [ ] Tests: create body, revoke call, signup sends the code
+
+**Acceptance**: an admin creates a code, a new account registers with it,
+and the same code is refused a second time.
+
+**Notes**:

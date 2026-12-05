@@ -27,9 +27,26 @@ export interface AdminUsersPage {
 	nextCursor: string | null;
 }
 
+export type AdminStatus = "active" | "disabled" | "archived" | "all";
+
 export interface AdminUserFilter {
 	query?: string;
 	cursor?: string;
+	/** Omitted lists both roles. */
+	role?: AdminRole;
+	/** Omitted lists active and disabled; `all` includes archived. */
+	status?: AdminStatus;
+}
+
+/** Overview counts; `archived` is the subset awaiting the purge. */
+export interface AdminStats {
+	total: number;
+	active: number;
+	disabled: number;
+	archived: number;
+	admins: number;
+	signupsLast7Days: number;
+	signupsLast30Days: number;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -63,8 +80,15 @@ export function listUsers(filter: AdminUserFilter = {}): Promise<AdminUsersPage>
 	const params = new URLSearchParams();
 	if (filter.query) params.set("query", filter.query);
 	if (filter.cursor) params.set("cursor", filter.cursor);
+	if (filter.role) params.set("role", filter.role);
+	if (filter.status) params.set("status", filter.status);
 	const suffix = params.toString() ? `?${params.toString()}` : "";
 	return request<AdminUsersPage>(`/api/admin/users${suffix}`);
+}
+
+/** Overview counts; hidden by the page when this call fails. */
+export function getStats(): Promise<AdminStats> {
+	return request<AdminStats>("/api/admin/stats");
 }
 
 /** Change a role, disable or re-enable; answers the updated row. */

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 	listUsers: vi.fn(),
 	updateUser: vi.fn(),
 	deleteUser: vi.fn(),
+	getStats: vi.fn(),
 }));
 
 vi.mock("@/app/hooks/useSession", () => ({
@@ -26,6 +27,7 @@ vi.mock("@/app/lib/admin", () => ({
 	listUsers: mocks.listUsers,
 	updateUser: mocks.updateUser,
 	deleteUser: mocks.deleteUser,
+	getStats: mocks.getStats,
 }));
 
 function user(overrides: Record<string, unknown> = {}) {
@@ -56,6 +58,16 @@ describe("admin page", () => {
 		mocks.listUsers.mockReset();
 		mocks.updateUser.mockReset();
 		mocks.deleteUser.mockReset();
+		mocks.getStats.mockReset();
+		mocks.getStats.mockResolvedValue({
+			total: 2,
+			active: 2,
+			disabled: 0,
+			archived: 0,
+			admins: 1,
+			signupsLast7Days: 2,
+			signupsLast30Days: 2,
+		});
 	});
 
 	it("refuses a player without asking the API", () => {
@@ -113,8 +125,151 @@ describe("admin page", () => {
 		await userEvent.type(search, "verify");
 
 		await waitFor(
-			() => expect(mocks.listUsers).toHaveBeenLastCalledWith({ query: "verify" }),
+			() =>
+				expect(mocks.listUsers).toHaveBeenLastCalledWith({
+					query: "verify",
+					role: undefined,
+					status: "all",
+				}),
 			{ timeout: 3000 },
+		);
+	});
+
+	it("resets a fresh first page when a filter changes", async () => {
+		signIn("ADMIN");
+		mocks.listUsers.mockResolvedValue({
+			data: [user({ id: "user-2", username: "verify-signup-1205" })],
+			nextCursor: null,
+		});
+
+		render(<AdminPage />);
+		await screen.findByTestId("admin-user-user-2");
+
+		await userEvent.selectOptions(
+			screen.getByLabelText("Filter by role"),
+			"ADMIN",
+		);
+		await waitFor(
+			() =>
+				expect(mocks.listUsers).toHaveBeenLastCalledWith({
+					query: undefined,
+					role: "ADMIN",
+					status: "all",
+				}),
+			{ timeout: 3000 },
+		);
+
+		await userEvent.selectOptions(
+			screen.getByLabelText("Filter by status"),
+			"disabled",
+		);
+		await waitFor(
+			() =>
+				expect(mocks.listUsers).toHaveBeenLastCalledWith({
+					query: undefined,
+					role: "ADMIN",
+					status: "disabled",
+				}),
+			{ timeout: 3000 },
+		);
+	});
+
+	it("shows real counts and hides the header when the call fails", async () => {
+		signIn("ADMIN");
+		mocks.listUsers.mockResolvedValue({ data: [user()], nextCursor: null });
+		mocks.getStats.mockResolvedValue({
+			total: 7,
+			active: 6,
+			disabled: 1,
+			archived: 1,
+			admins: 2,
+			signupsLast7Days: 3,
+			signupsLast30Days: 7,
+		});
+
+		const { unmount } = render(<AdminPage />);
+		const counts = await screen.findByLabelText("User counts");
+		expect(within(counts).getByText("7")).toBeInTheDocument();
+		expect(within(counts).getByText("6")).toBeInTheDocument();
+
+		unmount();
+		mocks.getStats.mockRejectedValue(new Error("stats are down"));
+		render(<AdminPage />);
+		await screen.findByTestId("admin-user-user-1");
+		await waitFor(() =>
+			expect(screen.queryByLabelText("User counts")).not.toBeInTheDocument(),
+		);
+	});
+
+	it("collects selected rows and disables them in one pass", async () => {
+		signIn("ADMIN");
+		mocks.listUsers.mockResolvedValue({
+			data: [
+				user({ id: "user-1", username: "alex" }),
+				user({ id: "user-2", username: "blair" }),
+			],
+			nextCursor: null,
+		});
+		mocks.updateUser.mockImplementation((id: string) =>
+			Promise.resolve(user({ id, disabled: true })),
+		);
+
+		render(<AdminPage />);
+		await screen.findByTestId("admin-user-user-1");
+		await userEvent.click(screen.getByLabelText("Select alex"));
+		await userEvent.click(screen.getByLabelText("Select blair"));
+		const bulk = screen.getByTestId("admin-bulk-bar");
+		expect(within(bulk).getByText("2 selected")).toBeInTheDocument();
+
+		await userEvent.click(
+			within(bulk).getByRole("button", { name: "Disable" }),
+		);
+
+		await waitFor(() => {
+			expect(mocks.updateUser).toHaveBeenCalledWith("user-1", {
+				disabled: true,
+			});
+			expect(mocks.updateUser).toHaveBeenCalledWith("user-2", {
+				disabled: true,
+			});
+		});
+	});
+
+	it("deletes only after the exact handle is typed", async () => {
+		signIn("ADMIN");
+		mocks.listUsers.mockResolvedValue({
+			data: [user({ id: "user-2", username: "verify-signup-1205" })],
+			nextCursor: null,
+		});
+		mocks.deleteUser.mockResolvedValue({ deleted: true });
+
+		render(<AdminPage />);
+		const row = await screen.findByTestId("admin-user-user-2");
+		await userEvent.click(
+			within(row).getByRole("button", { name: "Delete" }),
+		);
+
+		const dialog = await screen.findByRole("dialog", {
+			name: "Delete verify-signup-1205?",
+		});
+		const confirm = within(dialog).getByRole("button", { name: "Delete" });
+		expect(confirm).toBeDisabled();
+
+		const handle = within(dialog).getByRole("textbox");
+		await userEvent.type(handle, "wrong-name");
+		expect(confirm).toBeDisabled();
+		await userEvent.clear(handle);
+		await userEvent.type(handle, "verify-signup-1205");
+		expect(confirm).toBeEnabled();
+
+		await userEvent.click(confirm);
+		await waitFor(() =>
+			expect(mocks.deleteUser).toHaveBeenCalledWith("user-2"),
+		);
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId("admin-user-user-2"),
+			).not.toBeInTheDocument(),
 		);
 	});
 });

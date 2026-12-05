@@ -5,6 +5,8 @@ export { Input, TextArea, Field } from "./Input";
 export { Badge } from "./Badge";
 export { EmptyState, SampleNotice, Message } from "./EmptyState";
 export { Modal } from "./Modal";
+export { ConfirmDialog } from "./ConfirmDialog";
+export type { ConfirmDialogProps } from "./ConfirmDialog";
 export { Spinner, Skeleton } from "./Spinner";
 export { DataTable } from "./DataTable";
 export type {

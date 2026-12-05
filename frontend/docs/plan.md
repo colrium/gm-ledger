@@ -1632,22 +1632,36 @@ response, so the server keeps one row per request; a failure is reported
 for that row and the rest continue. Stats render from
 `GET /api/admin/stats`.
 
-- [ ] `listUsers` gains `role` and `status`; `getStats()` added
-- [ ] Filter bar: role (All/Admin/Player) and status
+- [x] `listUsers` gains `role` and `status`; `getStats()` added
+- [x] Filter bar: role (All/Admin/Player) and status
       (All/Active/Disabled/Archived), each resetting the cursor
-- [ ] Stats header: total, active, disabled and admins, hidden when the
+- [x] Stats header: total, active, disabled and admins, hidden when the
       call fails rather than shown as zeros
-- [ ] Selection column plus an "N selected" bar with Disable, Enable and
+- [x] Selection column plus an "N selected" bar with Disable, Enable and
       Delete, disabled when nothing is selected
-- [ ] Bulk delete uses the typed confirm from M26 and names the count
-- [ ] Tests: a filter change resets the cursor, selection builds the
+- [x] Bulk delete uses the typed confirm from M26 and names the count
+- [x] Tests: a filter change resets the cursor, selection builds the
       right set, stats render and a failed stats call hides the header
 
 **Acceptance**: an admin filters to disabled players, selects three,
 disables them in one pass, and the header shows real counts; a player
 never reaches any of it.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+
+- `listUsers` now sends `role` and `status`; omitting `status` lists
+  active and disabled, and `all` includes archived, matching the server.
+- Every search or filter change is a debounced fresh first page and clears
+  the selection, so a cursor or a selected id never crosses filters.
+- The stats row shows total, active, disabled and admins from
+  `GET /api/admin/stats`; a failed call leaves it out instead of zeros.
+- Selection is per page, excludes the signed-in admin's own row and
+  clears after a bulk action. Bulk actions loop the single-row `PATCH`
+  and replace each row from its response; a failure is counted and the
+  rest continue, so the server keeps one row per request.
+- Bulk delete opens the shared `ConfirmDialog` and names the count
+  (`Type 3 users to confirm`); the row-level dialog names the username.
+- Checks: `tsc` 0 and `vitest` 7/7 on the admin page test.
 
 ---
 

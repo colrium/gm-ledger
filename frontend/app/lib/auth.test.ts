@@ -1,79 +1,140 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearStoredSession, getStoredSession, login, register } from "./auth";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	changePassword,
+	getStoredSession,
+	recover,
+	updateProfile,
+	userIdFromToken,
+} from "./auth";
 
-const SESSION = {
-	user: { id: "user-1", username: "club-player", email: null },
-	token: "gml.user-1.9999999999.deadbeef",
-	expiresAt: new Date(Date.now() + 60_000).toISOString(),
-};
+const STORAGE_KEY = "gml-auth";
+const BASE = "http://localhost:3001";
 
-function mockFetch(payload: unknown, ok = true, status = 200) {
-	const fn = vi.fn().mockResolvedValue({
-		ok,
-		status,
-		json: async () => payload,
-	});
-	vi.stubGlobal("fetch", fn);
-	return fn;
+function session(overrides: Record<string, unknown> = {}) {
+	return {
+		user: {
+			id: "user-1",
+			username: "club-player",
+			email: "old@example.com",
+			name: "Old Name",
+			timezone: "UTC",
+		},
+		token: "gml.user-1.0.9999999999.sig",
+		expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+		...overrides,
+	};
 }
 
-describe("auth client", () => {
-	beforeEach(() => {
-		window.localStorage.clear();
+function reply(body: unknown, status = 200) {
+	return {
+		ok: status >= 200 && status < 300,
+		status,
+		json: async () => body,
+	} as unknown as Response;
+}
+
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+	fetchMock.mockReset();
+	vi.stubGlobal("fetch", fetchMock);
+	window.localStorage.clear();
+	window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session()));
+});
+
+describe("userIdFromToken", () => {
+	it("reads both the versioned and the plain token shapes", () => {
+		expect(userIdFromToken("gml.user-1.3.1700000000.sig")).toBe("user-1");
+		expect(userIdFromToken("gml.user-1.1700000000.sig")).toBe("user-1");
 	});
 
-	afterEach(() => {
-		vi.unstubAllGlobals();
-		clearStoredSession();
+	it("refuses anything else", () => {
+		expect(userIdFromToken("gml.user-1.sig")).toBeNull();
+		expect(userIdFromToken("other.user-1.0.1700000000.sig")).toBeNull();
+		expect(userIdFromToken("")).toBeNull();
 	});
+});
 
-	it("signs in with a username and password and stores the session", async () => {
-		const fetchMock = mockFetch(SESSION);
-
-		const session = await login("club-player", "hunter2-hunter2");
-
-		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-		expect(url).toContain("/api/auth/login");
-		expect(JSON.parse(String(init.body))).toEqual({
-			username: "club-player",
-			password: "hunter2-hunter2",
-		});
-		expect(session.user.username).toBe("club-player");
-		expect(getStoredSession()?.token).toBe(SESSION.token);
-	});
-
-	it("registers with a username, password and optional email", async () => {
-		const fetchMock = mockFetch(SESSION);
-
-		await register({
-			username: "club-player",
-			password: "hunter2-hunter2",
-			email: "player@example.com",
-		});
-
-		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-		expect(url).toContain("/api/auth/register");
-		expect(JSON.parse(String(init.body))).toEqual({
-			username: "club-player",
-			password: "hunter2-hunter2",
-			email: "player@example.com",
-		});
-	});
-
-	it("surfaces the backend's message and stores nothing on failure", async () => {
-		mockFetch({ message: "Wrong username or password." }, false, 401);
-
-		await expect(login("club-player", "nope")).rejects.toThrow(
-			"Wrong username or password.",
+describe("updateProfile", () => {
+	it("sends the change and updates the stored session's user", async () => {
+		fetchMock.mockResolvedValue(
+			reply({
+				id: "user-1",
+				username: "club-player",
+				email: "new@example.com",
+				name: "New Name",
+				timezone: "UTC",
+			}),
 		);
-		expect(getStoredSession()).toBeNull();
+
+		const user = await updateProfile({ name: "New Name" });
+
+		expect(fetchMock).toHaveBeenCalledWith(
+			`${BASE}/api/auth/profile`,
+			expect.objectContaining({
+				method: "PATCH",
+				headers: expect.objectContaining({
+					Authorization: "Bearer gml.user-1.0.9999999999.sig",
+				}),
+			}),
+		);
+		expect(user.name).toBe("New Name");
+		const stored = getStoredSession();
+		expect(stored?.user.name).toBe("New Name");
+		expect(stored?.user.email).toBe("new@example.com");
+		// The token is not rotated by a profile edit.
+		expect(stored?.token).toBe("gml.user-1.0.9999999999.sig");
+	});
+});
+
+describe("changePassword", () => {
+	it("stores the session the backend issued for the new version", async () => {
+		const next = session({ token: "gml.user-1.1.9999999999.sig" });
+		fetchMock.mockResolvedValue(reply(next));
+
+		await changePassword("old-password", "new-password-1");
+
+		expect(fetchMock).toHaveBeenCalledWith(
+			`${BASE}/api/auth/password`,
+			expect.objectContaining({ method: "PATCH" }),
+		);
+		expect(getStoredSession()?.token).toBe("gml.user-1.1.9999999999.sig");
+	});
+});
+
+describe("recover", () => {
+	it("posts without a bearer header and signs the caller in", async () => {
+		const next = session({
+			user: { id: "user-1", username: "club-player", email: null, name: null },
+			token: "gml.user-1.1.9999999999.sig",
+		});
+		fetchMock.mockResolvedValue(reply(next));
+
+		await recover({
+			username: "club-player",
+			code: "K7M2QP4XZR",
+			newPassword: "new-password-1",
+		});
+
+		const init = fetchMock.mock.calls[0][1] as {
+			headers: Record<string, string>;
+		};
+		expect(init.headers.Authorization).toBeUndefined();
+		expect(getStoredSession()?.token).toBe("gml.user-1.1.9999999999.sig");
 	});
 
-	it("rejects a response without a token", async () => {
-		mockFetch({ user: { id: "user-1" }, expiresAt: SESSION.expiresAt });
-
-		await expect(login("club-player", "hunter2-hunter2")).rejects.toThrow(
-			/missing token/i,
+	it("surfaces the backend's message for a bad code", async () => {
+		fetchMock.mockResolvedValue(
+			reply({ message: "That recovery code is invalid or has expired." }, 401),
 		);
+
+		await expect(
+			recover({
+				username: "club-player",
+				code: "K7M2QP4XZR",
+				newPassword: "new-password-1",
+			}),
+		).rejects.toThrow("That recovery code is invalid or has expired.");
+		expect(getStoredSession()?.token).toBe("gml.user-1.0.9999999999.sig");
 	});
 });

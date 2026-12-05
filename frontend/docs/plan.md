@@ -1410,19 +1410,40 @@ and `/repertoire` is reachable from both navs and marked current.
 Settings could link platforms but not touch the account itself, and the login
 modal had no way back in for a forgotten password.
 
-- [ ] `auth.ts` gains `updateProfile`, `changePassword`,
+- [x] `auth.ts` gains `updateProfile`, `changePassword`,
       `issueRecoveryCode` and `recover`, and tolerates both token formats
       (`gml.<user>.<exp>.<sig>` and `gml.<user>.<version>.<exp>.<sig>`).
-- [ ] A Settings `AccountPanel` edits name and email, changes the password
+- [x] A Settings `AccountPanel` edits name and email, changes the password
       with the current one, and issues a recovery code that is shown once
       with a copy action.
-- [ ] `LoginModal` gains a "Forgot password?" flow: username, recovery code,
+- [x] `LoginModal` gains a "Forgot password?" flow: username, recovery code,
       new password, then the issued session.
-- [ ] Tests: profile update keeps the stored session user in step, a wrong
+- [x] Tests: profile update keeps the stored session user in step, a wrong
       current password surfaces the backend message, and recovery signs in.
 
 **Acceptance**: a signed-in user edits their name, changes their password and
 stays signed in, sees a recovery code once, and recovers a forgotten password
 from the login modal.
 
-**Notes**: (2026-12-03) planning.
+**Notes** (2026-12-03, implementation):
+- `updateProfile` patches `/api/auth/profile`, writes the returned user into
+  the stored session and emits it, so the header and every panel see the new
+  name without a reload. A taken email surfaces the backend's `409` message
+  on the email field.
+- `changePassword` sends `{ currentPassword, newPassword }` and stores the
+  fresh token it gets back, so the caller stays signed in; a wrong current
+  password surfaces the `401` message under the current-password field and
+  every other session ends on its next request.
+- `issueRecoveryCode` returns the 10-character code once; the panel shows it
+  with a copy button, replaces any previous code on screen and warns that
+  issuing another burns the first. `recover` sends
+  `{ username, code, newPassword }` from the same modal and stores the
+  session, so the user lands signed in.
+- `parseToken` accepts both the 4-part and 5-part token shapes so a token
+  minted before the version column still resolves its user.
+- The account panel lives under Settings next to the platform links; the
+  username is shown read-only because it is the login handle.
+- Checks: `tsc` 0, `npm run build` green, `vitest run` 12/12
+  (`AccountPanel` 4, `auth` 6, `LoginModal` 2). The recovery round trip
+  was not walked in a browser here; it is covered by the mocked tests.
+

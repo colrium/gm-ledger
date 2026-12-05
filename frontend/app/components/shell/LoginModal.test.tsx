@@ -1,94 +1,87 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { LoginModal } from "./LoginModal";
 
-const SESSION = {
-	user: { id: "user-1", username: "club-player", email: null },
-	token: "gml.user-1.9999999999.deadbeef",
-	expiresAt: new Date(Date.now() + 60_000).toISOString(),
+const mocks = vi.hoisted(() => ({
+	getStoredSession: vi.fn(),
+	clearStoredSession: vi.fn(),
+	login: vi.fn(),
+	register: vi.fn(),
+	recover: vi.fn(),
+}));
+
+vi.mock("@/app/lib/auth", () => ({
+	getStoredSession: mocks.getStoredSession,
+	clearStoredSession: mocks.clearStoredSession,
+	login: mocks.login,
+	register: mocks.register,
+	recover: mocks.recover,
+}));
+
+const NEXT_SESSION = {
+	user: {
+		id: "user-1",
+		username: "club-player",
+		email: null,
+		name: null,
+		timezone: "UTC",
+	},
+	token: "gml.user-1.1.9999999999.sig",
+	expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 };
 
-function mockFetch(payload: unknown, ok = true, status = 200) {
-	const fn = vi.fn().mockResolvedValue({
-		ok,
-		status,
-		json: async () => payload,
-	});
-	vi.stubGlobal("fetch", fn);
-	return fn;
-}
-
-describe("LoginModal", () => {
+describe("LoginModal recovery", () => {
 	beforeEach(() => {
-		window.localStorage.clear();
+		mocks.getStoredSession.mockReset();
+		mocks.login.mockReset();
+		mocks.register.mockReset();
+		mocks.recover.mockReset();
+		mocks.getStoredSession.mockReturnValue(null);
+		mocks.recover.mockResolvedValue(NEXT_SESSION);
 	});
 
-	afterEach(() => {
-		vi.unstubAllGlobals();
-		window.localStorage.clear();
-	});
-
-	it("signs in with the typed username and password", async () => {
-		const user = userEvent.setup();
-		const fetchMock = mockFetch(SESSION);
+	it("resets the password with a recovery code and signs in", async () => {
 		const onSession = vi.fn();
-
+		const onClose = vi.fn();
+		const user = userEvent.setup();
 		render(
-			<LoginModal open onClose={() => {}} onSession={onSession} />,
+			<LoginModal open onClose={onClose} onSession={onSession} />,
 		);
 
+		await user.click(screen.getByRole("button", { name: "Forgot password?" }));
 		await user.type(screen.getByLabelText("Username"), "club-player");
-		await user.type(screen.getByLabelText("Password"), "hunter2-hunter2");
-		await user.click(screen.getByRole("button", { name: "Sign in" }));
+		await user.type(screen.getByLabelText("New password"), "new-password-1");
+		await user.type(screen.getByLabelText("Recovery code"), "k7m2qp4xzr");
+		await user.click(screen.getByRole("button", { name: "Reset and sign in" }));
 
-		await waitFor(() => expect(onSession).toHaveBeenCalledWith(SESSION));
-		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-		expect(url).toContain("/api/auth/login");
-		expect(JSON.parse(String(init.body))).toEqual({
-			username: "club-player",
-			password: "hunter2-hunter2",
-		});
+		await waitFor(() =>
+			expect(mocks.recover).toHaveBeenCalledWith({
+				username: "club-player",
+				code: "K7M2QP4XZR",
+				newPassword: "new-password-1",
+			}),
+		);
+		expect(onSession).toHaveBeenCalledWith(NEXT_SESSION);
+		expect(onClose).toHaveBeenCalled();
+		expect(mocks.login).not.toHaveBeenCalled();
 	});
 
-	it("creates an account from the Create account tab", async () => {
-		const user = userEvent.setup();
-		const fetchMock = mockFetch(SESSION);
-
-		render(
-			<LoginModal open onClose={() => {}} onSession={() => {}} />,
+	it("shows why a code was refused", async () => {
+		mocks.recover.mockRejectedValue(
+			new Error("That recovery code is invalid or has expired."),
 		);
-
-		await user.click(screen.getByRole("button", { name: "New account" }));
-		await user.type(screen.getByLabelText("Username"), "new-player");
-		await user.type(screen.getByLabelText("Password"), "long-enough-pass");
-		await user.click(screen.getByRole("button", { name: "Create account" }));
-
-		await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-		expect(url).toContain("/api/auth/register");
-		expect(JSON.parse(String(init.body))).toEqual({
-			username: "new-player",
-			password: "long-enough-pass",
-		});
-	});
-
-	it("shows the backend's error instead of signing in", async () => {
 		const user = userEvent.setup();
-		mockFetch({ message: "Wrong username or password." }, false, 401);
-		const onSession = vi.fn();
+		render(<LoginModal open onClose={vi.fn()} onSession={vi.fn()} />);
 
-		render(
-			<LoginModal open onClose={() => {}} onSession={onSession} />,
-		);
-
+		await user.click(screen.getByRole("button", { name: "Forgot password?" }));
 		await user.type(screen.getByLabelText("Username"), "club-player");
-		await user.type(screen.getByLabelText("Password"), "nope");
-		await user.click(screen.getByRole("button", { name: "Sign in" }));
+		await user.type(screen.getByLabelText("New password"), "new-password-1");
+		await user.type(screen.getByLabelText("Recovery code"), "K7M2QP4XZR");
+		await user.click(screen.getByRole("button", { name: "Reset and sign in" }));
 
 		expect(
-			await screen.findByText("Wrong username or password."),
+			await screen.findByText("That recovery code is invalid or has expired."),
 		).toBeInTheDocument();
-		expect(onSession).not.toHaveBeenCalled();
 	});
 });

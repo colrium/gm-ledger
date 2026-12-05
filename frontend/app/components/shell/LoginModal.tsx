@@ -8,6 +8,7 @@ import {
 	clearStoredSession,
 	getStoredSession,
 	login,
+	recover,
 	register,
 	type AuthSession,
 } from "@/app/lib/auth";
@@ -19,7 +20,7 @@ export interface LoginModalProps {
 	onSession: (session: AuthSession | null) => void;
 }
 
-type Mode = "login" | "register";
+type Mode = "login" | "register" | "recover";
 
 /**
  * Account access against the backend: sign in or create an account with a
@@ -32,6 +33,7 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
 	const [email, setEmail] = useState("");
+	const [code, setCode] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [session, setSession] = useState<AuthSession | null>(null);
@@ -40,6 +42,7 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 		if (!open) return;
 		setError(null);
 		setPassword("");
+		setCode("");
 		const stored = getStoredSession();
 		setSession(stored);
 		setUsername(stored?.user.username ?? "");
@@ -52,25 +55,42 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 			setError("Enter your username.");
 			return;
 		}
-		if (!password) {
-			setError("Enter your password.");
-			return;
-		}
-		if (mode === "register" && password.length < 8) {
-			setError("Passwords need at least 8 characters.");
-			return;
+		if (mode === "recover") {
+			if (!code.trim()) {
+				setError("Enter the recovery code.");
+				return;
+			}
+			if (password.length < 8) {
+				setError("Passwords need at least 8 characters.");
+				return;
+			}
+		} else {
+			if (!password) {
+				setError("Enter your password.");
+				return;
+			}
+			if (mode === "register" && password.length < 8) {
+				setError("Passwords need at least 8 characters.");
+				return;
+			}
 		}
 		setSubmitting(true);
 		setError(null);
 		try {
 			const next =
-				mode === "login"
-					? await login(user, password)
-					: await register({
+				mode === "recover"
+					? await recover({
 							username: user,
-							password,
-							...(email.trim() ? { email: email.trim() } : {}),
-						});
+							code: code.trim().toUpperCase(),
+							newPassword: password,
+						})
+					: mode === "login"
+						? await login(user, password)
+						: await register({
+								username: user,
+								password,
+								...(email.trim() ? { email: email.trim() } : {}),
+							});
 			setSession(next);
 			onSession(next);
 			onClose();
@@ -107,15 +127,24 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 						variant="primary"
 						size="sm"
 						onClick={() => void submit()}
-						disabled={submitting || !username.trim() || !password}
+						disabled={
+							submitting ||
+							!username.trim() ||
+							!password ||
+							(mode === "recover" && !code.trim())
+						}
 					>
 						{submitting
 							? mode === "login"
 								? "Signing in…"
-								: "Creating…"
+								: mode === "recover"
+									? "Resetting…"
+									: "Creating…"
 							: mode === "login"
 								? "Sign in"
-								: "Create account"}
+								: mode === "recover"
+									? "Reset and sign in"
+									: "Create account"}
 					</Button>
 				</div>
 			}
@@ -126,11 +155,12 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 					chess.com/Lichess, and progress tracking.
 				</p>
 
-				<div
-					role="group"
-					aria-label="Account action"
-					className="flex overflow-hidden rounded-[3px] border border-seam"
-				>
+				{mode !== "recover" && (
+					<div
+						role="group"
+						aria-label="Account action"
+						className="flex overflow-hidden rounded-[3px] border border-seam"
+					>
 					{(
 						[
 							// Tabs describe the account; the footer button performs the action.
@@ -156,7 +186,8 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 							</button>
 						);
 					})}
-				</div>
+					</div>
+				)}
 
 				<Field label="Username" htmlFor="login-username">
 					<Input
@@ -173,10 +204,10 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 				</Field>
 
 				<Field
-					label="Password"
+					label={mode === "recover" ? "New password" : "Password"}
 					htmlFor="login-password"
 					hint={
-						mode === "register" ? "At least 8 characters." : undefined
+						mode === "login" ? undefined : "At least 8 characters."
 					}
 				>
 					<Input
@@ -194,6 +225,52 @@ export function LoginModal({ open, onClose, onSession }: LoginModalProps) {
 						disabled={submitting}
 					/>
 				</Field>
+
+				{mode === "recover" && (
+					<Field
+						label="Recovery code"
+						htmlFor="login-code"
+						hint="From Settings, Account recovery: 10 letters and digits."
+					>
+						<Input
+							id="login-code"
+							value={code}
+							autoComplete="one-time-code"
+							placeholder="K7M2QP4XZR"
+							maxLength={10}
+							onChange={(e) => setCode(e.target.value.toUpperCase())}
+							disabled={submitting}
+						/>
+					</Field>
+				)}
+
+				{mode === "login" && (
+					<button
+						type="button"
+						onClick={() => {
+							setMode("recover");
+							setError(null);
+							setPassword("");
+						}}
+						className="self-start text-xs text-muted underline-offset-2 hover:text-ink hover:underline"
+					>
+						Forgot password?
+					</button>
+				)}
+
+				{mode === "recover" && (
+					<button
+						type="button"
+						onClick={() => {
+							setMode("login");
+							setError(null);
+							setPassword("");
+						}}
+						className="self-start text-xs text-muted underline-offset-2 hover:text-ink hover:underline"
+					>
+						Back to sign in
+					</button>
+				)}
 
 				{mode === "register" && (
 					<Field

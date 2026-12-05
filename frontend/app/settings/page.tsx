@@ -1,6 +1,7 @@
 "use client";
 
 import { Icon } from "@/app/components/icons";
+import { AccountPanel } from "@/app/components/settings/AccountPanel";
 import { PlatformConnect } from "@/app/components/settings/PlatformConnect";
 import { useAutoResync } from "@/app/hooks/useAutoResync";
 import { useBackendHealth } from "@/app/hooks/useBackendHealth";
@@ -27,6 +28,8 @@ export default function SettingsPage() {
 				title="Settings"
 				description="Accounts, connection, sound and appearance."
 			/>
+
+			<AccountPanel />
 
 			<PlatformConnect />
 

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
 	replace: vi.fn(),
 	getStoredSession: vi.fn(),
 	login: vi.fn(),
+	completeMfaLogin: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -19,6 +20,9 @@ vi.mock("@/app/hooks/useSession", () => ({
 
 vi.mock("@/app/lib/auth", () => ({
 	login: mocks.login,
+	completeMfaLogin: mocks.completeMfaLogin,
+	isMfaChallenge: (value: { mfaRequired?: boolean }) =>
+		value.mfaRequired === true,
 }));
 
 const SESSION = {
@@ -38,6 +42,7 @@ describe("login page", () => {
 		mocks.replace.mockReset();
 		mocks.getStoredSession.mockReset();
 		mocks.login.mockReset();
+		mocks.completeMfaLogin.mockReset();
 		mocks.getStoredSession.mockReturnValue(null);
 		mocks.login.mockResolvedValue(SESSION);
 	});
@@ -69,6 +74,33 @@ describe("login page", () => {
 			await screen.findByText("Invalid username or password."),
 		).toBeInTheDocument();
 		expect(mocks.replace).not.toHaveBeenCalled();
+	});
+
+	it("asks for a code after the password and completes the login", async () => {
+		mocks.login.mockResolvedValue({
+			mfaRequired: true,
+			challengeToken: "gmlmfa.user-1.j.sig",
+		});
+		mocks.completeMfaLogin.mockResolvedValue(SESSION);
+		const user = userEvent.setup();
+		render(<LoginPage />);
+
+		await user.type(screen.getByLabelText("Username"), "club-player");
+		await user.type(screen.getByLabelText("Password"), "dev-password");
+		await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+		const code = await screen.findByLabelText("Authentication code");
+		expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+		await user.type(code, "123456");
+		await user.click(screen.getByRole("button", { name: "Verify code" }));
+
+		await waitFor(() =>
+			expect(mocks.completeMfaLogin).toHaveBeenCalledWith(
+				"gmlmfa.user-1.j.sig",
+				"123456",
+			),
+		);
+		expect(mocks.replace).toHaveBeenCalledWith("/");
 	});
 
 	it("links to the signup and recovery pages", () => {

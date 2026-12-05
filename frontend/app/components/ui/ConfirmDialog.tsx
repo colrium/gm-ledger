@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Input, Modal } from ".";
 
 export interface ConfirmDialogProps {
@@ -30,10 +30,8 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
 	const [value, setValue] = useState("");
 
-	useEffect(() => {
-		if (!open) setValue("");
-	}, [open]);
-
+	// The parent only closes through `onClose` or `onConfirm`, and both
+	// reset the field, so a reopened dialog never keeps the last handle.
 	const close = () => {
 		setValue("");
 		onClose();

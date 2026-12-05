@@ -13,7 +13,11 @@ import {
 	PanelHeader,
 } from "@/app/components/ui";
 import { useSession } from "@/app/hooks/useSession";
-import { login } from "@/app/lib/auth";
+import {
+	completeMfaLogin,
+	isMfaChallenge,
+	login,
+} from "@/app/lib/auth";
 
 /**
  * Sign in with the username and password the backend issued. The gate sends
@@ -26,6 +30,8 @@ export default function LoginPage() {
 	const [next, setNext] = useState("/");
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
+	const [challengeToken, setChallengeToken] = useState<string | null>(null);
+	const [code, setCode] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -44,6 +50,23 @@ export default function LoginPage() {
 	const submit = async (event: React.FormEvent) => {
 		event.preventDefault();
 		if (submitting) return;
+		if (challengeToken) {
+			if (!code.trim()) {
+				setError("Enter the code from your authenticator app.");
+				return;
+			}
+			setSubmitting(true);
+			setError(null);
+			try {
+				await completeMfaLogin(challengeToken, code.trim());
+				router.replace(next);
+			} catch (err) {
+				setError(err instanceof Error ? err.message : "Sign-in failed.");
+			} finally {
+				setSubmitting(false);
+			}
+			return;
+		}
 		if (!username.trim()) {
 			setError("Enter your username.");
 			return;
@@ -55,7 +78,15 @@ export default function LoginPage() {
 		setSubmitting(true);
 		setError(null);
 		try {
-			await login(username.trim(), password);
+			const result = await login(username.trim(), password);
+			if (isMfaChallenge(result)) {
+				// The password was right; ask for the second step and keep
+				// the password out of state.
+				setChallengeToken(result.challengeToken);
+				setPassword("");
+				setCode("");
+				return;
+			}
 			router.replace(next);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Sign-in failed.");
@@ -85,27 +116,72 @@ export default function LoginPage() {
 						/>
 					</Field>
 
-					<Field label="Password" htmlFor="login-password">
-						<Input
-							id="login-password"
-							type="password"
-							value={password}
-							autoComplete="current-password"
-							placeholder="••••••••"
-							onChange={(e) => setPassword(e.target.value)}
-							disabled={submitting}
-						/>
-					</Field>
+					{!challengeToken && (
+						<Field label="Password" htmlFor="login-password">
+							<Input
+								id="login-password"
+								type="password"
+								value={password}
+								autoComplete="current-password"
+								placeholder="••••••••"
+								onChange={(e) => setPassword(e.target.value)}
+								disabled={submitting}
+							/>
+						</Field>
+					)}
+
+					{challengeToken && (
+						<>
+							<p className="text-xs">
+								Two-factor is on for this account. Enter the 6-digit
+								code from your authenticator app, or one recovery code.
+							</p>
+							<Field label="Authentication code" htmlFor="login-code">
+								<Input
+									id="login-code"
+									value={code}
+									autoComplete="one-time-code"
+									inputMode="numeric"
+									placeholder="123456"
+									onChange={(e) => setCode(e.target.value)}
+									disabled={submitting}
+								/>
+							</Field>
+						</>
+					)}
 
 					{error && <Message kind="err">{error}</Message>}
 
 					<Button
 						type="submit"
 						variant="primary"
-						disabled={submitting || !username.trim() || !password}
+						disabled={
+							submitting ||
+							(challengeToken ? !code.trim() : !username.trim() || !password)
+						}
 					>
-						{submitting ? "Signing in…" : "Sign in"}
+						{submitting
+							? challengeToken
+								? "Verifying…"
+								: "Signing in…"
+							: challengeToken
+								? "Verify code"
+								: "Sign in"}
 					</Button>
+
+					{challengeToken && (
+						<button
+							type="button"
+							onClick={() => {
+								setChallengeToken(null);
+								setCode("");
+								setError(null);
+							}}
+							className="self-start text-xs text-muted underline-offset-2 hover:text-ink hover:underline"
+						>
+							Use a different account
+						</button>
+					)}
 				</form>
 
 				<div className="flex flex-wrap items-center justify-between gap-2 border-t border-seam pt-3 text-xs">

@@ -31,6 +31,28 @@ export interface AuthUser {
 	timezone?: string;
 	/** `ADMIN` may open /admin and manage users; the server enforces it. */
 	role?: "USER" | "ADMIN";
+	/** True once a TOTP secret is confirmed on `/api/auth/me`. */
+	totpEnabled?: boolean;
+}
+
+/** A correct password for an enrolled user still needs a second step. */
+export interface MfaChallenge {
+	mfaRequired: true;
+	challengeToken: string;
+}
+
+export type LoginResult = AuthSession | MfaChallenge;
+
+/** Public policy the forms read before any sign-in. */
+export interface AuthConfig {
+	registrationMode: "open" | "invite";
+	adminMfaRequired: boolean;
+}
+
+export function isMfaChallenge(
+	value: AuthSession | MfaChallenge,
+): value is MfaChallenge {
+	return "mfaRequired" in value && value.mfaRequired === true;
 }
 
 export interface AuthSession {
@@ -147,28 +169,64 @@ async function request<T>(
 async function postAuth(
 	path: "login" | "register",
 	body: Record<string, unknown>,
-): Promise<AuthSession> {
-	return storeSession(
-		await request<AuthSession>(`/api/auth/${path}`, {
+): Promise<AuthSession | MfaChallenge> {
+	const result = await request<AuthSession | MfaChallenge>(
+		`/api/auth/${path}`,
+		{
 			method: "POST",
 			body: JSON.stringify(body),
+			anonymous: true,
+		},
+	);
+	// An enrolled user gets a five-minute challenge instead of a session;
+	// only a session is stored here.
+	if (isMfaChallenge(result)) return result;
+	return storeSession(result);
+}
+
+/**
+ * Sign in with a username + password. An enrolled user gets
+ * `{ mfaRequired, challengeToken }` and the login page asks for a code
+ * through `completeMfaLogin`; everyone else gets a stored session.
+ */
+export function login(
+	username: string,
+	password: string,
+): Promise<LoginResult> {
+	return postAuth("login", { username, password });
+}
+
+/** Create an account; the backend provisions the user and returns a session. */
+export async function register(input: {
+	username: string;
+	password: string;
+	email?: string;
+	invite?: string;
+}): Promise<AuthSession> {
+	const result = await postAuth("register", input);
+	if (isMfaChallenge(result)) {
+		throw new Error("Registration unexpectedly asked for a second factor.");
+	}
+	return result;
+}
+
+/** Finish an MFA login with a TOTP or a one-time recovery code. */
+export async function completeMfaLogin(
+	challengeToken: string,
+	code: string,
+): Promise<AuthSession> {
+	return storeSession(
+		await request<AuthSession>("/api/auth/login/totp", {
+			method: "POST",
+			body: JSON.stringify({ challengeToken, code }),
 			anonymous: true,
 		}),
 	);
 }
 
-/** Sign in with an existing username + password. */
-export function login(username: string, password: string): Promise<AuthSession> {
-	return postAuth("login", { username, password });
-}
-
-/** Create an account; the backend provisions the user and returns a session. */
-export function register(input: {
-	username: string;
-	password: string;
-	email?: string;
-}): Promise<AuthSession> {
-	return postAuth("register", input);
+/** The public policy flags; callers fall back to open/no-MFA when offline. */
+export function getAuthConfig(): Promise<AuthConfig> {
+	return request<AuthConfig>("/api/auth/config", { anonymous: true });
 }
 
 /**
@@ -230,6 +288,15 @@ export async function recover(input: {
 			anonymous: true,
 		}),
 	);
+}
+
+/**
+ * The signed-in account as the server sees it. A disabled or archived
+ * account answers the same 403 as any other request, with the reason, so
+ * the account panel can show that state instead of silently failing.
+ */
+export function getMe(): Promise<AuthUser> {
+	return request<AuthUser>("/api/auth/me");
 }
 
 /** Bearer header for authenticated backend calls. */

@@ -23,6 +23,12 @@ vi.mock("@/app/hooks/useSession", () => ({
 	useSession: () => mocks.session.current,
 }));
 
+vi.mock("@/app/lib/invites", () => ({
+	listInvites: vi.fn().mockResolvedValue({ data: [] }),
+	createInvite: vi.fn(),
+	revokeInvite: vi.fn(),
+}));
+
 vi.mock("@/app/lib/admin", () => ({
 	listUsers: mocks.listUsers,
 	updateUser: mocks.updateUser,

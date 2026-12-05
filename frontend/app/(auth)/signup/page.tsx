@@ -13,7 +13,7 @@ import {
 	PanelHeader,
 } from "@/app/components/ui";
 import { useSession } from "@/app/hooks/useSession";
-import { register } from "@/app/lib/auth";
+import { getAuthConfig, register } from "@/app/lib/auth";
 
 /**
  * Create an account: a username and a password, with an optional email. The
@@ -26,6 +26,8 @@ export default function SignupPage() {
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
 	const [email, setEmail] = useState("");
+	const [invite, setInvite] = useState("");
+	const [inviteOnly, setInviteOnly] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -34,11 +36,31 @@ export default function SignupPage() {
 		if (session) router.replace("/");
 	}, [session, router]);
 
+	// The server decides whether a code is needed; invite mode is policy,
+	// not a fact the client can guess from a failed submit.
+	useEffect(() => {
+		let cancelled = false;
+		getAuthConfig()
+			.then((config) => {
+				if (!cancelled) setInviteOnly(config.registrationMode === "invite");
+			})
+			.catch(() => {
+				if (!cancelled) setInviteOnly(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
 	const submit = async (event: React.FormEvent) => {
 		event.preventDefault();
 		if (submitting) return;
 		if (!username.trim()) {
 			setError("Choose a username.");
+			return;
+		}
+		if (inviteOnly && !invite.trim()) {
+			setError("Enter your invite code.");
 			return;
 		}
 		if (password.length < 8) {
@@ -52,6 +74,7 @@ export default function SignupPage() {
 				username: username.trim(),
 				password,
 				...(email.trim() ? { email: email.trim() } : {}),
+				...(inviteOnly ? { invite: invite.trim() } : {}),
 			});
 			router.replace("/");
 		} catch (err) {
@@ -99,6 +122,25 @@ export default function SignupPage() {
 							disabled={submitting}
 						/>
 					</Field>
+
+					{inviteOnly && (
+						<Field
+							label="Invite code"
+							htmlFor="signup-invite"
+							hint="Ask an admin for a code; each one creates one account."
+						>
+							<Input
+								id="signup-invite"
+								value={invite}
+								maxLength={64}
+								autoComplete="off"
+								placeholder="ABC234DEF567"
+								onChange={(e) => setInvite(e.target.value)}
+								disabled={submitting}
+								className="font-mono uppercase"
+							/>
+						</Field>
+					)}
 
 					<Field label="Email (optional)" htmlFor="signup-email">
 						<Input

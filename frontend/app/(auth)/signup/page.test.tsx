@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
 	replace: vi.fn(),
 	getStoredSession: vi.fn(),
 	register: vi.fn(),
+	getAuthConfig: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -19,6 +20,7 @@ vi.mock("@/app/hooks/useSession", () => ({
 
 vi.mock("@/app/lib/auth", () => ({
 	register: mocks.register,
+	getAuthConfig: mocks.getAuthConfig,
 }));
 
 const SESSION = {
@@ -38,6 +40,11 @@ describe("signup page", () => {
 		mocks.replace.mockReset();
 		mocks.getStoredSession.mockReset();
 		mocks.register.mockReset();
+		mocks.getAuthConfig.mockReset();
+		mocks.getAuthConfig.mockResolvedValue({
+			registrationMode: "open",
+			adminMfaRequired: false,
+		});
 		mocks.getStoredSession.mockReturnValue(null);
 		mocks.register.mockResolvedValue(SESSION);
 	});
@@ -57,6 +64,29 @@ describe("signup page", () => {
 			}),
 		);
 		expect(mocks.replace).toHaveBeenCalledWith("/");
+	});
+
+	it("asks for and sends the invite code only in invite mode", async () => {
+		mocks.getAuthConfig.mockResolvedValue({
+			registrationMode: "invite",
+			adminMfaRequired: false,
+		});
+		const user = userEvent.setup();
+		render(<SignupPage />);
+
+		await user.type(screen.getByLabelText("Username"), "new-player");
+		await user.type(screen.getByLabelText("Password"), "new-password-1");
+		const invite = await screen.findByLabelText("Invite code");
+		await user.type(invite, "K7M2QP4XZR9A");
+		await user.click(screen.getByRole("button", { name: "Create account" }));
+
+		await waitFor(() =>
+			expect(mocks.register).toHaveBeenCalledWith({
+				username: "new-player",
+				password: "new-password-1",
+				invite: "K7M2QP4XZR9A",
+			}),
+		);
 	});
 
 	it("refuses a short password without calling the backend", async () => {

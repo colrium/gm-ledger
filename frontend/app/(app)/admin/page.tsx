@@ -22,6 +22,8 @@ import {
 	type AdminStatus,
 	type AdminUser,
 } from "@/app/lib/admin";
+import { InvitePanel } from "@/app/components/admin/InvitePanel";
+import { UserDrawer } from "@/app/components/admin/UserDrawer";
 import {
 	Badge,
 	Button,
@@ -68,6 +70,7 @@ export default function AdminPage() {
 	const [loading, setLoading] = useState(false);
 	const [bulkBusy, setBulkBusy] = useState(false);
 	const [busyId, setBusyId] = useState<string | null>(null);
+	const [detailId, setDetailId] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
 	// One debounced read: every query or filter change is a fresh first
@@ -324,6 +327,8 @@ export default function AdminPage() {
 				</dl>
 			)}
 
+			<InvitePanel />
+
 			<Panel>
 				<PanelHeader>Users</PanelHeader>
 				<PanelBody>
@@ -383,10 +388,27 @@ export default function AdminPage() {
 						{loading && <span className="text-xs text-dim">Loading…</span>}
 					</div>
 
-					{error && (
-						<p className="mt-3 text-sm text-danger" role="alert">
-							{error}
-						</p>
+					{error === "Set up two-factor authentication first." ? (
+						<div className="mt-3 border-y border-seam bg-raised px-3 py-2 text-sm">
+							<p className="font-medium text-ink">
+								This server requires two-factor for admins.
+							</p>
+							<p className="mt-0.5 text-xs text-muted">
+								Enroll an authenticator app before the user table opens.{" "}
+								<Link
+									href="/settings"
+									className="font-medium text-accent hover:underline"
+								>
+									Open Account settings
+								</Link>
+							</p>
+						</div>
+					) : (
+						error && (
+							<p className="mt-3 text-sm text-danger" role="alert">
+								{error}
+							</p>
+						)
 					)}
 
 					{selected.size > 0 && (
@@ -514,14 +536,20 @@ export default function AdminPage() {
 											</td>
 											<td className="py-2.5 pl-3">
 												<div className="flex justify-end gap-1.5">
+																										<Button
+														size="sm"
+														variant="ghost"
+														disabled={busy}
+														onClick={() => setDetailId(user.id)}
+													>
+														Details
+													</Button>
 													<Button
 														size="sm"
 														variant="secondary"
 														disabled={own || busy}
 														title={
-															own
-																? "You cannot change your own role"
-																: undefined
+															own ? "You cannot change your own role" : undefined
 														}
 														onClick={() =>
 															void apply(user.id, {
@@ -616,6 +644,20 @@ export default function AdminPage() {
 				onClose={() => setPendingDelete(null)}
 				onConfirm={() => void confirmDelete()}
 			/>
+
+			{detailId && (
+				<UserDrawer
+					userId={detailId}
+					onClose={() => setDetailId(null)}
+					onRestored={(restored) => {
+						setUsers((rows) =>
+							rows.map((row) =>
+								row.id === restored.id ? restored : row,
+							),
+						);
+					}}
+				/>
+			)}
 		</div>
 	);
 }

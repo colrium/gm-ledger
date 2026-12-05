@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	changePassword: vi.fn(),
 	issueRecoveryCode: vi.fn(),
 	clearStoredSession: vi.fn(),
+	getMe: vi.fn(),
 	replace: vi.fn(),
 }));
 
@@ -21,6 +22,7 @@ vi.mock("@/app/hooks/useSession", () => ({
 }));
 
 vi.mock("@/app/lib/auth", () => ({
+	getMe: mocks.getMe,
 	updateProfile: mocks.updateProfile,
 	changePassword: mocks.changePassword,
 	issueRecoveryCode: mocks.issueRecoveryCode,
@@ -49,6 +51,8 @@ describe("AccountPanel", () => {
 		mocks.clearStoredSession.mockReset();
 		mocks.replace.mockReset();
 		mocks.getStoredSession.mockReturnValue(SESSION);
+		mocks.getMe.mockReset();
+		mocks.getMe.mockResolvedValue(SESSION.user);
 		// userEvent owns the clipboard stub; spy on the one it installs.
 		Object.defineProperty(navigator, "clipboard", {
 			value: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -135,5 +139,24 @@ describe("AccountPanel", () => {
 		await user.click(screen.getByRole("button", { name: "Copy" }));
 		expect(writeText).toHaveBeenCalledWith("K7M2QP4XZR");
 		expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+	});
+});
+
+describe("AccountPanel state from the server", () => {
+	beforeEach(() => {
+		mocks.getStoredSession.mockReset();
+		mocks.getMe.mockReset();
+		mocks.getStoredSession.mockReturnValue(SESSION);
+	});
+
+	it("shows the backend's reason for a disabled or archived account", async () => {
+		mocks.getMe.mockRejectedValue(
+			new Error("This account has been disabled: Chargeback."),
+		);
+		render(<AccountPanel />);
+
+		expect(
+			await screen.findByText("This account has been disabled: Chargeback."),
+		).toBeInTheDocument();
 	});
 });

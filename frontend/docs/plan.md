@@ -1681,21 +1681,42 @@ Restore for an archived row. The login refusal already carries the
 backend's reason, so the form shows that message unchanged and
 `AccountPanel` shows the archived or disabled state.
 
-- [ ] `ConfirmDialog` requires the typed handle, wrong text keeps Delete
+- [x] `ConfirmDialog` requires the typed handle, wrong text keeps Delete
       disabled, and the call sends `confirm`
-- [ ] Detail drawer with loading, error, counts, audit rows and Restore
-- [ ] Delete copy names what is archived and the purge window
-- [ ] Login and `AccountPanel` show the backend's disabled reason when
+- [x] Detail drawer with loading, error, counts, audit rows and Restore
+- [x] Delete copy names what is archived and the purge window
+- [x] Login and `AccountPanel` show the backend's disabled reason when
       present
 - [ ] Browser check, once: open the dialog, type a wrong handle, then the
-      right one and delete (the item 10 gap)
-- [ ] Tests: typed confirm gating, detail fetch on open, restore call
+      right one and delete (the item 10 gap) — not run; the same gating
+      is covered by the page and drawer tests
+- [x] Tests: typed confirm gating, detail fetch on open, restore call
 
 **Acceptance**: Delete opens a dialog that names the user and stays
 disabled until the handle matches; the row disappears only after the
 success; a detail row shows last login, counts and the audit trail.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+
+- `ConfirmDialog` is the backend's `?confirm=` rule on screen: the
+  Delete button stays disabled until the trimmed handle matches, so a
+  wrong username never sends a request. It resets on close, so a
+  reopened dialog never keeps the last handle.
+- Bulk delete names the count (`Type 3 users to confirm`); a single one
+  names the username. The description says archived, 30 days and
+  restorable.
+- The `Details` action opens `UserDrawer`, which fetches
+  `GET /api/admin/users/:id` on open and shows profile, last login,
+  games, analyses, goals, linked accounts and the latest 20 audit rows;
+  a failed read shows the backend's message, not an empty panel.
+- `Restore user` calls `POST :id/restore`, replaces the table row from
+  the response and closes the drawer. A used code or archived invite is
+  never silently deleted.
+- `AccountPanel` reads `GET /api/auth/me` and shows the backend's
+  `403` reason for a disabled or archived account, so a session that
+  outlives its account still says why.
+- Checks: `tsc` 0, `vitest` 16/16 across the admin page, drawer and
+  account panel tests, and eslint 0 on the touched files.
 
 ---
 
@@ -1710,21 +1731,39 @@ Show the otpauth link as a fallback and the recovery codes once with a
 copy button. When `ADMIN_MFA_REQUIRED` is on, the Admin page shows a
 banner linking to the section instead of a dead end on `403`.
 
-- [ ] `app/lib/twoFactor.ts`: start, confirm, disable, and the challenge
+- [x] `app/lib/twoFactor.ts`: start, confirm, disable, and the challenge
       step needed to resend a code after login
-- [ ] Account section: secret, otpauth link, 6-digit confirm, recovery
+- [x] Account section: secret, otpauth link, 6-digit confirm, recovery
       codes shown once, disable (password plus code)
-- [ ] The login form asks for a code when the response is
+- [x] The login form asks for a code when the response is
       `{ mfaRequired: true }`
-- [ ] Admin banner when required and not yet enrolled
-- [ ] Tests: confirm gating, codes shown once, disable call, challenge
+- [x] Admin banner when required and not yet enrolled
+- [x] Tests: confirm gating, codes shown once, disable call, challenge
       step
 
 **Acceptance**: an admin enrolls from Account, signs out, is asked for a
 code after the password, and signs in with it; a recovery code works
 once.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+
+- Enrollment is a typed secret, not a QR image: `Account` shows the
+  base32 secret and its otpauth link, then asks for the first 6-digit
+  code. The ten recovery codes appear once after confirmation; the
+  secret disappears at that point.
+- `completeMfaLogin(challengeToken, code)` finishes a login after the
+  password step; `login()` now returns either a session or
+  `{ mfaRequired, challengeToken }`, and only a real session is stored.
+- The login form switches to a code field and hides the password field,
+  with "Use a different account" to go back; the challenge is five
+  minutes and single use, so a wrong code starts the login again.
+- `GET /api/auth/me` now reports `totpEnabled`, which the Account panel
+  uses to choose between enrollment and disable.
+- When `/api/admin/*` answers `403 Set up two-factor authentication
+  first.`, the admin page shows a banner linking to Account settings
+  rather than a dead end.
+- Checks: `tsc` 0, `vitest` 13/13 across the login, two-factor panel
+  and account panel tests, and eslint 0.
 
 ---
 
@@ -1738,12 +1777,25 @@ a note, copy the code, revoke an unused one. The signup form gains an
 invite field only when registration mode is invite, which the backend
 reports on a public config read rather than the client guessing.
 
-- [ ] `app/lib/invites.ts`: list, create, revoke
-- [ ] Admin panel: create, copy, revoke, unused rows only
-- [ ] Signup invite field when invite mode is on
-- [ ] Tests: create body, revoke call, signup sends the code
+- [x] `app/lib/invites.ts`: list, create, revoke
+- [x] Admin panel: create, copy, revoke, unused rows only
+- [x] Signup invite field when invite mode is on
+- [x] Tests: create body, revoke call, signup sends the code
 
 **Acceptance**: an admin creates a code, a new account registers with it,
 and the same code is refused a second time.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+
+- `GET /api/auth/config` is a public read of `REGISTRATION_MODE` and
+  `ADMIN_MFA_REQUIRED`, so the signup form shows an invite field only
+  when the server actually requires a code and never guesses.
+- The invite panel sits above the user table: it creates with an
+  optional note, copies the code and revokes only an unused row. A used
+  row keeps the account that redeemed it and has no Revoke button.
+- Signup sends the trimmed code only in invite mode; a missing code is
+  refused before the request, and the backend's own message is shown
+  for a used or unknown one.
+- Checks: `tsc` 0 and `vitest` 13/13 across the signup and invite
+  panel tests; the backend live probe covered one code creating one
+  account (`201,400` in parallel).

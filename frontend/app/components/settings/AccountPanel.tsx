@@ -15,11 +15,14 @@ import {
 	PanelHeader,
 } from "@/app/components/ui";
 import { useSession } from "@/app/hooks/useSession";
+import { TwoFactorPanel } from "@/app/components/settings/TwoFactorPanel";
 import {
 	changePassword,
 	clearStoredSession,
+	getMe,
 	issueRecoveryCode,
 	updateProfile,
+	type AuthUser,
 	type RecoveryCode,
 } from "@/app/lib/auth";
 
@@ -48,6 +51,31 @@ export function AccountPanel() {
 	const [issuing, setIssuing] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const [recoveryError, setRecoveryError] = useState<string | null>(null);
+	const [accountState, setAccountState] = useState<string | null>(null);
+	const [me, setMe] = useState<AuthUser | null>(null);
+
+	// The server decides whether this account is still usable: a disabled
+	// or archived one answers 403 with the reason, which is shown here.
+	useEffect(() => {
+		if (!session) {
+			setAccountState(null);
+			setMe(null);
+			return;
+		}
+		let cancelled = false;
+		getMe()
+			.then((user) => {
+				if (cancelled) return;
+				setAccountState(null);
+				setMe(user);
+			})
+			.catch((err: Error) => {
+				if (!cancelled) setAccountState(err.message);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [session]);
 
 	// Seed the form from the account, and re-seed it once a profile write
 	// lands so the fields show what the server stored.
@@ -172,6 +200,9 @@ export function AccountPanel() {
 		<Panel>
 			<PanelHeader>Account</PanelHeader>
 			<PanelBody className="flex flex-col gap-5">
+				{accountState && (
+					<Message kind="err">{accountState}</Message>
+				)}
 				<p className="text-xs text-dim">
 					Username{" "}
 					<span className="font-mono text-ink">
@@ -283,6 +314,15 @@ export function AccountPanel() {
 					)}
 					{recoveryError && <Message kind="err">{recoveryError}</Message>}
 				</div>
+
+				<TwoFactorPanel
+					enabled={me?.totpEnabled ?? null}
+					onEnabledChange={(totpEnabled) =>
+						setMe((current) =>
+							current ? { ...current, totpEnabled } : current,
+						)
+					}
+				/>
 
 				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-seam pt-4">
 					<p className="text-xs text-muted">

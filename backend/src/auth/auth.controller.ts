@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Get,
   Body,
   ConflictException,
   Controller,
@@ -95,6 +96,33 @@ class LoginDto {
   @IsString()
   @MinLength(1)
   password!: string;
+}
+
+class CurrentUserDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({ nullable: true })
+  username!: string | null;
+
+  @ApiProperty({ nullable: true })
+  email!: string | null;
+
+  @ApiProperty({ enum: ['USER', 'ADMIN'] })
+  role!: 'USER' | 'ADMIN';
+
+  @ApiProperty({ description: 'True once a TOTP secret is confirmed' })
+  totpEnabled!: boolean;
+}
+
+class AuthConfigDto {
+  @ApiProperty({ enum: ['open', 'invite'] })
+  registrationMode!: 'open' | 'invite';
+
+  @ApiProperty({
+    description: 'Admins must enroll a second factor before /api/admin/*',
+  })
+  adminMfaRequired!: boolean;
 }
 
 class AuthUserDto {
@@ -432,6 +460,43 @@ export class AuthController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.twoFactor.disable(req.user!.id, dto.password, dto.code);
+  }
+
+  /**
+   * The signed-in account as the server sees it. A disabled or archived
+   * account gets the same 403 the guard gives every request, with the
+   * reason, which is how the account panel shows that state.
+   */
+  @Get('me')
+  @ApiOperation({ summary: 'The signed-in user as the server sees it' })
+  @ApiResponse({ status: 200, description: 'The current user', type: CurrentUserDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Disabled or archived account', type: ErrorEnvelopeDto })
+  me(@Req() req: AuthenticatedRequest): CurrentUserDto {
+    return {
+      id: req.user!.id,
+      username: req.user!.username,
+      email: req.user!.email,
+      role: req.user!.role,
+      totpEnabled: Boolean(req.user!.totpEnabledAt),
+    };
+  }
+
+  /**
+   * Public settings the forms need before sign-in: whether registration
+   * requires an invite, and whether admins must enroll a second factor.
+   * They are environment policy, not per-user data, so no token is read.
+   */
+  @Public()
+  @Get('config')
+  @ApiOperation({ summary: 'Public registration and MFA policy' })
+  @ApiResponse({ status: 200, description: 'The policy flags', type: AuthConfigDto })
+  config(): AuthConfigDto {
+    return {
+      registrationMode:
+        process.env.REGISTRATION_MODE === 'invite' ? 'invite' : 'open',
+      adminMfaRequired: process.env.ADMIN_MFA_REQUIRED === 'true',
+    };
   }
 
   /** The response shape every sign-in path shares: user plus a fresh token. */

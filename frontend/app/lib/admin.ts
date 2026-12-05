@@ -86,6 +86,56 @@ export function listUsers(filter: AdminUserFilter = {}): Promise<AdminUsersPage>
 	return request<AdminUsersPage>(`/api/admin/users${suffix}`);
 }
 
+export interface AdminAccount {
+	id: string;
+	platform: "CHESS_COM" | "LICHESS";
+	username: string;
+	gameCount: number;
+}
+
+export interface AdminAuditEntry {
+	id: string;
+	actorId: string;
+	actorUsername: string | null;
+	action: string;
+	targetId: string;
+	targetUsername: string | null;
+	details: Record<string, unknown> | null;
+	createdAt: string;
+}
+
+/** One user, with the facts an admin needs before acting on them. */
+export interface AdminUserDetail {
+	id: string;
+	username: string | null;
+	email: string | null;
+	name: string | null;
+	role: AdminRole;
+	disabled: boolean;
+	disabledReason: string | null;
+	disabledAt: string | null;
+	deletedAt: string | null;
+	createdAt: string;
+	lastLoginAt: string | null;
+	accounts: AdminAccount[];
+	games: number;
+	analyses: Record<string, number>;
+	goals: { active: number; completed: number };
+	audit: AdminAuditEntry[];
+}
+
+/** One user with last login, counts and the latest audit rows. */
+export function getUser(id: string): Promise<AdminUserDetail> {
+	return request<AdminUserDetail>(`/api/admin/users/${id}`);
+}
+
+/** Undo an archived delete; answers the restored row. */
+export function restoreUser(id: string): Promise<AdminUser> {
+	return request<AdminUser>(`/api/admin/users/${id}/restore`, {
+		method: "POST",
+	});
+}
+
 /** Overview counts; hidden by the page when this call fails. */
 export function getStats(): Promise<AdminStats> {
 	return request<AdminStats>("/api/admin/stats");

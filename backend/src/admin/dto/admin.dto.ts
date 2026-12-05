@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -44,6 +45,23 @@ export class ListAdminUsersDto {
 
   @ApiProperty({
     required: false,
+    enum: ['active', 'disabled', 'archived', 'all'],
+    default: 'active-and-disabled',
+    description:
+      'Status filter; omitting it lists active and disabled (archived ' +
+      'hidden), `all` includes archived rows.',
+  })
+  @IsOptional()
+  @IsIn(['active', 'disabled', 'archived', 'all'])
+  status?: 'active' | 'disabled' | 'archived' | 'all';
+
+  @ApiProperty({ required: false, enum: UserRole })
+  @IsOptional()
+  @IsEnum(UserRole)
+  role?: UserRole;
+
+  @ApiProperty({
+    required: false,
     minimum: 1,
     maximum: MAX_ADMIN_PAGE_SIZE,
     default: DEFAULT_ADMIN_PAGE_SIZE,
@@ -55,6 +73,64 @@ export class ListAdminUsersDto {
   @Min(1)
   @Max(MAX_ADMIN_PAGE_SIZE)
   take?: number;
+}
+
+/** Counts for the admin overview, in one read-only transaction. */
+export class AdminStatsDto {
+  @ApiProperty() total!: number;
+  @ApiProperty() active!: number;
+  @ApiProperty() disabled!: number;
+  @ApiProperty() archived!: number;
+  @ApiProperty({ description: 'Active (not disabled or archived) admins' })
+  admins!: number;
+  @ApiProperty() signupsLast7Days!: number;
+  @ApiProperty() signupsLast30Days!: number;
+}
+
+/** One linked account row in the user detail. */
+export class AdminAccountDto {
+  @ApiProperty() id!: string;
+  @ApiProperty({ enum: ['CHESS_COM', 'LICHESS'] })
+  platform!: string;
+  @ApiProperty() username!: string;
+  @ApiProperty() gameCount!: number;
+}
+
+/** One user, with the facts an admin needs before acting. */
+export class AdminUserDetailDto {
+  @ApiProperty() id!: string;
+  @ApiProperty({ nullable: true, type: String })
+  username!: string | null;
+  @ApiProperty({ nullable: true, type: String })
+  email!: string | null;
+  @ApiProperty({ nullable: true, type: String })
+  name!: string | null;
+  @ApiProperty({ enum: UserRole })
+  role!: UserRole;
+  @ApiProperty() disabled!: boolean;
+  @ApiProperty({ nullable: true, type: String })
+  disabledReason!: string | null;
+  @ApiProperty({ nullable: true, format: 'date-time', type: String })
+  disabledAt!: string | null;
+  @ApiProperty({ nullable: true, format: 'date-time', type: String })
+  deletedAt!: string | null;
+  @ApiProperty({ format: 'date-time' })
+  createdAt!: string;
+  @ApiProperty({ nullable: true, format: 'date-time', type: String })
+  lastLoginAt!: string | null;
+  @ApiProperty({ type: [AdminAccountDto] })
+  accounts!: AdminAccountDto[];
+  @ApiProperty({ description: 'Games across every linked account' })
+  games!: number;
+  @ApiProperty({ type: Object, description: 'Counts per analysis status' })
+  analyses!: Record<string, number>;
+  @ApiProperty({
+    type: Object,
+    description: 'Goals with status ACTIVE and COMPLETED',
+  })
+  goals!: { active: number; completed: number };
+  @ApiProperty({ type: () => [AdminAuditDto], description: 'Latest 20 rows' })
+  audit!: AdminAuditDto[];
 }
 
 /** One row of the admin table, as the API returns it. */

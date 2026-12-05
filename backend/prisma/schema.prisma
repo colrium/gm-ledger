@@ -65,6 +65,8 @@ model User {
   /// the default admin list hides it, and a nightly purge drops it after
   /// `DELETED_USER_TTL_DAYS`. Restore clears the mark.
   deletedAt DateTime?
+  /// Set on a successful login (after the 2FA step once that lands).
+  lastLoginAt DateTime?
 
   playerProfiles PlayerProfile[]
   createdAt DateTime @default(now())

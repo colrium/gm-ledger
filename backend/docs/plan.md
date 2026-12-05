@@ -1953,22 +1953,44 @@ clause and the cursor still works because the ordering does not change.
 its counts and audit trail, and `User.lastLoginAt` is written on a
 successful login so the detail has a support-relevant fact.
 
-- [ ] `ListAdminUsersDto` gains `role` and `status`
-- [ ] `GET /api/admin/stats`: total, active, disabled, archived, admins,
+- [x] `ListAdminUsersDto` gains `role` and `status`
+- [x] `GET /api/admin/stats`: total, active, disabled, archived, admins,
       signups in the last 7 and 30 days
-- [ ] `GET /api/admin/users/:id`: profile, `lastLoginAt`, linked accounts,
+- [x] `GET /api/admin/users/:id`: profile, `lastLoginAt`, linked accounts,
       games, analyses by status, goals active/done and audit rows
-- [ ] `User.lastLoginAt` set in the login write (and after the 2FA step
+- [x] `User.lastLoginAt` set in the login write (and after the 2FA step
       in M29)
-- [ ] Specs: role filter, status filter, filter plus cursor, stats
+- [x] Specs: role filter, status filter, filter plus cursor, stats
       counts, detail shape
-- [ ] Swagger and the README API table
+- [x] Swagger and the README API table
 
 **Acceptance**: an admin filters to disabled players and pages through
 them; the page opens with real counts; a detail row answers last login,
 games and that user's audit history.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+- Migration `20261205062204_admin_filters_stats_detail` adds nullable
+  `User.lastLoginAt`; login writes it only after the password, archived
+  and disabled checks succeed (M29 moves that write after the 2FA step).
+- `statusFilter` maps `active`/`disabled`/`archived`/`all`; the default
+  hides archives, and `role` joins the same `AND` without changing the
+  keyset cursor or the ordering.
+- `stats` counts total, active, disabled, archived, active admins and
+  signups in the last 7/30 days as one read-only `$transaction` array.
+- `detail` reads the profile, linked accounts and their game counts, then
+  groups analyses by status and goals by status, and returns the latest
+  20 audit rows; an unknown id is the same `404`.
+- Specs: status+role filter, stats bucket counts, detail shape and 404
+  (`admin.service.spec`), and `lastLoginAt` on the login success test.
+- Live probe on a fresh build (`PORT=3013`): stats answered `total 9,
+  active 9, admins 1, signups 6/9` and rose to `10/10/7/10` after a
+  register; the archived filter returned the user while the default
+  search hid it, `status=all` returned it and `role=ADMIN` did not. The
+  detail answered `lastLoginAt: null`, no accounts, zero analyses/goals
+  and the `ARCHIVED` audit row; after restore and a login,
+  `lastLoginAt` was set.
+- Checks: `prisma migrate dev` 0, `npm run build` 0, `npx jest src/admin
+  src/auth` 78/78.
 
 ---
 

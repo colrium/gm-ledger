@@ -285,6 +285,12 @@ export class AuthController {
     if (user.disabled) {
       throw new ForbiddenException(disabledMessage(user.disabledReason));
     }
+    // A support-relevant fact for the admin detail; written only on a
+    // successful sign-in (after the 2FA step once that lands).
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
     return this.session(user);
   }
 

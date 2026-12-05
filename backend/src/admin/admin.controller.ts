@@ -21,6 +21,8 @@ import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 import { AdminService } from './admin.service';
 import {
   AdminAuditPageDto,
+  AdminStatsDto,
+  AdminUserDetailDto,
   AdminUsersPageDto,
   AdminUserDto,
   ListAdminAuditDto,
@@ -37,7 +39,7 @@ export class AdminController {
 
   /** Page every user, newest first; `query` searches username, email or name. */
   @Get('users')
-  @ApiOperation({ summary: 'Page and search users (admins only)' })
+  @ApiOperation({ summary: 'Page, search and filter users (admins only)' })
   @ApiResponse({ status: 200, description: '{ data, nextCursor } page of users', type: AdminUsersPageDto })
   @ApiResponse({ status: 400, description: 'Malformed cursor', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
@@ -47,7 +49,30 @@ export class AdminController {
       query: query.query,
       cursor: query.cursor,
       take: query.take,
+      role: query.role,
+      status: query.status,
     });
+  }
+
+  /** Counts for the overview: totals, admins and recent signups. */
+  @Get('stats')
+  @ApiOperation({ summary: 'User counts for the admin overview' })
+  @ApiResponse({ status: 200, description: 'Totals, admins and signups', type: AdminStatsDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Not an admin', type: ErrorEnvelopeDto })
+  stats() {
+    return this.admin.stats();
+  }
+
+  /** One user with last login, accounts, counts, goals and audit rows. */
+  @Get('users/:id')
+  @ApiOperation({ summary: 'One user with counts and their audit history' })
+  @ApiResponse({ status: 200, description: 'The user detail', type: AdminUserDetailDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Not an admin', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'Unknown user', type: ErrorEnvelopeDto })
+  detail(@Param('id') id: string) {
+    return this.admin.detail(id);
   }
 
   /**

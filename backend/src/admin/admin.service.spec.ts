@@ -51,6 +51,31 @@ function target(overrides: Partial<Target> = {}): Target {
   };
 }
 
+function detailRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'user-1',
+    username: 'club-player',
+    email: 'club@example.com',
+    name: null,
+    role: 'USER',
+    disabled: false,
+    disabledReason: null,
+    disabledAt: null,
+    deletedAt: null,
+    createdAt: new Date('2026-11-01T10:00:00.000Z'),
+    lastLoginAt: new Date('2026-12-05T09:00:00.000Z'),
+    accounts: [
+      {
+        id: 'acc-1',
+        platform: 'CHESS_COM',
+        username: 'club-player',
+        _count: { games: 3 },
+      },
+    ],
+    ...overrides,
+  };
+}
+
 function auditRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'audit-1',
@@ -83,9 +108,19 @@ function makeService() {
       findMany: jest.fn<Promise<unknown[]>, [unknown]>(),
       create: jest.fn<Promise<unknown>, [unknown]>(),
     },
+    gameAnalysis: {
+      groupBy: jest.fn<Promise<unknown[]>, [unknown]>(),
+    },
+    coachingGoal: {
+      groupBy: jest.fn<Promise<unknown[]>, [unknown]>(),
+    },
   };
   const $transaction = jest.fn(
-    async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+    async (
+      input:
+        | ((tx: typeof prisma) => Promise<unknown>)
+        | Promise<unknown>[],
+    ) => (typeof input === 'function' ? input(prisma) : Promise.all(input)),
   );
   const service = new AdminService({
     ...prisma,
@@ -162,6 +197,19 @@ describe('AdminService.list', () => {
         },
       ],
     });
+  });
+
+  it('filters by status and role in the same page', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findMany.mockResolvedValue([row()]);
+
+    await service.list({ status: 'archived', role: 'ADMIN' });
+
+    const args = prisma.user.findMany.mock.calls[0][0] as {
+      where: { AND: unknown[] };
+    };
+    expect(args.where.AND).toContainEqual({ deletedAt: { not: null } });
+    expect(args.where.AND).toContainEqual({ role: 'ADMIN' });
   });
 
   it('rejects a malformed cursor with a 400', async () => {
@@ -527,6 +575,102 @@ describe('AdminService.remove', () => {
     await expect(
       service.remove('missing', 'admin-1', 'nobody'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService.stats', () => {
+  it('counts each bucket and the recent signups in one transaction', async () => {
+    const { service, prisma, $transaction } = makeService();
+    prisma.user.count
+      .mockResolvedValueOnce(12)
+      .mockResolvedValueOnce(8)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(3)
+      .mockResolvedValueOnce(7);
+
+    const result = await service.stats(
+      new Date('2026-12-05T10:00:00.000Z'),
+    );
+
+    expect(result).toEqual({
+      total: 12,
+      active: 8,
+      disabled: 2,
+      archived: 2,
+      admins: 1,
+      signupsLast7Days: 3,
+      signupsLast30Days: 7,
+    });
+    expect($transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.user.count).toHaveBeenCalledWith({
+      where: {
+        createdAt: { gte: new Date('2026-11-28T10:00:00.000Z') },
+      },
+    });
+  });
+});
+
+describe('AdminService.detail', () => {
+  it('answers last login, accounts, status counts and audit rows', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(detailRow());
+    prisma.gameAnalysis.groupBy.mockResolvedValue([
+      { status: 'COMPLETED', _count: { _all: 3 } },
+      { status: 'RUNNING', _count: { _all: 1 } },
+    ]);
+    prisma.coachingGoal.groupBy.mockResolvedValue([
+      { status: 'ACTIVE', _count: { _all: 2 } },
+      { status: 'COMPLETED', _count: { _all: 1 } },
+    ]);
+    prisma.adminAudit.findMany.mockResolvedValue([
+      auditRow({ action: 'DISABLED' }),
+    ]);
+
+    const result = await service.detail('user-1');
+
+    expect(result).toMatchObject({
+      id: 'user-1',
+      email: 'club@example.com',
+      lastLoginAt: '2026-12-05T09:00:00.000Z',
+      games: 3,
+      analyses: {
+        total: 4,
+        pending: 0,
+        running: 1,
+        completed: 3,
+        failed: 0,
+        cancelled: 0,
+      },
+      goals: { active: 2, completed: 1 },
+    });
+    expect(result.accounts).toEqual([
+      {
+        id: 'acc-1',
+        platform: 'CHESS_COM',
+        username: 'club-player',
+        gameCount: 3,
+      },
+    ]);
+    expect(result.audit).toHaveLength(1);
+    expect(prisma.adminAudit.findMany).toHaveBeenCalledWith({
+      where: { targetId: 'user-1' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+    });
+  });
+
+  it('answers 404 for an unknown user', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.gameAnalysis.groupBy.mockResolvedValue([]);
+    prisma.coachingGoal.groupBy.mockResolvedValue([]);
+    prisma.adminAudit.findMany.mockResolvedValue([]);
+
+    await expect(service.detail('missing')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 });
 

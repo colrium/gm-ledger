@@ -162,7 +162,9 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | PATCH  | `/api/auth/password`      | Change password → fresh session          |
 | POST   | `/api/auth/recovery-code` | Issue a single-use recovery code         |
 | POST   | `/api/auth/recover`       | Reset a password with a recovery code    |
-| GET    | `/api/admin/users`        | Page and search users (ADMIN only)       |
+| GET    | `/api/admin/users`        | Page, search and filter users (ADMIN only) |
+| GET    | `/api/admin/users/:id`    | One user with counts and audit history  |
+| GET    | `/api/admin/stats`        | User counts for the overview            |
 | GET    | `/api/admin/audit`        | Page the admin mutation trail (ADMIN only) |
 | PATCH  | `/api/admin/users/:id`    | Change a user's role, disable them (with a reason) or re-enable them |
 | DELETE | `/api/admin/users/:id?confirm=` | Archive a user (reversible until purged) |
@@ -227,10 +229,18 @@ audit live in [`docs/pagination.md`](docs/pagination.md).
 - `/api/admin/users` is one user stream ordered by `(createdAt, id)`, newest
   first. It returns `{ data, nextCursor }`, `take` defaults to **25**
   (maximum **100**), and `query` is a case-insensitive substring of the
-  username, email or display name. Archived users are hidden by default.
-  An admin edit or delete of the last active admin, or of themselves, is a
-  `400`, never a silent no-op; an archive needs `confirm=` to match the
-  username or email, and its audit row is `ARCHIVED` (`RESTORED` on undo).
+  username, email or display name. `role` and `status` filter it; `status`
+  is `active|disabled|archived|all`, and omitting it lists active and
+  disabled, so archived users are hidden by default. An admin edit or
+  delete of the last active admin, or of themselves, is a `400`, never a
+  silent no-op; an archive needs `confirm=` to match the username or email,
+  and its audit row is `ARCHIVED` (`RESTORED` on undo).
+- `/api/admin/stats` returns total, active, disabled, archived, admins and
+  signups in the last 7 and 30 days in one read-only transaction.
+- `/api/admin/users/:id` returns the profile, last login, linked accounts
+  and their games, analyses per status, goals active/completed and the
+  latest 20 audit rows. `User.lastLoginAt` is written on a successful
+  login.
 - `/api/admin/audit` is the mutation trail, newest first and keyset paged by
   `(createdAt, id)`; `take` defaults to **25** (maximum **100**), and
   `targetId` / `actorId` narrow it. Each row keeps the actor and target

@@ -232,6 +232,10 @@ describe('AuthController username/password', () => {
     expect(prisma.loginAttempt.deleteMany).toHaveBeenCalledWith({
       where: { username: 'club-player' },
     });
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { lastLoginAt: expect.any(Date) },
+    });
   });
 
   it('refuses an archived account after the right password', async () => {

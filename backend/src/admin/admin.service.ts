@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { AdminAction, Prisma, UserRole } from '@prisma/client';
+import { AdminAction, Platform, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   DEFAULT_ADMIN_PAGE_SIZE,
@@ -26,6 +26,34 @@ const ADMIN_USER_SELECT = {
 
 type AdminUserRow = Prisma.UserGetPayload<{ select: typeof ADMIN_USER_SELECT }>;
 
+/** The user detail select: profile, counts and the linked accounts. */
+const ADMIN_DETAIL_SELECT = {
+  id: true,
+  username: true,
+  email: true,
+  name: true,
+  role: true,
+  disabled: true,
+  disabledReason: true,
+  disabledAt: true,
+  deletedAt: true,
+  createdAt: true,
+  lastLoginAt: true,
+  accounts: {
+    select: {
+      id: true,
+      platform: true,
+      username: true,
+      _count: { select: { games: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+} as const;
+
+type AdminDetailRow = Prisma.UserGetPayload<{
+  select: typeof ADMIN_DETAIL_SELECT;
+}>;
+
 /** One user as the admin table renders it. */
 export interface AdminUserSummary {
   id: string;
@@ -42,6 +70,49 @@ export interface AdminListFilter {
   query?: string;
   cursor?: string;
   take?: number;
+  role?: UserRole;
+  status?: 'active' | 'disabled' | 'archived' | 'all';
+}
+
+export interface AdminStats {
+  total: number;
+  active: number;
+  disabled: number;
+  archived: number;
+  admins: number;
+  signupsLast7Days: number;
+  signupsLast30Days: number;
+}
+
+export interface AdminUserDetail {
+  id: string;
+  username: string | null;
+  email: string | null;
+  name: string | null;
+  role: UserRole;
+  disabled: boolean;
+  disabledReason: string | null;
+  disabledAt: string | null;
+  deletedAt: string | null;
+  createdAt: string;
+  lastLoginAt: string | null;
+  accounts: {
+    id: string;
+    platform: Platform;
+    username: string;
+    gameCount: number;
+  }[];
+  games: number;
+  analyses: {
+    total: number;
+    pending: number;
+    running: number;
+    completed: number;
+    failed: number;
+    cancelled: number;
+  };
+  goals: { active: number; completed: number };
+  audit: AdminAuditEntry[];
 }
 
 export interface AdminAuditFilter {
@@ -95,8 +166,11 @@ export class AdminService {
    */
   async list(filter: AdminListFilter = {}) {
     const take = this.pageSize(filter.take);
-    // An archived delete is hidden by default; restore brings it back.
-    const conditions: Prisma.UserWhereInput[] = [{ deletedAt: null }];
+    // An archived delete is hidden by default; `all` includes it.
+    const conditions: Prisma.UserWhereInput[] = [
+      this.statusFilter(filter.status),
+    ];
+    if (filter.role) conditions.push({ role: filter.role });
     const query = filter.query?.trim();
     if (query) {
       conditions.push({
@@ -139,6 +213,128 @@ export class AdminService {
             })
           : null,
     };
+  }
+
+  /** Counts for the admin overview, in one read-only transaction. */
+  async stats(now = new Date()): Promise<AdminStats> {
+    const last7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const last30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const [
+      total,
+      active,
+      disabled,
+      archived,
+      admins,
+      signupsLast7Days,
+      signupsLast30Days,
+    ] = await this.prisma.$transaction([
+      this.prisma.user.count(),
+      this.prisma.user.count({ where: { deletedAt: null, disabled: false } }),
+      this.prisma.user.count({ where: { deletedAt: null, disabled: true } }),
+      this.prisma.user.count({ where: { deletedAt: { not: null } } }),
+      this.prisma.user.count({
+        where: { deletedAt: null, disabled: false, role: 'ADMIN' },
+      }),
+      this.prisma.user.count({ where: { createdAt: { gte: last7 } } }),
+      this.prisma.user.count({ where: { createdAt: { gte: last30 } } }),
+    ]);
+    return {
+      total,
+      active,
+      disabled,
+      archived,
+      admins,
+      signupsLast7Days,
+      signupsLast30Days,
+    };
+  }
+
+  /**
+   * One user with the facts an admin needs before acting: profile, last
+   * login, linked accounts and games, analyses by status, goals and the
+   * latest audit rows.
+   */
+  async detail(id: string): Promise<AdminUserDetail> {
+    const [user, analysisGroups, goalGroups, audit] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id },
+        select: ADMIN_DETAIL_SELECT,
+      }),
+      this.prisma.gameAnalysis.groupBy({
+        by: ['status'],
+        where: { userId: id },
+        _count: { _all: true },
+      }),
+      this.prisma.coachingGoal.groupBy({
+        by: ['status'],
+        where: { userId: id },
+        _count: { _all: true },
+      }),
+      this.prisma.adminAudit.findMany({
+        where: { targetId: id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 20,
+      }),
+    ]);
+    if (!user) throw new NotFoundException(`User ${id} not found`);
+
+    const statusCount = (status: string) =>
+      analysisGroups.find((row) => row.status === status)?._count._all ?? 0;
+    const goalCount = (status: string) =>
+      goalGroups.find((row) => row.status === status)?._count._all ?? 0;
+    const analyses = {
+      total: analysisGroups.reduce((sum, row) => sum + row._count._all, 0),
+      pending: statusCount('PENDING'),
+      running: statusCount('RUNNING'),
+      completed: statusCount('COMPLETED'),
+      failed: statusCount('FAILED'),
+      cancelled: statusCount('CANCELLED'),
+    };
+    const accounts = user.accounts.map((account) => ({
+      id: account.id,
+      platform: account.platform,
+      username: account.username,
+      gameCount: account._count.games,
+    }));
+    return {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      disabled: user.disabled,
+      disabledReason: user.disabledReason,
+      disabledAt: user.disabledAt?.toISOString() ?? null,
+      deletedAt: user.deletedAt?.toISOString() ?? null,
+      createdAt: user.createdAt.toISOString(),
+      lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
+      accounts,
+      games: accounts.reduce((sum, account) => sum + account.gameCount, 0),
+      analyses,
+      goals: {
+        active: goalCount('ACTIVE'),
+        completed: goalCount('COMPLETED'),
+      },
+      audit: audit.map((row) => this.auditEntry(row)),
+    };
+  }
+
+  /** The status where-clause; the default hides archived users. */
+  private statusFilter(
+    status?: 'active' | 'disabled' | 'archived' | 'all',
+  ): Prisma.UserWhereInput {
+    switch (status) {
+      case 'all':
+        return {};
+      case 'archived':
+        return { deletedAt: { not: null } };
+      case 'disabled':
+        return { deletedAt: null, disabled: true };
+      case 'active':
+        return { deletedAt: null, disabled: false };
+      default:
+        return { deletedAt: null };
+    }
   }
 
   /** Change a user's role, disable or re-enable them. */

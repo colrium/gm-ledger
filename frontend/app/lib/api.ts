@@ -68,6 +68,20 @@ export interface GameDetail {
 	} | null;
 }
 
+/**
+ * A bot archive from `GET /api/platforms/bot-archives`. Bot builds import
+ * into these rows; Settings lists them apart from linked accounts because
+ * they never feed the library, progress, repertoire or dashboard.
+ */
+export interface BotArchiveSummary {
+	id: string;
+	platform: PlatformName;
+	username: string;
+	gameCount: number;
+	/** Built once from a public archive and shared with every user. */
+	shared: boolean;
+}
+
 export type GameResult =
 	| "WIN"
 	| "LOSS"
@@ -178,6 +192,10 @@ async function request<T>(
 }
 
 export const api = {
+	/** Bot archives, listed separately from the linked accounts. */
+	listBotArchives: () =>
+		request<BotArchiveSummary[]>("/api/platforms/bot-archives"),
+
 	/** Server truth for Settings: replaces the localStorage cache. */
 	listAccounts: (userId: string) =>
 		request<PlatformAccountSummary[]>(

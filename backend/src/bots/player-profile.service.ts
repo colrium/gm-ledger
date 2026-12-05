@@ -146,16 +146,29 @@ export class PlayerProfileService {
 
     hooks.stage?.('searching', `Looking for ${username} in your archive`);
 
-    // Only a linked account counts as the caller's own archive; the bot
-    // archive row for the same username is not one of their accounts.
+    // An account the caller owns is their own archive, even when a bot was
+    // built from it. A username that is not the caller's own login is only
+    // here for bots: move the row to the bot archive so its games leave the
+    // library, progress, repertoire and dashboard on the next read.
     const ownAccount = await this.prisma.platformAccount.findFirst({
       where: {
         scopeKey: userId,
-        purpose: 'SYNCED',
         username: { equals: username, mode: 'insensitive' },
       },
       select: { id: true },
     });
+    if (ownAccount) {
+      const owner = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { username: true },
+      });
+      if (owner?.username?.toLowerCase() !== key) {
+        await this.prisma.platformAccount.update({
+          where: { id: ownAccount.id },
+          data: { purpose: 'BOT' },
+        });
+      }
+    }
     const scope = ownAccount ? userId : SHARED_SCOPE;
 
     if (scope === SHARED_SCOPE) {

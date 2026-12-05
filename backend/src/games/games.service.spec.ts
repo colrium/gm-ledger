@@ -100,7 +100,7 @@ describe('GamesService.list', () => {
     await service.list('user_1');
 
     expect(conditions(findMany)).toContainEqual({
-      account: { userId: 'user_1' },
+      account: { userId: 'user_1', purpose: 'SYNCED' },
     });
     expect(whereOf(findMany)).not.toHaveProperty('accountId');
   });
@@ -112,7 +112,7 @@ describe('GamesService.list', () => {
 
     expect(conditions(findMany)).toContainEqual({ accountId: 'acc_1' });
     expect(conditions(findMany)).toContainEqual({
-      account: { userId: 'user_1' },
+      account: { userId: 'user_1', purpose: 'SYNCED' },
     });
   });
 

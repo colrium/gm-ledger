@@ -43,6 +43,7 @@ function makeService(
     games?: unknown[];
     importedGames?: unknown[];
     ownAccount?: unknown;
+    ownerUsername?: string;
     profile?: unknown;
     sharedProfile?: unknown;
     importResult?: unknown;
@@ -60,6 +61,12 @@ function makeService(
     game: { findMany },
     platformAccount: {
       findFirst: jest.fn().mockResolvedValue(overrides.ownAccount ?? null),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    user: {
+      findUnique: jest.fn().mockResolvedValue({
+        username: overrides.ownerUsername ?? 'user_1',
+      }),
     },
     playerProfile: {
       upsert: jest.fn().mockImplementation(({ create }) => ({
@@ -223,6 +230,34 @@ describe('PlayerProfileService.build', () => {
     const stored = prisma.playerProfile.upsert.mock.calls[0][0];
     expect(stored.where).toEqual({ scope_key: { scope: 'user_1', key: 'rival' } });
     expect(stored.create).toMatchObject({ userId: 'user_1', scope: 'user_1' });
+  });
+
+  it('moves a synced account used for a bot out of linked accounts', async () => {
+    const { service, prisma } = makeService({
+      games: Array.from({ length: 6 }, (_, index) => game(index)),
+      ownAccount: { id: 'account_1' },
+    });
+
+    const { bot } = await service.build('user_1', 'rival');
+
+    expect(prisma.platformAccount.update).toHaveBeenCalledWith({
+      where: { id: 'account_1' },
+      data: { purpose: 'BOT' },
+    });
+    expect(bot).toMatchObject({ shared: false, editable: true });
+  });
+
+  it("keeps the caller's own login as a synced account", async () => {
+    const { service, prisma } = makeService({
+      games: Array.from({ length: 6 }, (_, index) => game(index)),
+      ownAccount: { id: 'account_1' },
+      ownerUsername: 'Rival',
+    });
+
+    const { bot } = await service.build('user_1', 'Rival');
+
+    expect(prisma.platformAccount.update).not.toHaveBeenCalled();
+    expect(bot.shared).toBe(false);
   });
 
   it('starts analysis for unanalysed games, capped at 30', async () => {

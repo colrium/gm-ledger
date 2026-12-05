@@ -159,6 +159,43 @@ describe('PlatformsService account management', () => {
     });
   });
 
+  it('lists bot archives separately from linked accounts', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'acc-bot',
+        userId: 'u1',
+        scopeKey: 'u1',
+        platform: 'CHESS_COM',
+        username: 'rival',
+        lichessToken: null,
+        _count: { games: 5 },
+      },
+      {
+        id: 'acc-shared',
+        userId: null,
+        scopeKey: 'shared',
+        platform: 'LICHESS',
+        username: 'other-rival',
+        lichessToken: null,
+        _count: { games: 5 },
+      },
+    ]);
+    const svc = makeServiceWith({ platformAccount: { findMany } });
+
+    const rows = await svc.listBotArchives('u1');
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          purpose: 'BOT',
+          OR: [{ userId: 'u1' }, { userId: null }],
+        },
+      }),
+    );
+    expect(rows.map((row) => row.shared)).toEqual([false, true]);
+    expect(rows[0].gameCount).toBe(5);
+  });
+
   it('reports an account the caller does not own as not found', async () => {
     const findFirst = jest.fn().mockResolvedValue(null);
     const remove = jest.fn();

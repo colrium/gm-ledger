@@ -150,14 +150,14 @@ export class RepertoireService {
   /** The user's games, with their analysis, and the names to attribute them to. */
   private async load(userId: string) {
     const accounts = await this.prisma.platformAccount.findMany({
-      where: { userId },
+      where: { userId, purpose: 'SYNCED' },
       select: { username: true },
     });
     const usernames = new Set(
       accounts.map((account) => account.username.trim().toLowerCase()),
     );
     const games = await this.prisma.game.findMany({
-      where: { account: { userId } },
+      where: { account: { userId, purpose: 'SYNCED' } },
       orderBy: [{ playedAt: 'desc' }, { id: 'desc' }],
       take: MAX_REPERTOIRE_GAMES,
       select: {

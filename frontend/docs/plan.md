@@ -1338,6 +1338,12 @@ deletes it; a shared bot is visible but has no edit controls.
   BotGame.test.tsx` 20/20 (the delete test matches the new wording),
   `eslint BotGame.tsx` 0.
 
+**Notes** (2026-12-04, separate bot archives): Settings reads
+  `GET /api/platforms/bot-archives` and lists the archives in their own
+  "Bot archives" panel below Linked accounts, with game count and a
+  shared/own badge and no actions. A failed fetch leaves the panel out and
+  never blocks the linked-account list.
+
 ---
 
 ## Milestone 19: Refresh and retry on /progress

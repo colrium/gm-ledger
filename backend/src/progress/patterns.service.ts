@@ -90,7 +90,7 @@ export class PatternsService {
   async report(userId: string): Promise<PatternReport> {
     const [accounts, user] = await Promise.all([
       this.prisma.platformAccount.findMany({
-        where: { userId },
+        where: { userId, purpose: 'SYNCED' },
         select: { username: true },
       }),
       this.prisma.user.findUnique({
@@ -101,7 +101,7 @@ export class PatternsService {
     const usernames = toUsernameSet(accounts);
 
     const games = await this.prisma.game.findMany({
-      where: { account: { userId } },
+      where: { account: { userId, purpose: 'SYNCED' } },
       include: {
         analysis: { include: { moves: true } },
       },

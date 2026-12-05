@@ -91,11 +91,11 @@ export class DashboardService {
         select: { timezone: true, puzzleRating: true },
       }),
       this.prisma.platformAccount.findMany({
-        where: { userId },
+        where: { userId, purpose: 'SYNCED' },
         select: { username: true },
       }),
       this.prisma.game.findMany({
-        where: { account: { userId } },
+        where: { account: { userId, purpose: 'SYNCED' } },
         select: {
           id: true,
           playedAt: true,
@@ -112,7 +112,10 @@ export class DashboardService {
         },
       }),
       this.prisma.game.findMany({
-        where: { account: { userId }, pgn: { contains: '%clk' } },
+        where: {
+          account: { userId, purpose: 'SYNCED' },
+          pgn: { contains: '%clk' },
+        },
         orderBy: { playedAt: 'desc' },
         take: CLOCK_GAME_LIMIT,
         select: { pgn: true, whiteUsername: true, blackUsername: true },
@@ -132,7 +135,7 @@ export class DashboardService {
       }),
       this.prisma.game.findMany({
         where: {
-          account: { userId },
+          account: { userId, purpose: 'SYNCED' },
           analysis: { is: { status: 'COMPLETED' } },
         },
         orderBy: { playedAt: 'desc' },

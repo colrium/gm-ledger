@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Icon from "@mdi/react";
 import { mdiLinkVariant, mdiRefresh, mdiTrashCanOutline } from "@mdi/js";
-import { api, type PlatformName } from "@/app/lib/api";
+import {
+	api,
+	type BotArchiveSummary,
+	type PlatformName,
+} from "@/app/lib/api";
 import { toLinkedAccounts } from "@/app/lib/linkedAccounts";
 import {
 	useAccountStore,
@@ -11,6 +15,7 @@ import {
 	type LinkedAccount,
 } from "@/app/store/accountStore";
 import {
+	Badge,
 	Button,
 	Field,
 	Input,
@@ -42,6 +47,7 @@ export function PlatformConnect() {
 	const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(
 		null,
 	);
+	const [botArchives, setBotArchives] = useState<BotArchiveSummary[]>([]);
 
 	// The server is the source of truth for what is linked: a fresh browser has
 	// an empty localStorage cache even when accounts already exist.
@@ -52,6 +58,11 @@ export function PlatformConnect() {
 			setAccounts(toLinkedAccounts(rows));
 		} catch {
 			/* offline: keep showing the cache so Settings still renders */
+		}
+		try {
+			setBotArchives(await api.listBotArchives());
+		} catch {
+			/* offline: the bot list is additive and never blocks Settings */
 		}
 	}, [userId, setAccounts]);
 
@@ -399,6 +410,40 @@ export function PlatformConnect() {
 											</div>
 										</div>
 									)}
+								</li>
+							))}
+						</ul>
+					</PanelBody>
+				</Panel>
+			)}
+
+			{botArchives.length > 0 && (
+				<Panel>
+					<PanelHeader>Bot archives</PanelHeader>
+					<PanelBody className="px-0 py-0">
+						<p className="px-4 pt-3 text-xs text-dim">
+							Games imported to build a &quot;play like a player&quot; bot are
+							kept here, apart from your linked accounts. They never appear in
+							the library, progress, repertoire or dashboard.
+						</p>
+						<ul className="mt-2 divide-y divide-seam">
+							{botArchives.map((a) => (
+								<li
+									key={a.id}
+									className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+								>
+									<div className="min-w-0">
+										<p className="truncate text-sm font-medium text-ink">
+											{a.username}
+										</p>
+										<p className="text-xs text-dim">
+											{a.platform === "CHESS_COM" ? "chess.com" : "Lichess"}
+											{` · ${a.gameCount} game${a.gameCount === 1 ? "" : "s"}`}
+										</p>
+									</div>
+									<Badge tone="neutral">
+										{a.shared ? "Shared bot" : "Used for bots"}
+									</Badge>
 								</li>
 							))}
 						</ul>

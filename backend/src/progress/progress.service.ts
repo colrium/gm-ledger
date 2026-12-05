@@ -116,7 +116,7 @@ export class ProgressService {
    */
   private async recordDay(userId: string, day: string, timezone: string) {
     const accounts = await this.prisma.platformAccount.findMany({
-      where: { userId },
+      where: { userId, purpose: 'SYNCED' },
       select: { username: true },
     });
     const usernames = new Set(accounts.map((a) => a.username.toLowerCase()));
@@ -213,12 +213,12 @@ export class ProgressService {
   /** Everything a snapshot needs: the user's usernames and their games. */
   private async loadArchive(userId: string) {
     const accounts = await this.prisma.platformAccount.findMany({
-      where: { userId },
+      where: { userId, purpose: 'SYNCED' },
       select: { username: true },
     });
     const usernames = new Set(accounts.map((a) => a.username.toLowerCase()));
     const games = await this.prisma.game.findMany({
-      where: { account: { userId } },
+      where: { account: { userId, purpose: 'SYNCED' } },
       include: {
         analysis: { include: { _count: { select: { moves: true } } } },
       },

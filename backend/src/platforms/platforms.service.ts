@@ -110,6 +110,28 @@ export class PlatformsService {
   }
 
   /**
+   * The bot archives Settings lists separately: the caller's own and the
+   * shared ones a build imported once. They are not linked accounts and
+   * never feed the library, progress, repertoire or dashboard.
+   */
+  async listBotArchives(userId: string, take = 50) {
+    const rows = await this.prisma.platformAccount.findMany({
+      where: {
+        purpose: 'BOT',
+        OR: [{ userId }, { userId: null }],
+      },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(Math.max(Math.trunc(take), 1), 50),
+      include: { _count: { select: { games: true } } },
+    });
+    return rows.map(({ _count, ...account }) => ({
+      ...withoutAccountSecret(account),
+      gameCount: _count.games,
+      shared: account.userId === null,
+    }));
+  }
+
+  /**
    * Unlink an account. Its imported games go with it (the FK cascades), so the
    * caller is told how many rows that is. Accounts belonging to another user
    * are reported as missing, never deleted.

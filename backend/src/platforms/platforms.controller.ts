@@ -87,6 +87,21 @@ export class PlatformsController {
     return this.platformsService.listAccounts(query.userId, query.take);
   }
 
+  @Get('bot-archives')
+  @ApiOperation({
+    summary: 'List the bot archives kept apart from linked accounts',
+    description:
+      'Games imported by a "play like a player" build live in a bot ' +
+      'archive. Settings lists those rows separately; they are never a ' +
+      'linked account and never feed the library, progress, repertoire ' +
+      'or dashboard.',
+  })
+  @ApiResponse({ status: 200, description: 'Bot archives with gameCount and shared' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  listBotArchives(@Req() req: AuthenticatedRequest) {
+    return this.platformsService.listBotArchives(req.user!.id);
+  }
+
   @Post('link')
   @ApiOperation({ summary: 'Link a chess.com/Lichess account (idempotent)' })
   @ApiResponse({ status: 201, description: 'PlatformAccount row' })

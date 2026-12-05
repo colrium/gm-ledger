@@ -110,7 +110,9 @@ export class GamesService {
     const dir: SortDirection = filter.dir ?? 'desc';
 
     const conditions: Record<string, unknown>[] = [
-      { account: { userId } },
+      // A bot archive is not the player's archive: its games never reach the
+      // library, even when a legacy build attached the row to the user.
+      { account: { userId, purpose: 'SYNCED' } },
     ];
     if (filter.accountId) conditions.push({ accountId: filter.accountId });
     if (filter.platform) conditions.push({ platform: filter.platform });

@@ -6,6 +6,7 @@ import { PlatformConnect } from "./PlatformConnect";
 
 const mocks = vi.hoisted(() => ({
 	listAccounts: vi.fn(),
+	listBotArchives: vi.fn(),
 	unlinkAccount: vi.fn(),
 	setPlatformToken: vi.fn(),
 	clearPlatformToken: vi.fn(),
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/app/lib/api", () => ({
 	api: {
 		listAccounts: mocks.listAccounts,
+		listBotArchives: mocks.listBotArchives,
 		unlinkAccount: mocks.unlinkAccount,
 		setPlatformToken: mocks.setPlatformToken,
 		clearPlatformToken: mocks.clearPlatformToken,
@@ -32,10 +34,12 @@ const SERVER_ACCOUNT = {
 describe("PlatformConnect", () => {
 	beforeEach(() => {
 		mocks.listAccounts.mockReset();
+		mocks.listBotArchives.mockReset();
 		mocks.unlinkAccount.mockReset();
 		mocks.setPlatformToken.mockReset();
 		mocks.clearPlatformToken.mockReset();
 		mocks.listAccounts.mockResolvedValue([SERVER_ACCOUNT]);
+		mocks.listBotArchives.mockResolvedValue([]);
 		mocks.unlinkAccount.mockResolvedValue({ deleted: true, gamesDeleted: 3 });
 		mocks.setPlatformToken.mockResolvedValue({ id: "acc-1" });
 		mocks.clearPlatformToken.mockResolvedValue({ id: "acc-1" });
@@ -52,6 +56,27 @@ describe("PlatformConnect", () => {
 		expect(await screen.findByText("bob")).toBeInTheDocument();
 		expect(mocks.listAccounts).toHaveBeenCalledWith("user-1");
 		expect(screen.getByText(/3 games/)).toBeInTheDocument();
+	});
+
+	it("lists bot archives apart from the linked accounts", async () => {
+		mocks.listBotArchives.mockResolvedValue([
+			{
+				id: "acc-bot",
+				platform: "CHESS_COM",
+				username: "rival",
+				gameCount: 5,
+				shared: false,
+			},
+		]);
+		render(<PlatformConnect />);
+
+		expect(await screen.findByText("Bot archives")).toBeInTheDocument();
+		expect(screen.getByText("rival")).toBeInTheDocument();
+		expect(screen.getByText(/never appear in\s+the library/i)).toBeInTheDocument();
+		// The archive is not one of the linked accounts.
+		expect(
+			screen.queryByRole("button", { name: "Disconnect rival" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("unlinks on the server and reports the games removed", async () => {

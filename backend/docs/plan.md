@@ -2010,3 +2010,26 @@ from those games.
   0 shared games before and after), so the backfill was a no-op here and no
   real bot build was run against the new marker; isolation is covered by
   the unit tests above, not by an end-to-end build.
+
+**Follow-up** (2026-12-04, legacy rows and Settings): the marker alone did
+not fix rows an earlier build had already synced (`MagnusCarlsen` was a
+`SYNCED` account with 9,878 games under its owner, so `/library` showed
+them).
+
+- Migration `20261204183000_bot_archive_reclassify` moves every account
+  with an owned `PlayerProfile` whose username is not the owner's own login
+to `BOT`, and deletes the review cards those games queued.
+- Migration `20261204184500_bot_progress_purge` deletes the daily
+  snapshots built from them; `POST /api/progress/backfill` rebuilds the
+  days from synced games only.
+- The build now makes the same move when a bot is built from a synced rival
+  username, and every read (games, progress, patterns, dashboard,
+  repertoire) filters `purpose: SYNCED`, so an owned bot archive still
+  stays out.
+- `GET /api/platforms/bot-archives` lists the archives apart from linked
+  accounts for the Settings panel (own rows plus shared ones, `gameCount`
+  and `shared`).
+- Verified on the dev DB: `MagnusCarlsen` is `BOT`, its owner's library
+  count fell from 14,862 to 4,984, and `listBotArchives('user')` returns
+  it. Not verified live: no bot build was run end to end here; the move
+  and the filters are covered by specs.

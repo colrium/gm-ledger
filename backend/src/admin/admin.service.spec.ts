@@ -16,7 +16,12 @@ type Row = {
   accounts: { _count: { games: number } }[];
 };
 
-type Target = { id: string; role: Role; disabled: boolean };
+type Target = {
+  id: string;
+  username: string | null;
+  role: Role;
+  disabled: boolean;
+};
 
 function row(overrides: Partial<Row> = {}): Row {
   return {
@@ -33,7 +38,27 @@ function row(overrides: Partial<Row> = {}): Row {
 }
 
 function target(overrides: Partial<Target> = {}): Target {
-  return { id: 'user-1', role: 'USER', disabled: false, ...overrides };
+  return {
+    id: 'user-1',
+    username: 'club-player',
+    role: 'USER',
+    disabled: false,
+    ...overrides,
+  };
+}
+
+function auditRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'audit-1',
+    actorId: 'admin-1',
+    actorUsername: 'admin-login',
+    action: 'DISABLED',
+    targetId: 'user-1',
+    targetUsername: 'club-player',
+    details: { from: { role: 'USER', disabled: false } },
+    createdAt: new Date('2026-12-05T10:00:00.000Z'),
+    ...overrides,
+  };
 }
 
 function makeService() {
@@ -41,10 +66,15 @@ function makeService() {
     $executeRawUnsafe: jest.fn().mockResolvedValue(1),
     user: {
       findMany: jest.fn<Promise<Row[]>, [unknown]>(),
-      findUnique: jest.fn<Promise<Target | null>, [unknown]>(),
+      findUnique: jest.fn<Promise<unknown>, [unknown]>(),
+      findUniqueOrThrow: jest.fn<Promise<unknown>, [unknown]>(),
       update: jest.fn<Promise<Row>, [unknown]>(),
       delete: jest.fn<Promise<Row>, [unknown]>(),
       count: jest.fn<Promise<number>, [unknown]>(),
+    },
+    adminAudit: {
+      findMany: jest.fn<Promise<unknown[]>, [unknown]>(),
+      create: jest.fn<Promise<unknown>, [unknown]>(),
     },
   };
   const $transaction = jest.fn(
@@ -189,7 +219,7 @@ describe('AdminService.update', () => {
 
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: 'user-1' },
-      select: { id: true, role: true, disabled: true },
+      select: { id: true, username: true, role: true, disabled: true },
     });
     expect(prisma.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,7 +241,9 @@ describe('AdminService.update', () => {
     });
 
     expect(prisma.user.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { disabled: true } }),
+      expect.objectContaining({
+        data: expect.objectContaining({ disabled: true }),
+      }),
     );
     expect(result).toEqual({
       id: 'user-1',
@@ -232,6 +264,100 @@ describe('AdminService.update', () => {
     await expect(
       service.update('missing', 'admin-1', { disabled: true }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('stores the reason and an audit row when disabling', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique
+      .mockResolvedValueOnce(target())
+      .mockResolvedValueOnce({ username: 'admin-login' });
+    prisma.user.count.mockResolvedValue(1);
+    prisma.user.update.mockResolvedValue(row({ disabled: true }));
+
+    await service.update('user-1', 'admin-1', {
+      disabled: true,
+      reason: ' Chargeback ',
+    });
+
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          disabled: true,
+          disabledReason: 'Chargeback',
+          disabledAt: expect.any(Date),
+        },
+      }),
+    );
+    expect(prisma.adminAudit.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: 'admin-1',
+        actorUsername: 'admin-login',
+        action: 'DISABLED',
+        targetId: 'user-1',
+        targetUsername: 'club-player',
+        details: {
+          from: { role: 'USER', disabled: false },
+          to: { role: 'USER', disabled: true, reason: 'Chargeback' },
+        },
+      }),
+    });
+  });
+
+  it('clears the reason and the date on a re-enable', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique
+      .mockResolvedValueOnce(target({ disabled: true }))
+      .mockResolvedValueOnce({ username: 'admin-login' });
+    prisma.user.count.mockResolvedValue(1);
+    prisma.user.update.mockResolvedValue(row());
+
+    await service.update('user-1', 'admin-1', { disabled: false });
+
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { disabled: false, disabledReason: null, disabledAt: null },
+      }),
+    );
+    expect(prisma.adminAudit.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'ENABLED' }),
+    });
+  });
+
+  it('refuses a reason when the account is not being disabled', async () => {
+    const { service, prisma, $transaction } = makeService();
+
+    await expect(
+      service.update('user-1', 'admin-1', { role: 'USER', reason: 'Spam' }),
+    ).rejects.toThrow('Send a reason only when disabling an account.');
+
+    expect($transaction).not.toHaveBeenCalled();
+    expect(prisma.adminAudit.create).not.toHaveBeenCalled();
+  });
+
+  it('writes no audit row when the last-admin invariant refuses', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target({ role: 'ADMIN' }));
+    prisma.user.count.mockResolvedValue(0);
+
+    await expect(
+      service.update('user-1', 'admin-1', { disabled: true }),
+    ).rejects.toThrow('Keep at least one active admin.');
+
+    expect(prisma.adminAudit.create).not.toHaveBeenCalled();
+  });
+
+  it('does not audit an update that changes nothing', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target());
+    prisma.user.findUniqueOrThrow.mockResolvedValue(row());
+
+    const result = await service.update('user-1', 'admin-1', {
+      role: 'USER',
+    });
+
+    expect(result.role).toBe('USER');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.adminAudit.create).not.toHaveBeenCalled();
   });
 
   it('retries a serializable write conflict and keeps the update', async () => {
@@ -302,6 +428,13 @@ describe('AdminService.remove', () => {
     expect(prisma.user.delete).toHaveBeenCalledWith({
       where: { id: 'user-1' },
     });
+    expect(prisma.adminAudit.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'DELETED',
+        targetId: 'user-1',
+      }),
+    });
   });
 
   it('answers 404 for an unknown user', async () => {
@@ -311,5 +444,48 @@ describe('AdminService.remove', () => {
     await expect(
       service.remove('missing', 'admin-1'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService.listAudit', () => {
+  it('filters one actor and one target and pages by keyset', async () => {
+    const { service, prisma } = makeService();
+    prisma.adminAudit.findMany.mockResolvedValue([
+      auditRow({ id: 'audit-1' }),
+      auditRow({ id: 'audit-2' }),
+    ]);
+
+    const page = await service.listAudit({
+      targetId: 'user-1',
+      actorId: 'admin-1',
+      take: 1,
+    });
+
+    const args = prisma.adminAudit.findMany.mock.calls[0][0] as {
+      where: { AND: unknown[] };
+      take: number;
+    };
+    expect(args.where.AND).toEqual([
+      { targetId: 'user-1' },
+      { actorId: 'admin-1' },
+    ]);
+    expect(args.take).toBe(2);
+    expect(page.data).toHaveLength(1);
+    expect(page.data[0]).toMatchObject({
+      id: 'audit-1',
+      actorUsername: 'admin-login',
+      action: 'DISABLED',
+      createdAt: '2026-12-05T10:00:00.000Z',
+    });
+    expect(page.nextCursor).not.toBeNull();
+  });
+
+  it('rejects a malformed audit cursor with a 400', async () => {
+    const { service, prisma } = makeService();
+
+    await expect(
+      service.listAudit({ cursor: 'not-a-token' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.adminAudit.findMany).not.toHaveBeenCalled();
   });
 });

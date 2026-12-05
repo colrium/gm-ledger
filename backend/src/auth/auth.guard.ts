@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService, type TokenUser } from './auth.service';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import { disabledMessage } from './disabled';
 
 export interface AuthenticatedRequest {
   user?: TokenUser;
@@ -48,6 +49,7 @@ export class AuthGuard implements CanActivate {
         email: true,
         role: true,
         disabled: true,
+        disabledReason: true,
         tokenVersion: true,
       },
     });
@@ -60,7 +62,7 @@ export class AuthGuard implements CanActivate {
     }
     // A disabled account keeps its data, but no request gets past the guard.
     if (user.disabled) {
-      throw new ForbiddenException('This account has been disabled.');
+      throw new ForbiddenException(disabledMessage(user.disabledReason));
     }
     req.user = {
       id: user.id,

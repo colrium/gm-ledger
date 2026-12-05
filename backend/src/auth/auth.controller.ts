@@ -30,6 +30,7 @@ import { hashPassword, verifyPassword } from './password';
 import { Public } from './public.decorator';
 import type { AuthenticatedRequest } from './auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
+import { disabledMessage } from './disabled';
 import {
   createRecoveryCode,
   hashRecoveryCode,
@@ -264,7 +265,7 @@ export class AuthController {
     }
     // Checked after the password: a wrong password never confirms the state.
     if (user.disabled) {
-      throw new ForbiddenException('This account has been disabled.');
+      throw new ForbiddenException(disabledMessage(user.disabledReason));
     }
     return this.session(user);
   }

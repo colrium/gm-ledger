@@ -19,8 +19,10 @@ import { AdminGuard, type AuthenticatedRequest } from '../auth/auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 import { AdminService } from './admin.service';
 import {
+  AdminAuditPageDto,
   AdminUsersPageDto,
   AdminUserDto,
+  ListAdminAuditDto,
   ListAdminUsersDto,
   UpdateAdminUserDto,
 } from './dto/admin.dto';
@@ -42,6 +44,25 @@ export class AdminController {
   list(@Query() query: ListAdminUsersDto) {
     return this.admin.list({
       query: query.query,
+      cursor: query.cursor,
+      take: query.take,
+    });
+  }
+
+  /**
+   * The admin audit stream: every role change, disable, re-enable and delete,
+   * newest first, with the actor and target snapshots.
+   */
+  @Get('audit')
+  @ApiOperation({ summary: 'Page the admin audit trail (admins only)' })
+  @ApiResponse({ status: 200, description: '{ data, nextCursor } page of mutations', type: AdminAuditPageDto })
+  @ApiResponse({ status: 400, description: 'Malformed cursor', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Not an admin', type: ErrorEnvelopeDto })
+  audit(@Query() query: ListAdminAuditDto) {
+    return this.admin.listAudit({
+      targetId: query.targetId,
+      actorId: query.actorId,
       cursor: query.cursor,
       take: query.take,
     });

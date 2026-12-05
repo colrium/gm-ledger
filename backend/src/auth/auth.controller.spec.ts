@@ -19,6 +19,7 @@ type UserRow = {
   timezone: string;
   role: 'USER' | 'ADMIN';
   disabled: boolean;
+  disabledReason: string | null;
   tokenVersion: number;
   passwordHash: string | null;
 };
@@ -56,6 +57,7 @@ function user(overrides: Partial<UserRow> = {}): UserRow {
     timezone: 'UTC',
     role: 'USER',
     disabled: false,
+    disabledReason: null,
     tokenVersion: 0,
     passwordHash: null,
     ...overrides,
@@ -174,6 +176,21 @@ describe('AuthController username/password', () => {
     await expect(
       controller.login({ username: 'club-player', password: 'hunter2-hunter2' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("names the admin's reason when a disabled account logs in", async () => {
+    const { controller, prisma } = makeController();
+    prisma.user.findUnique.mockResolvedValue(
+      user({
+        passwordHash: hashPassword('hunter2-hunter2'),
+        disabled: true,
+        disabledReason: 'Chargeback',
+      }),
+    );
+
+    await expect(
+      controller.login({ username: 'club-player', password: 'hunter2-hunter2' }),
+    ).rejects.toThrow('This account has been disabled: Chargeback.');
   });
 });
 

@@ -1755,28 +1755,59 @@ migrations for the same outcome. Add `User.disabledReason` (max 200) and
 to the login `403` so the user reads the admin's own sentence rather than
 a bare refusal.
 
-- [ ] Migration: `AdminAudit` (`id`, `actorId`, `actorUsername`,
+- [x] Migration: `AdminAudit` (`id`, `actorId`, `actorUsername`,
       `action` enum, `targetId`, `targetUsername`, `details` JSON,
       `createdAt`) plus `User.disabledReason` and `User.disabledAt`
-- [ ] `update` and `remove` write the audit row in the same transaction
+- [x] `update` and `remove` write the audit row in the same transaction
       (reuse `withAdminRetry` from M24), a delete records the archived
       action from M27 once that lands
-- [ ] `GET /api/admin/audit?targetId=&actorId=&cursor=&take=`, keyset
+- [x] `GET /api/admin/audit?targetId=&actorId=&cursor=&take=`, keyset
       paged by `(createdAt, id)`, newest first, `take` 25 capped at 100
-- [ ] `PATCH` accepts `reason`; disabling stores it with `disabledAt`,
+- [x] `PATCH` accepts `reason`; disabling stores it with `disabledAt`,
       re-enabling clears both, and a reason on a non-disable is a `400`
-- [ ] Login `403` reads `This account has been disabled: <reason>.` when a
+- [x] Login `403` reads `This account has been disabled: <reason>.` when a
       reason exists, `This account has been disabled.` otherwise; the
       password check stays first so a wrong password never confirms it
-- [ ] Specs: audit on role change, disable and delete; no row on a failed
+- [x] Specs: audit on role change, disable and delete; no row on a failed
       mutation; ordering, paging and the reason round trip
-- [ ] Swagger and the README API table
+- [x] Swagger and the README API table
 
 **Acceptance**: every admin action appears in `/api/admin/audit` with the
 actor and target usernames; a disabled user's login names the admin's
 reason; deleting the actor or the target keeps the row readable.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+- Migration `20261205060629_admin_audit` adds the `AdminAction` enum, the
+  `AdminAudit` model and `User.disabledReason` (varChar 200) plus
+  `User.disabledAt`.
+- `writeAudit` stores `actorId`/`targetId` as plain strings with the
+  usernames as display snapshots, so deleting either row keeps the history;
+  it runs in the same transaction as the change and is never called on a
+  refused mutation.
+- `update` determines the action from what changed (`ROLE_CHANGED`,
+  `DISABLED`, `ENABLED`); a request that changes nothing writes neither
+  the row nor an audit entry, and `details` keeps the before/after state
+  plus the reason.
+- `reason` is trimmed, at most 200 characters, and only accepted with
+  `disabled: true`; disabling stores it with `disabledAt`, and re-enabling
+  clears both. Login and the guard read `disabledMessage()` (one shared
+  helper), so both say `This account has been disabled: <reason>.` and the
+  password check stays first.
+- `GET /api/admin/audit` filters `targetId`/`actorId` in one `AND` and
+  reuses the M23 keyset cursor, ordering and the 25/100 page bounds.
+- Specs: reason round trip, enable clearing, reason on a non-disable, the
+  last-admin refusal writing no row, no-op updates, delete logging and the
+  audit stream filtering/paging (`admin.service.spec`), plus the reason
+  message in `auth.controller.spec` and `auth.guard.spec`.
+- Live probe on a fresh build (`PORT=3010`, because the long-running dev
+  server was still on its previous build): disable `200`, login and the old
+  token `403` with the reason, a reason on re-enable `400`, the audit row
+  `DISABLED` with actor/target names, re-enable `200`, delete `200`, and
+  the same target's audit still readable with `DELETED`, `ENABLED`,
+  `DISABLED` after the user row was gone. A self-disable with a reason
+  answered `400 You cannot disable your own account.`
+- Checks: `prisma migrate dev` 0, `npm run build` 0, `npx jest src/admin
+  src/auth` 58/58, `npm test` and `npm run lint` below.
 
 ---
 

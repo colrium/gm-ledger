@@ -146,7 +146,8 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/auth/recovery-code` | Issue a single-use recovery code         |
 | POST   | `/api/auth/recover`       | Reset a password with a recovery code    |
 | GET    | `/api/admin/users`        | Page and search users (ADMIN only)       |
-| PATCH  | `/api/admin/users/:id`    | Change a user's role or disabled flag   |
+| GET    | `/api/admin/audit`        | Page the admin mutation trail (ADMIN only) |
+| PATCH  | `/api/admin/users/:id`    | Change a user's role, disable them (with a reason) or re-enable them |
 | DELETE | `/api/admin/users/:id`    | Delete a user and everything they own    |
 | GET    | `/api/health`             | DB + engine health probe                 |
 | GET    | `/api/engine/health`      | Engine module health check               |
@@ -210,6 +211,14 @@ audit live in [`docs/pagination.md`](docs/pagination.md).
   (maximum **100**), and `query` is a case-insensitive substring of the
   username, email or display name. An admin edit or delete of the last active
   admin, or of themselves, is a `400`, never a silent no-op.
+- `/api/admin/audit` is the mutation trail, newest first and keyset paged by
+  `(createdAt, id)`; `take` defaults to **25** (maximum **100**), and
+  `targetId` / `actorId` narrow it. Each row keeps the actor and target
+  usernames, so deleting either keeps the history readable. The row is written
+  in the same transaction as its change: a refused mutation logs nothing.
+  A disable may carry a `reason` (max 200), which is stored with
+  `disabledAt`, repeated by login (`This account has been disabled: …`) and
+  cleared on re-enable.
 
 ```bash
 # First page (20 newest games for the signed-in user)

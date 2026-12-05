@@ -9,6 +9,7 @@ type Row = {
   email: string | null;
   role: 'USER' | 'ADMIN';
   disabled: boolean;
+  disabledReason: string | null;
   tokenVersion: number;
 };
 
@@ -21,6 +22,7 @@ function makeGuard(row: Partial<Row> = {}) {
         email: null,
         role: 'USER',
         disabled: false,
+        disabledReason: null,
         tokenVersion: 2,
         ...row,
       }),
@@ -98,6 +100,17 @@ describe('AuthGuard token version', () => {
     await expect(
       guard.canActivate(httpContext(auth.issue('user-1', 2).token)),
     ).rejects.toThrow('This account has been disabled.');
+  });
+
+  it("names the admin's reason on a disabled request", async () => {
+    const { guard, auth } = makeGuard({
+      disabled: true,
+      disabledReason: 'Chargeback',
+    });
+
+    await expect(
+      guard.canActivate(httpContext(auth.issue('user-1', 2).token)),
+    ).rejects.toThrow('This account has been disabled: Chargeback.');
   });
 
   it('rejects a missing bearer token before touching the database', async () => {

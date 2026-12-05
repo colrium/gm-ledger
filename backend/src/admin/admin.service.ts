@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, UserRole } from '@prisma/client';
+import { AdminAction, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   DEFAULT_ADMIN_PAGE_SIZE,
@@ -41,6 +41,36 @@ export interface AdminListFilter {
   cursor?: string;
   take?: number;
 }
+
+export interface AdminAuditFilter {
+  targetId?: string;
+  actorId?: string;
+  cursor?: string;
+  take?: number;
+}
+
+/** One logged admin mutation, as the audit stream returns it. */
+export interface AdminAuditEntry {
+  id: string;
+  actorId: string;
+  actorUsername: string | null;
+  action: AdminAction;
+  targetId: string;
+  targetUsername: string | null;
+  details: Prisma.JsonValue | null;
+  createdAt: string;
+}
+
+type AdminAuditRow = {
+  id: string;
+  actorId: string;
+  actorUsername: string | null;
+  action: AdminAction;
+  targetId: string;
+  targetUsername: string | null;
+  details: Prisma.JsonValue | null;
+  createdAt: Date;
+};
 
 /**
  * User administration. Every route is behind `AdminGuard`; the rules here
@@ -110,14 +140,20 @@ export class AdminService {
   async update(
     id: string,
     adminId: string,
-    input: { role?: UserRole; disabled?: boolean },
+    input: { role?: UserRole; disabled?: boolean; reason?: string },
   ): Promise<AdminUserSummary> {
     if (input.role === undefined && input.disabled === undefined) {
       throw new BadRequestException('Send a role or a disabled flag to update.');
     }
-    // The target read, the invariant and the write are one serializable
-    // transaction, behind one admin lock: two admins demoting each other
-    // cannot both pass the count.
+    const reason = input.reason?.trim() || null;
+    if (reason && input.disabled !== true) {
+      throw new BadRequestException(
+        'Send a reason only when disabling an account.',
+      );
+    }
+    // The target read, the invariant, the write and its audit row are one
+    // serializable transaction behind one admin lock: two admins demoting
+    // each other cannot both pass the count.
     return this.withAdminRetry(() =>
       this.prisma.$transaction(
         async (tx) => {
@@ -135,23 +171,59 @@ export class AdminService {
             }
           }
 
+          const roleChanged =
+            input.role !== undefined && input.role !== target.role;
+          const disabledChanged =
+            input.disabled !== undefined && input.disabled !== target.disabled;
+          const nextRole = input.role ?? target.role;
+          const nextDisabled = input.disabled ?? target.disabled;
+
+          // A request that changes nothing is not a mutation: no write and
+          // no audit row, just the row the client already sees.
+          if (!roleChanged && !disabledChanged) {
+            const unchanged = await tx.user.findUniqueOrThrow({
+              where: { id },
+              select: ADMIN_USER_SELECT,
+            });
+            return this.summary(unchanged);
+          }
+
           // Check the state after the write, not before it: a concurrent
           // admin may already have demoted this target, and a stale demotion
           // would otherwise pass as a no-op and leave no active admin.
-          const nextRole = input.role ?? target.role;
-          const nextDisabled = input.disabled ?? target.disabled;
           const staysActiveAdmin = nextRole === 'ADMIN' && !nextDisabled;
           if (!staysActiveAdmin) await this.assertAnotherAdmin(id, tx);
 
           const row = await tx.user.update({
             where: { id },
             data: {
-              ...(input.role !== undefined ? { role: input.role } : {}),
-              ...(input.disabled !== undefined
-                ? { disabled: input.disabled }
+              ...(roleChanged ? { role: nextRole } : {}),
+              ...(disabledChanged
+                ? {
+                    disabled: nextDisabled,
+                    disabledReason: nextDisabled ? reason : null,
+                    disabledAt: nextDisabled ? new Date() : null,
+                  }
                 : {}),
             },
             select: ADMIN_USER_SELECT,
+          });
+          await this.writeAudit(tx, {
+            actorId: adminId,
+            action: disabledChanged
+              ? nextDisabled
+                ? AdminAction.DISABLED
+                : AdminAction.ENABLED
+              : AdminAction.ROLE_CHANGED,
+            target,
+            details: {
+              from: { role: target.role, disabled: target.disabled },
+              to: {
+                role: nextRole,
+                disabled: nextDisabled,
+                ...(nextDisabled && reason ? { reason } : {}),
+              },
+            },
           });
           return this.summary(row);
         },
@@ -173,6 +245,14 @@ export class AdminService {
           if (target.role === 'ADMIN' && !target.disabled) {
             await this.assertAnotherAdmin(id, tx);
           }
+          await this.writeAudit(tx, {
+            actorId: adminId,
+            action: AdminAction.DELETED,
+            target,
+            details: {
+              from: { role: target.role, disabled: target.disabled },
+            },
+          });
           await tx.user.delete({ where: { id } });
           return { deleted: true };
         },
@@ -195,10 +275,89 @@ export class AdminService {
     );
   }
 
+  /**
+   * The audit stream: newest first, keyset paged by `(createdAt, id)`; one
+   * actor and/or one target narrows it, and history outlives both rows.
+   */
+  async listAudit(filter: AdminAuditFilter = {}) {
+    const take = this.pageSize(filter.take);
+    const conditions: Prisma.AdminAuditWhereInput[] = [];
+    if (filter.targetId) conditions.push({ targetId: filter.targetId });
+    if (filter.actorId) conditions.push({ actorId: filter.actorId });
+    const cursor = this.decodeCursor(filter.cursor);
+    if (cursor) {
+      const createdAt = new Date(cursor.createdAt);
+      conditions.push({
+        OR: [
+          { createdAt: { lt: createdAt } },
+          { createdAt, id: { lt: cursor.id } },
+        ],
+      });
+    }
+
+    const rows = await this.prisma.adminAudit.findMany({
+      where: conditions.length ? { AND: conditions } : {},
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: take + 1,
+    });
+    const hasMore = rows.length > take;
+    const page = hasMore ? rows.slice(0, take) : rows;
+    const last = page[page.length - 1];
+    return {
+      data: page.map((row) => this.auditEntry(row)),
+      nextCursor:
+        hasMore && last
+          ? this.encodeCursor({
+              createdAt: last.createdAt.toISOString(),
+              id: last.id,
+            })
+          : null,
+    };
+  }
+
+  /** One audit row, written in the same transaction as its mutation. */
+  private async writeAudit(
+    tx: Prisma.TransactionClient,
+    input: {
+      actorId: string;
+      action: AdminAction;
+      target: { id: string; username: string | null };
+      details: Prisma.InputJsonObject;
+    },
+  ) {
+    const actor = await tx.user.findUnique({
+      where: { id: input.actorId },
+      select: { username: true },
+    });
+    await tx.adminAudit.create({
+      data: {
+        actorId: input.actorId,
+        actorUsername: actor?.username ?? null,
+        action: input.action,
+        targetId: input.target.id,
+        targetUsername: input.target.username,
+        details: input.details,
+      },
+    });
+  }
+
+  private auditEntry(row: AdminAuditRow): AdminAuditEntry {
+    return {
+      id: row.id,
+      actorId: row.actorId,
+      actorUsername: row.actorUsername,
+      action: row.action,
+      targetId: row.targetId,
+      targetUsername: row.targetUsername,
+      details: row.details,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
   private async findTarget(id: string, client: Prisma.TransactionClient) {
     const target = await client.user.findUnique({
       where: { id },
-      select: { id: true, role: true, disabled: true },
+      select: { id: true, username: true, role: true, disabled: true },
     });
     if (!target) throw new NotFoundException(`User ${id} not found`);
     return target;

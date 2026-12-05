@@ -58,6 +58,9 @@ model User {
   role      UserRole @default(USER)
   /// Disabled accounts keep their data but cannot sign in or call the API.
   disabled  Boolean  @default(false)
+  /// The admin's reason for a disable, cleared on re-enable (max 200).
+  disabledReason String? @db.VarChar(200)
+  disabledAt DateTime?
 
   playerProfiles PlayerProfile[]
   createdAt DateTime @default(now())
@@ -72,6 +75,24 @@ model User {
   puzzleSolveSessions PuzzleSolveSession[]
   reviewCards    ReviewCard[]
   repertoireNodes RepertoireNode[]
+}
+
+/// One admin mutation. Ids and display names are snapshots, not foreign
+/// keys: deleting an actor or a target must not delete the history.
+model AdminAudit {
+  id             String      @id @default(cuid())
+  actorId        String
+  actorUsername  String?
+  action         AdminAction
+  targetId       String
+  targetUsername String?
+  /// Before/after state of the change, plus the disable reason.
+  details        Json?
+  createdAt      DateTime    @default(now())
+
+  @@index([targetId, createdAt, id])
+  @@index([actorId, createdAt, id])
+  @@index([createdAt, id])
 }
 
 model Game {
@@ -397,6 +418,15 @@ model PlayerProfile {
 enum UserRole {
   USER
   ADMIN
+}
+
+/// What an admin change did: a role change, a disable, a re-enable or a
+/// delete. The row is written in the same transaction as the change.
+enum AdminAction {
+  ROLE_CHANGED
+  DISABLED
+  ENABLED
+  DELETED
 }
 
 /// What a platform account is for: a linked account or a bot archive row.

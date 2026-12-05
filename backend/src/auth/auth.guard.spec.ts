@@ -10,6 +10,7 @@ type Row = {
   role: 'USER' | 'ADMIN';
   disabled: boolean;
   disabledReason: string | null;
+  deletedAt: Date | null;
   tokenVersion: number;
 };
 
@@ -23,6 +24,7 @@ function makeGuard(row: Partial<Row> = {}) {
         role: 'USER',
         disabled: false,
         disabledReason: null,
+        deletedAt: null,
         tokenVersion: 2,
         ...row,
       }),
@@ -100,6 +102,14 @@ describe('AuthGuard token version', () => {
     await expect(
       guard.canActivate(httpContext(auth.issue('user-1', 2).token)),
     ).rejects.toThrow('This account has been disabled.');
+  });
+
+  it('refuses an archived account with 403 even with a valid token', async () => {
+    const { guard, auth } = makeGuard({ deletedAt: new Date() });
+
+    await expect(
+      guard.canActivate(httpContext(auth.issue('user-1', 2).token)),
+    ).rejects.toThrow('This account has been deleted.');
   });
 
   it("names the admin's reason on a disabled request", async () => {

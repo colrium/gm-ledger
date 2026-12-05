@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   Patch,
+  Post,
   Query,
   Req,
   UseGuards,
@@ -84,15 +85,36 @@ export class AdminController {
     return this.admin.update(id, req.user!.id, dto);
   }
 
-  /** Delete a user. Their accounts, games, analyses and cards cascade. */
+  /**
+   * Archive a user: the row and its data stay, sign-in is refused, and
+   * `POST :id/restore` undoes it until the nightly purge.
+   */
   @Delete('users/:id')
-  @ApiOperation({ summary: 'Delete a user and everything they own' })
+  @ApiOperation({
+    summary: 'Archive a user (type their username or email in `confirm`)',
+  })
   @ApiResponse({ status: 200, description: '{ deleted: true }' })
-  @ApiResponse({ status: 400, description: 'Deleting yourself or the last active admin', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 400, description: 'Missing/wrong confirm, deleting yourself or the last active admin', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: 'Not an admin', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 404, description: 'Unknown user', type: ErrorEnvelopeDto })
-  remove(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    return this.admin.remove(id, req.user!.id);
+  remove(
+    @Param('id') id: string,
+    @Query('confirm') confirm: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.admin.remove(id, req.user!.id, confirm);
+  }
+
+  /** Undo an archived delete inside the TTL window. */
+  @Post('users/:id/restore')
+  @ApiOperation({ summary: 'Restore an archived user' })
+  @ApiResponse({ status: 201, description: 'The restored user', type: AdminUserDto })
+  @ApiResponse({ status: 400, description: 'That account is not deleted', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Not an admin', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'Unknown user', type: ErrorEnvelopeDto })
+  restore(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.admin.restore(id, req.user!.id);
   }
 }

@@ -22,7 +22,8 @@
     "engine:install": "bash scripts/install-stockfish.sh",
     "openings:backfill": "ts-node scripts/backfill-openings.ts",
     "puzzles:import": "ts-node scripts/import-puzzles.ts",
-    "platforms:backfill": "ts-node scripts/backfill-platform.ts"
+    "platforms:backfill": "ts-node scripts/backfill-platform.ts",
+    "users:purge": "ts-node scripts/purge-deleted-users.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

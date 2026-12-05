@@ -1,8 +1,10 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { AdminAction, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -82,6 +84,8 @@ type AdminAuditRow = {
  */
 @Injectable()
 export class AdminService {
+  private readonly logger = new Logger(AdminService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   /**
@@ -91,7 +95,8 @@ export class AdminService {
    */
   async list(filter: AdminListFilter = {}) {
     const take = this.pageSize(filter.take);
-    const conditions: Prisma.UserWhereInput[] = [];
+    // An archived delete is hidden by default; restore brings it back.
+    const conditions: Prisma.UserWhereInput[] = [{ deletedAt: null }];
     const query = filter.query?.trim();
     if (query) {
       conditions.push({
@@ -159,6 +164,11 @@ export class AdminService {
         async (tx) => {
           await this.lockAdminMutations(tx);
           const target = await this.findTarget(id, tx);
+          if (target.deletedAt) {
+            throw new BadRequestException(
+              'That account is deleted: restore it first.',
+            );
+          }
 
           if (id === adminId) {
             if (input.role !== undefined && input.role !== target.role) {
@@ -232,8 +242,12 @@ export class AdminService {
     );
   }
 
-  /** Delete a user. Every owned row cascades, as with the account delete. */
-  async remove(id: string, adminId: string) {
+  /**
+   * Delete a user: archive them, keeping the row and its data. The caller
+   * must type the username or email, so a stale page cannot delete someone
+   * else; restore clears the mark, and a nightly purge drops old archives.
+   */
+  async remove(id: string, adminId: string, confirm: string) {
     return this.withAdminRetry(() =>
       this.prisma.$transaction(
         async (tx) => {
@@ -242,22 +256,94 @@ export class AdminService {
             throw new BadRequestException('You cannot delete your own account.');
           }
           const target = await this.findTarget(id, tx);
+          if (target.deletedAt) {
+            throw new BadRequestException('That account is already deleted.');
+          }
+          if (!this.confirms(target, confirm)) {
+            throw new BadRequestException('Type the username to confirm.');
+          }
           if (target.role === 'ADMIN' && !target.disabled) {
             await this.assertAnotherAdmin(id, tx);
           }
+          await tx.user.update({
+            where: { id },
+            data: { deletedAt: new Date() },
+          });
           await this.writeAudit(tx, {
             actorId: adminId,
-            action: AdminAction.DELETED,
+            action: AdminAction.ARCHIVED,
             target,
             details: {
               from: { role: target.role, disabled: target.disabled },
             },
           });
-          await tx.user.delete({ where: { id } });
           return { deleted: true };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
+    );
+  }
+
+  /** Undo an archived delete inside the TTL window. */
+  async restore(id: string, adminId: string): Promise<AdminUserSummary> {
+    return this.withAdminRetry(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          await this.lockAdminMutations(tx);
+          const target = await this.findTarget(id, tx);
+          if (!target.deletedAt) {
+            throw new BadRequestException('That account is not deleted.');
+          }
+          const row = await tx.user.update({
+            where: { id },
+            data: { deletedAt: null },
+            select: ADMIN_USER_SELECT,
+          });
+          await this.writeAudit(tx, {
+            actorId: adminId,
+            action: AdminAction.RESTORED,
+            target,
+            details: {
+              from: { role: target.role, disabled: target.disabled },
+            },
+          });
+          return this.summary(row);
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
+  }
+
+  /**
+   * Nightly: hard-delete archives past `DELETED_USER_TTL_DAYS` (30 by
+   * default). The same cutoff is available on demand through
+   * `npm run users:purge`.
+   */
+  @Cron(CronExpression.EVERY_DAY_AT_5AM)
+  async purgeArchived(now = new Date()): Promise<number> {
+    const parsed = Number.parseInt(
+      process.env.DELETED_USER_TTL_DAYS ?? '30',
+      10,
+    );
+    const days = Number.isFinite(parsed) && parsed > 0 ? parsed : 30;
+    const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+    const result = await this.prisma.user.deleteMany({
+      where: { deletedAt: { lt: cutoff } },
+    });
+    this.logger.log(`Purged ${result.count} archived users`);
+    return result.count;
+  }
+
+  /** The typed handle must match the target username or email. */
+  private confirms(
+    target: { username: string | null; email: string | null },
+    confirm: string | undefined,
+  ): boolean {
+    const value = confirm?.trim().toLowerCase();
+    if (!value) return false;
+    return (
+      target.username?.toLowerCase() === value ||
+      target.email?.toLowerCase() === value
     );
   }
 
@@ -357,7 +443,14 @@ export class AdminService {
   private async findTarget(id: string, client: Prisma.TransactionClient) {
     const target = await client.user.findUnique({
       where: { id },
-      select: { id: true, username: true, role: true, disabled: true },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        role: true,
+        disabled: true,
+        deletedAt: true,
+      },
     });
     if (!target) throw new NotFoundException(`User ${id} not found`);
     return target;
@@ -369,7 +462,12 @@ export class AdminService {
     client: Prisma.TransactionClient,
   ) {
     const others = await client.user.count({
-      where: { id: { not: id }, role: 'ADMIN', disabled: false },
+      where: {
+        id: { not: id },
+        role: 'ADMIN',
+        disabled: false,
+        deletedAt: null,
+      },
     });
     if (others === 0) {
       throw new BadRequestException('Keep at least one active admin.');

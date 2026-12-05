@@ -48,6 +48,7 @@ npm run start:dev            # http://localhost:3001/api
 | `ENGINE_THREADS` | Engine threads per worker            | `2`                        |
 | `ENGINE_POOL_SIZE` | Number of Stockfish workers        | `2`                        |
 | `ALLOW_VARIANTS` | Import non-standard variants (Chess960, …) | `false`            |
+| `DELETED_USER_TTL_DAYS` | Days an archived user is kept before purging | `30`              |
 | `APP_SECRET`   | HMAC secret for login tokens (required in prod) | `dev-secret-change-me` |
 | `AUTH_TOKEN_TTL_HOURS` | Login token lifetime (hours) | `720`                    |
 | `THROTTLE_TTL_MS` / `THROTTLE_LIMIT` | Default rate-limit window/limit | `60000` / `120` |
@@ -64,8 +65,15 @@ is `USER` or `ADMIN`: the seed creates `admin` / `admin-password`, and only an
 `User.disabled` locks an account without deleting it: the password is still
 checked first, then login answers `403`, and an old token answers `403` until
 an admin re-enables the account. An admin cannot change their own role,
-disable or delete themselves, and the last active admin cannot be demoted,
-disabled or deleted (`400 Keep at least one active admin.`). All
+disable or archive themselves, and the last active admin cannot be demoted,
+disabled or archived (`400 Keep at least one active admin.`).
+`DELETE /api/admin/users/:id?confirm=<username or email>` archives instead
+of deleting: the row and its games stay, login, the guard and the socket
+refuse it (`403 This account has been deleted.`), the default user list
+hides it, and `POST /api/admin/users/:id/restore` undoes it. A nightly 5am
+job hard-deletes archives older than `DELETED_USER_TTL_DAYS` (30 days),
+also available on demand with `npm run users:purge`; a missing or wrong
+`confirm` is a `400 Type the username to confirm.` All
 endpoints except `GET /api/health`, `GET /api/engine/health`,
 `GET /api/openings*`, `POST /api/auth/register`, `POST /api/auth/login` and
 `POST /api/auth/recover` require `Authorization: Bearer <token>`, and
@@ -157,7 +165,8 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | GET    | `/api/admin/users`        | Page and search users (ADMIN only)       |
 | GET    | `/api/admin/audit`        | Page the admin mutation trail (ADMIN only) |
 | PATCH  | `/api/admin/users/:id`    | Change a user's role, disable them (with a reason) or re-enable them |
-| DELETE | `/api/admin/users/:id`    | Delete a user and everything they own    |
+| DELETE | `/api/admin/users/:id?confirm=` | Archive a user (reversible until purged) |
+| POST   | `/api/admin/users/:id/restore` | Restore an archived user           |
 | GET    | `/api/health`             | DB + engine health probe                 |
 | GET    | `/api/engine/health`      | Engine module health check               |
 | POST   | `/api/engine/evaluate`    | Evaluate a FEN `{ fen, depth? }`         |
@@ -218,8 +227,10 @@ audit live in [`docs/pagination.md`](docs/pagination.md).
 - `/api/admin/users` is one user stream ordered by `(createdAt, id)`, newest
   first. It returns `{ data, nextCursor }`, `take` defaults to **25**
   (maximum **100**), and `query` is a case-insensitive substring of the
-  username, email or display name. An admin edit or delete of the last active
-  admin, or of themselves, is a `400`, never a silent no-op.
+  username, email or display name. Archived users are hidden by default.
+  An admin edit or delete of the last active admin, or of themselves, is a
+  `400`, never a silent no-op; an archive needs `confirm=` to match the
+  username or email, and its audit row is `ARCHIVED` (`RESTORED` on undo).
 - `/api/admin/audit` is the mutation trail, newest first and keyset paged by
   `(createdAt, id)`; `take` defaults to **25** (maximum **100**), and
   `targetId` / `actorId` narrow it. Each row keeps the actor and target

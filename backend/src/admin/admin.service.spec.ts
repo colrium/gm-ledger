@@ -19,8 +19,10 @@ type Row = {
 type Target = {
   id: string;
   username: string | null;
+  email: string | null;
   role: Role;
   disabled: boolean;
+  deletedAt: Date | null;
 };
 
 function row(overrides: Partial<Row> = {}): Row {
@@ -41,8 +43,10 @@ function target(overrides: Partial<Target> = {}): Target {
   return {
     id: 'user-1',
     username: 'club-player',
+    email: null,
     role: 'USER',
     disabled: false,
+    deletedAt: null,
     ...overrides,
   };
 }
@@ -70,6 +74,9 @@ function makeService() {
       findUniqueOrThrow: jest.fn<Promise<unknown>, [unknown]>(),
       update: jest.fn<Promise<Row>, [unknown]>(),
       delete: jest.fn<Promise<Row>, [unknown]>(),
+      deleteMany: jest
+        .fn<Promise<{ count: number }>, [unknown]>()
+        .mockResolvedValue({ count: 0 }),
       count: jest.fn<Promise<number>, [unknown]>(),
     },
     adminAudit: {
@@ -100,6 +107,7 @@ describe('AdminService.list', () => {
     };
     expect(args.where).toEqual({
       AND: [
+        { deletedAt: null },
         {
           OR: [
             { username: { contains: 'CLUB-PLAYER', mode: 'insensitive' } },
@@ -219,7 +227,14 @@ describe('AdminService.update', () => {
 
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: 'user-1' },
-      select: { id: true, username: true, role: true, disabled: true },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        role: true,
+        disabled: true,
+        deletedAt: true,
+      },
     });
     expect(prisma.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -401,7 +416,7 @@ describe('AdminService.remove', () => {
     const { service, prisma } = makeService();
 
     await expect(
-      service.remove('admin-1', 'admin-1'),
+      service.remove('admin-1', 'admin-1', 'admin-login'),
     ).rejects.toThrow('You cannot delete your own account.');
     expect(prisma.user.delete).not.toHaveBeenCalled();
   });
@@ -412,28 +427,96 @@ describe('AdminService.remove', () => {
     prisma.user.count.mockResolvedValue(0);
 
     await expect(
-      service.remove('user-1', 'admin-1'),
+      service.remove('user-1', 'admin-1', 'club-player'),
     ).rejects.toThrow('Keep at least one active admin.');
-    expect(prisma.user.delete).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
-  it('deletes a player and reports it', async () => {
+  it('archives a player after the typed confirm and reports it', async () => {
     const { service, prisma } = makeService();
     prisma.user.findUnique.mockResolvedValue(target());
-    prisma.user.delete.mockResolvedValue(row());
+    prisma.user.update.mockResolvedValue(row());
 
-    await expect(service.remove('user-1', 'admin-1')).resolves.toEqual({
-      deleted: true,
-    });
-    expect(prisma.user.delete).toHaveBeenCalledWith({
+    await expect(
+      service.remove('user-1', 'admin-1', 'CLUB-PLAYER'),
+    ).resolves.toEqual({ deleted: true });
+    expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
+      data: { deletedAt: expect.any(Date) },
     });
+    expect(prisma.user.delete).not.toHaveBeenCalled();
     expect(prisma.adminAudit.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         actorId: 'admin-1',
-        action: 'DELETED',
+        action: 'ARCHIVED',
         targetId: 'user-1',
       }),
+    });
+  });
+
+  it('refuses a missing or wrong confirm before the write', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target());
+
+    await expect(
+      service.remove('user-1', 'admin-1', 'someone-else'),
+    ).rejects.toThrow('Type the username to confirm.');
+
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.adminAudit.create).not.toHaveBeenCalled();
+  });
+
+  it('restores an archived user and logs it', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique
+      .mockResolvedValueOnce(target({ deletedAt: new Date() }))
+      .mockResolvedValueOnce({ username: 'admin-login' });
+    prisma.user.update.mockResolvedValue(row());
+
+    const result = await service.restore('user-1', 'admin-1');
+
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { deletedAt: null },
+      select: expect.any(Object),
+    });
+    expect(prisma.adminAudit.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'RESTORED' }),
+    });
+    expect(result.id).toBe('user-1');
+  });
+
+  it('refuses to restore a user that is not archived', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target());
+
+    await expect(service.restore('user-1', 'admin-1')).rejects.toThrow(
+      'That account is not deleted.',
+    );
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to edit an archived user', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue(
+      target({ deletedAt: new Date() }),
+    );
+
+    await expect(
+      service.update('user-1', 'admin-1', { role: 'ADMIN' }),
+    ).rejects.toThrow('That account is deleted: restore it first.');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('purges archives past the TTL', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.deleteMany.mockResolvedValue({ count: 2 });
+    const now = new Date('2026-12-05T10:00:00.000Z');
+
+    await expect(service.purgeArchived(now)).resolves.toBe(2);
+
+    expect(prisma.user.deleteMany).toHaveBeenCalledWith({
+      where: { deletedAt: { lt: new Date('2026-11-05T10:00:00.000Z') } },
     });
   });
 
@@ -442,7 +525,7 @@ describe('AdminService.remove', () => {
     prisma.user.findUnique.mockResolvedValue(null);
 
     await expect(
-      service.remove('missing', 'admin-1'),
+      service.remove('missing', 'admin-1', 'nobody'),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

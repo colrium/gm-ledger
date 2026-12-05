@@ -50,6 +50,7 @@ export class AuthGuard implements CanActivate {
         role: true,
         disabled: true,
         disabledReason: true,
+        deletedAt: true,
         tokenVersion: true,
       },
     });
@@ -59,6 +60,10 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException(
         'This session has ended: sign in again.',
       );
+    }
+    // An archived account is a delete in progress: restore it first.
+    if (user.deletedAt) {
+      throw new ForbiddenException('This account has been deleted.');
     }
     // A disabled account keeps its data, but no request gets past the guard.
     if (user.disabled) {

@@ -1893,24 +1893,49 @@ or a wrong id cannot delete someone else. `POST :id/restore` clears
 document the difference: suspend is immediate and reversible, delete is
 archived and purged.
 
-- [ ] Migration: `User.deletedAt` (nullable, indexed)
-- [ ] `DELETE` requires `?confirm=` matching the username or email,
+- [x] Migration: `User.deletedAt` (nullable, indexed)
+- [x] `DELETE` requires `?confirm=` matching the username or email,
       otherwise `400 Type the username to confirm.`
-- [ ] Delete sets `deletedAt`; restore clears it; both write an audit row
+- [x] Delete sets `deletedAt`; restore clears it; both write an audit row
       from M25
-- [ ] Login, `AuthGuard` and the socket handshake refuse an archived
+- [x] Login, `AuthGuard` and the socket handshake refuse an archived
       account with the existing `403`
-- [ ] `purge-deleted-users` script plus a nightly cron, TTL from config
-- [ ] Admin specs updated: delete no longer cascades at request time,
+- [x] `purge-deleted-users` script plus a nightly cron, TTL from config
+- [x] Admin specs updated: delete no longer cascades at request time,
       restore works, a confirm mismatch is a `400`
-- [ ] Live probe: wrong confirm `400`, the handle `200`, login `403`,
+- [x] Live probe: wrong confirm `400`, the handle `200`, login `403`,
       restore `200`, login `201`
 
 **Acceptance**: deleting a user with the typed handle archives them,
 their games stay, their login is refused, and restore brings the row
 back; the purge script removes a row past the window.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+- Migration `20261205061754_admin_reversible_delete` adds
+  `User.deletedAt` (nullable, indexed) and the `ARCHIVED`/`RESTORED`
+  audit actions; `DELETED` stays for rows written before this.
+- `remove` takes the typed `confirm` (username or email, case-insensitive),
+  archives by setting `deletedAt`, and logs `ARCHIVED` in the same
+  transaction; `POST /api/admin/users/:id/restore` clears the mark and
+  logs `RESTORED`. The last-admin check ignores archived rows, and an
+  archived target answers `400` on edit, a second delete and a restore.
+- Login, `AuthGuard` and the socket handshake check `deletedAt` before
+  `disabled` and answer `403 This account has been deleted.`, so an old
+  token stops working immediately; the default admin list filters
+  `deletedAt: null`.
+- The nightly 5am `purgeArchived` and `npm run users:purge` share the
+  `DELETED_USER_TTL_DAYS` cutoff (30 days); a restore inside the window
+  keeps the row.
+- Specs: archive (with an upper-case handle), wrong/missing confirm,
+  restore and non-archived refusal, editing an archive, the purge cutoff
+  (`admin.service.spec`), plus login, guard and handshake refusals.
+- Live probe on a fresh build (`PORT=3012`): wrong confirm `400`, the
+  typed handle `200`, login and the old token `403 This account has been
+  deleted.`, the search hid the row, restore `201` and login `201`;
+  archiving again and backdating `deletedAt` by 40 days let
+  `npm run users:purge` remove the row.
+- Checks: `prisma migrate dev` 0, `npm run build` 0, `npx jest src/admin
+  src/auth src/engine` 100/100, `npm test` and `npm run lint` below.
 
 ---
 

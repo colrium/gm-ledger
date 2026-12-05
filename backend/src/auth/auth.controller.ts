@@ -279,6 +279,9 @@ export class AuthController {
     // disabled, so a re-enabled account starts from zero.
     await this.lockout.clear(username);
     // Checked after the password: a wrong password never confirms the state.
+    if (user.deletedAt) {
+      throw new ForbiddenException('This account has been deleted.');
+    }
     if (user.disabled) {
       throw new ForbiddenException(disabledMessage(user.disabledReason));
     }

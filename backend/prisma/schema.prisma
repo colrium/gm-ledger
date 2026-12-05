@@ -61,9 +61,15 @@ model User {
   /// The admin's reason for a disable, cleared on re-enable (max 200).
   disabledReason String? @db.VarChar(200)
   disabledAt DateTime?
+  /// Archived delete: the row and its data stay, every sign-in is refused,
+  /// the default admin list hides it, and a nightly purge drops it after
+  /// `DELETED_USER_TTL_DAYS`. Restore clears the mark.
+  deletedAt DateTime?
 
   playerProfiles PlayerProfile[]
   createdAt DateTime @default(now())
+
+  @@index([deletedAt])
   updatedAt DateTime @updatedAt
 
   accounts       PlatformAccount[]
@@ -438,6 +444,10 @@ enum AdminAction {
   ROLE_CHANGED
   DISABLED
   ENABLED
+  /// The row was archived (`User.deletedAt` set) or restored.
+  ARCHIVED
+  RESTORED
+  /// A remove before archiving landed; kept so old rows stay readable.
   DELETED
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -67,19 +67,18 @@ export function ProgressDashboard({
 	const [snapshots, setSnapshots] = useState<ProgressSnapshot[] | null>(null);
 	const [summary, setSummary] = useState<ProgressSummary | null>(null);
 	const [loading, setLoading] = useState(false);
-	// The user and refresh token behind the last read, so a refresh re-reads
-	// and a plain re-render does not.
-	const lastRead = useRef<string | null>(null);
 
 	useEffect(() => {
 		// Progress is per user: fetch as soon as there is a session. The linked
 		// account cache is a separate, slower store, so gating on it left a fresh
 		// profile showing samples even though the server had real snapshots.
+		//
+		// The deps below are the only guard on purpose. A ref that remembered
+		// the last read made React's development remount skip the second run,
+		// and the first run's read had been cancelled by its cleanup, so the
+		// dashboard never got its rows and kept the samples on screen.
 		const uid = userId;
 		if (!uid) return;
-		const read = `${uid}:${refreshToken}`;
-		if (lastRead.current === read) return;
-		lastRead.current = read;
 		let cancelled = false;
 		(async () => {
 			setLoading(true);

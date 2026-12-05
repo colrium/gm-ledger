@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -104,6 +105,39 @@ describe("ProgressPage", () => {
 			],
 			timezone: null,
 		});
+	});
+
+	it("shows the real figures once a development remount re-runs the read", async () => {
+		// React dev mounts every effect twice: run, cleanup, run again. The first
+		// read is cancelled, so the second one has to be the one that lands.
+		mocks.timeline.mockResolvedValue([
+			{
+				date: "2026-12-01",
+				rating: 1512,
+				averageAccuracy: 81.6,
+				blunderRate: 4.2,
+				winRate: 57,
+				gamesPlayed: 4,
+			},
+		]);
+		mocks.summary.mockResolvedValue({
+			gamesPlayed: 4,
+			averageAccuracy: 81.6,
+			winRate: 57,
+		});
+
+		render(
+			<StrictMode>
+				<ProgressPage />
+			</StrictMode>,
+		);
+
+		await waitFor(() =>
+			expect(
+				screen.queryByText(/Synthetic figures shown for layout only/),
+			).toBeNull(),
+		);
+		expect(screen.getByText("81.6%")).toBeVisible();
 	});
 
 	it("re-reads the coaching payload and the dashboard on Refresh", async () => {

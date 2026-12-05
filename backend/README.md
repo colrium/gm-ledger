@@ -92,13 +92,35 @@ answer the same `401`, so the route does not reveal which accounts exist.
 
 The seed creates `dev` / `dev-password`.
 
-## Production
+## Docker
+
+Both profiles build from the same `Dockerfile`. It has a `dev` stage (full
+install, Stockfish, source) and a `runtime` stage (production dependencies,
+the compiled API, and the Prisma client copied from the `base` stage instead
+of generated at start), so the two environments run the same image contents.
+
+### Development
+
+```bash
+cp .env.example .env
+# Postgres on 5433 (so a local database can stay on 5432), API on PORT
+docker compose -f docker-compose.dev.yml up --build
+curl http://localhost:3001/api/health
+```
+
+Postgres and the API start together, pending migrations run on start, and the
+source tree is bind-mounted with `npm run start:dev` for hot reload.
+
+### Production
 
 ```bash
 cp .env.example .env   # set APP_SECRET + POSTGRES_PASSWORD
 docker compose -f docker-compose.prod.yml up -d --build
 curl http://localhost:3001/api/health
 ```
+
+A one-shot migrator runs `prisma migrate deploy` before the API starts, so the
+runtime image itself never needs Prisma CLI or network access.
 
 See `docs/backup-restore.md` (Postgres runbook) and `docs/load-sanity.md`
 (concurrency notes).

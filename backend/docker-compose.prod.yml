@@ -28,7 +28,11 @@ services:
         max-file: '5'
 
   migrator:
-    build: .
+    # Build from the `build` stage so the Prisma CLI is available; the
+    # runtime image intentionally ships no dev dependencies.
+    build:
+      context: .
+      target: build
     depends_on:
       db:
         condition: service_healthy
@@ -40,7 +44,11 @@ services:
         condition: none
 
   api:
-    build: .
+    # Pinned base image: node:22-bookworm-slim (see Dockerfile). Tag the
+    # built image (e.g. gml-backend:2026-12-05) before pushing to a registry.
+    build:
+      context: .
+      target: runtime
     restart: unless-stopped
     depends_on:
       migrator:
@@ -51,7 +59,8 @@ services:
       DATABASE_URL: 'postgresql://${POSTGRES_USER:-gml}:${POSTGRES_PASSWORD:-gml}@db:5432/${POSTGRES_DB:-gml}?schema=public'
       PORT: 3001
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
-      STOCKFISH_PATH: /usr/bin/stockfish
+      STOCKFISH_PATH: /usr/games/stockfish
+      EVAL_CACHE_TTL_DAYS: ${EVAL_CACHE_TTL_DAYS:-90}
       ENGINE_DEPTH: ${ENGINE_DEPTH:-18}
       ENGINE_HASH_MB: ${ENGINE_HASH_MB:-256}
       ENGINE_THREADS: ${ENGINE_THREADS:-2}
@@ -59,7 +68,14 @@ services:
       APP_SECRET: ${APP_SECRET:?APP_SECRET must be set in .env}
       ALLOW_VARIANTS: ${ALLOW_VARIANTS:-false}
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://localhost:3001/api/health | grep -q ok']
+      # The slim runtime has no wget/curl; use Node's built-in fetch.
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
       interval: 15s
       timeout: 5s
       retries: 5

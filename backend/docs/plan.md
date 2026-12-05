@@ -1541,19 +1541,45 @@ Postgres, and the runtime stage downloaded the Prisma CLI at build time. This
 milestone makes one image serve both environments and keeps the runtime
 offline-capable.
 
-- [ ] `Dockerfile` gains a `dev` stage (full install, Stockfish, source) and
+- [x] `Dockerfile` gains a `dev` stage (full install, Stockfish, source) and
       the runtime stage copies the generated Prisma client from `base` instead
       of running `npx prisma generate`.
-- [ ] `docker-compose.dev.yml` runs db + api from the `dev` target with the
+- [x] `docker-compose.dev.yml` runs db + api from the `dev` target with the
       source mounted for hot reload, migrations applied on start, and the
       engine and auth variables wired like `.env.example`.
-- [ ] `docker-compose.prod.yml` keeps the one-shot migrator and gains the same
+- [x] `docker-compose.prod.yml` keeps the one-shot migrator and gains the same
       engine variables, `EVAL_CACHE_TTL_DAYS` and a pinned image tag note.
-- [ ] README documents both commands and what each serves.
+- [x] README documents both commands and what each serves.
 
 **Acceptance**: with `.env` filled in, `docker compose -f
 docker-compose.dev.yml up --build` serves `/api/health` with an engine, and
 `docker compose -f docker-compose.prod.yml up --build` does the same after
 migrations run once.
 
-**Notes**: (2026-12-03) planning.
+**Notes** (2026-12-05, implementation):
+- `Dockerfile` has four targets: `base` (prod deps + generated client),
+  `build` (full install + `nest build`), `dev` (full install + Stockfish,
+  source at runtime) and `runtime` (copied deps, client, `dist`; no Prisma
+  CLI, no network). Debian slim, not Alpine: Alpine has no `stockfish`
+  package.
+- Both compose files now point `STOCKFISH_PATH` at `/usr/games/stockfish`,
+  which is where the Debian package installs it; `/usr/bin/stockfish` made
+  every worker crash-respawn and held boot past its engine gate.
+- `base` installs `openssl` before `prisma generate`. Without it Prisma
+  detected `debian-openssl-1.1.x` while the runtime needs `3.0.x`, and the
+  API crash-looped on `PrismaClientInitializationError` in prod.
+- The dev DB publishes 5433 by default (`DB_PORT`), so a local
+  `docker compose up -d` Postgres on 5432 keeps running alongside. The API
+  host port follows `PORT`.
+- The prod healthcheck uses `node -e` with `fetch`; the slim image has no
+  `wget` or `curl`, so the old `wget` probe reported unhealthy forever.
+- Verified here: dev stack built and started, `prisma migrate deploy` applied
+  all 18 migrations in `gml-dev-pgdata`, and `/api/health` returned
+  `{status: ok, database: up, engine: up, 7 workers}`. Prod stack built, the
+  migrator applied the same 18 migrations and exited 0, and `/api/health`
+  answered the same with the container `healthy`. `tsc` 0, eslint 0,
+  `jest src` 365/365 with `DATABASE_URL` aimed at the dev stack, which is
+  what unblocked the two `games.integration.spec` suites.
+- The local `gml-db` on 5432 was left untouched; `npx prisma migrate dev`
+  applies the two new migrations there when working outside Docker.
+- Verification stacks were torn down with `down`; both named volumes kept.

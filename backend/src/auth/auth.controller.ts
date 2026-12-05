@@ -33,6 +33,7 @@ import type { AuthenticatedRequest } from './auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 import { disabledMessage } from './disabled';
 import { LockoutService } from './lockout.service';
+import { TwoFactorService } from './two-factor.service';
 import {
   createRecoveryCode,
   hashRecoveryCode,
@@ -175,6 +176,51 @@ class RecoverDto {
   newPassword!: string;
 }
 
+class CodeDto {
+  @ApiProperty({ example: '123456', minLength: 6, maxLength: 10 })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(10)
+  code!: string;
+}
+
+class DisableTwoFactorDto extends CodeDto {
+  @ApiProperty({ minLength: 8, maxLength: 128 })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  password!: string;
+}
+
+class LoginTotpDto extends CodeDto {
+  @ApiProperty({ description: 'The `challengeToken` from the password step' })
+  @IsString()
+  @MinLength(20)
+  @MaxLength(512)
+  challengeToken!: string;
+}
+
+class TwoFactorStartDto {
+  @ApiProperty({ description: 'Shown once: the base32 secret' })
+  secret!: string;
+
+  @ApiProperty({ description: 'Authenticator app URL (otpauth://totp/…)' })
+  otpauthUrl!: string;
+}
+
+class TwoFactorConfirmDto {
+  @ApiProperty({ type: [String], description: 'Shown once; single use each' })
+  recoveryCodes!: string[];
+}
+
+class LoginChallengeDto {
+  @ApiProperty({ example: true })
+  mfaRequired!: true;
+
+  @ApiProperty({ description: 'Valid for 5 minutes and one use' })
+  challengeToken!: string;
+}
+
 class TimezoneDto {
   @ApiProperty({ example: 'Africa/Nairobi', maxLength: 64 })
   @IsString()
@@ -211,6 +257,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly prisma: PrismaService,
     private readonly lockout: LockoutService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   /** Create an account with a username + password and return a bearer token. */
@@ -261,6 +308,7 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'Token issued', type: AuthResponseDto })
   @ApiResponse({ status: 400, description: 'Missing username or password', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 401, description: 'Wrong username or password', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 201, description: '2FA enrolled: MFA challenge instead of a session', type: LoginChallengeDto })
   @ApiResponse({ status: 403, description: 'Disabled account (the reason is included)', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 429, description: 'Too many failed attempts for this username', type: ErrorEnvelopeDto })
   async login(@Body() dto: LoginDto) {
@@ -285,13 +333,71 @@ export class AuthController {
     if (user.disabled) {
       throw new ForbiddenException(disabledMessage(user.disabledReason));
     }
+    // An enrolled user is asked for a code before any session is issued;
+    // the challenge is five minutes and single use.
+    if (user.totpEnabledAt) {
+      return this.twoFactor.beginLogin(user.id);
+    }
     // A support-relevant fact for the admin detail; written only on a
-    // successful sign-in (after the 2FA step once that lands).
+    // successful sign-in.
     await this.prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     });
     return this.session(user);
+  }
+
+  /** The second login step: a TOTP code or a one-time recovery code. */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('login/totp')
+  @ApiOperation({ summary: 'Finish an MFA login with a TOTP or recovery code' })
+  @ApiResponse({ status: 201, description: 'Token issued', type: AuthResponseDto })
+  @ApiResponse({ status: 400, description: 'Missing code', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Wrong code, used code or expired challenge', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Disabled or archived account', type: ErrorEnvelopeDto })
+  async loginTotp(@Body() dto: LoginTotpDto) {
+    const user = await this.twoFactor.completeLogin(
+      dto.challengeToken,
+      dto.code,
+    );
+    return this.session(user);
+  }
+
+  /** Start TOTP enrollment; the secret and otpauth URL are shown once. */
+  @Post('2fa/start')
+  @ApiOperation({ summary: 'Start TOTP enrollment (secret shown once)' })
+  @ApiResponse({ status: 201, description: '{ secret, otpauthUrl }', type: TwoFactorStartDto })
+  @ApiResponse({ status: 400, description: 'Already enrolled', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  startTwoFactor(@Req() req: AuthenticatedRequest) {
+    return this.twoFactor.start(req.user!.id);
+  }
+
+  /** Confirm enrollment with the first code; recovery codes shown once. */
+  @Post('2fa/confirm')
+  @ApiOperation({ summary: 'Confirm TOTP and issue ten recovery codes once' })
+  @ApiResponse({ status: 201, description: '{ recoveryCodes }', type: TwoFactorConfirmDto })
+  @ApiResponse({ status: 400, description: 'No enrollment in progress', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Wrong code', type: ErrorEnvelopeDto })
+  confirmTwoFactor(
+    @Body() dto: CodeDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.twoFactor.confirm(req.user!.id, dto.code);
+  }
+
+  /** Turn 2FA off with the password plus a TOTP or recovery code. */
+  @Post('2fa/disable')
+  @ApiOperation({ summary: 'Disable TOTP two-factor with the password' })
+  @ApiResponse({ status: 201, description: '{ enabled: false }' })
+  @ApiResponse({ status: 400, description: '2FA is off', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Wrong password or code', type: ErrorEnvelopeDto })
+  disableTwoFactor(
+    @Body() dto: DisableTwoFactorDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.twoFactor.disable(req.user!.id, dto.password, dto.code);
   }
 
   /** The response shape every sign-in path shares: user plus a fresh token. */

@@ -11,6 +11,7 @@ type Row = {
   disabled: boolean;
   disabledReason: string | null;
   deletedAt: Date | null;
+  totpEnabledAt: Date | null;
   tokenVersion: number;
 };
 
@@ -25,6 +26,7 @@ function makeGuard(row: Partial<Row> = {}) {
         disabled: false,
         disabledReason: null,
         deletedAt: null,
+        totpEnabledAt: null,
         tokenVersion: 2,
         ...row,
       }),
@@ -54,7 +56,10 @@ function httpContext(token: string): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-function adminContext(user?: { role: 'USER' | 'ADMIN' }): ExecutionContext {
+function adminContext(user?: {
+  role: 'USER' | 'ADMIN';
+  totpEnabledAt?: Date | null;
+}): ExecutionContext {
   const req: { headers: Record<string, string>; user?: unknown } = {
     headers: {},
     ...(user ? { user } : {}),
@@ -78,6 +83,7 @@ describe('AuthGuard token version', () => {
       username: 'club-player',
       email: null,
       role: 'USER',
+      totpEnabledAt: null,
     });
   });
 
@@ -158,5 +164,30 @@ describe('AdminGuard role check', () => {
     expect(() => guard.canActivate(adminContext())).toThrow(
       UnauthorizedException,
     );
+  });
+
+  describe('when ADMIN_MFA_REQUIRED is on', () => {
+    afterEach(() => {
+      delete process.env.ADMIN_MFA_REQUIRED;
+    });
+
+    it('refuses an admin who has not enrolled a second factor', () => {
+      process.env.ADMIN_MFA_REQUIRED = 'true';
+      expect(() =>
+        guard.canActivate(adminContext({ role: 'ADMIN' })),
+      ).toThrow('Set up two-factor authentication first.');
+      expect(() =>
+        guard.canActivate(adminContext({ role: 'ADMIN' })),
+      ).toThrow(ForbiddenException);
+    });
+
+    it('lets an enrolled admin through', () => {
+      process.env.ADMIN_MFA_REQUIRED = 'true';
+      expect(
+        guard.canActivate(
+          adminContext({ role: 'ADMIN', totpEnabledAt: new Date() }),
+        ),
+      ).toBe(true);
+    });
   });
 });

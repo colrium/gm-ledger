@@ -51,6 +51,7 @@ export class AuthGuard implements CanActivate {
         disabled: true,
         disabledReason: true,
         deletedAt: true,
+        totpEnabledAt: true,
         tokenVersion: true,
       },
     });
@@ -74,6 +75,7 @@ export class AuthGuard implements CanActivate {
       username: user.username,
       email: user.email,
       role: user.role,
+      totpEnabledAt: user.totpEnabledAt,
     };
     return true;
   }
@@ -90,6 +92,17 @@ export class AdminGuard implements CanActivate {
     if (!req.user) throw new UnauthorizedException('Not authenticated');
     if (req.user.role !== 'ADMIN') {
       throw new ForbiddenException('Admins only.');
+    }
+    // One stolen password must not reach every admin route: with the flag
+    // on, an admin without an enrolled authenticator is refused here, not
+    // at login, so admins can still sign in to enroll.
+    if (
+      process.env.ADMIN_MFA_REQUIRED === 'true' &&
+      !req.user.totpEnabledAt
+    ) {
+      throw new ForbiddenException(
+        'Set up two-factor authentication first.',
+      );
     }
     return true;
   }

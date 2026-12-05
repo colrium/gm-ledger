@@ -53,6 +53,8 @@ npm run start:dev            # http://localhost:3001/api
 | `AUTH_TOKEN_TTL_HOURS` | Login token lifetime (hours) | `720`                    |
 | `THROTTLE_TTL_MS` / `THROTTLE_LIMIT` | Default rate-limit window/limit | `60000` / `120` |
 | `THROTTLE_STRICT_LIMIT` | Limit for import/analysis endpoints | `10`              |
+| `TOTP_SECRET_KEY` | AES-256-GCM key for stored 2FA secrets (required to enroll) | — |
+| `ADMIN_MFA_REQUIRED` | Refuse `/api/admin/*` for admins without 2FA | `false` |
 
 ## Auth
 
@@ -80,6 +82,22 @@ endpoints except `GET /api/health`, `GET /api/engine/health`,
 user-scoped resources (`userId`, account-owned games) are restricted to the
 token owner. Import/analysis endpoints are additionally throttled to
 10 req/min (120/min default).
+
+Two-factor is opt-in TOTP (RFC 6238, SHA1, 6 digits, 30s).
+`POST /api/auth/2fa/start` returns a base32 `secret` and `otpauthUrl` once;
+`POST /api/auth/2fa/confirm { code }` turns it on and returns ten
+single-use `recoveryCodes` once; `POST /api/auth/2fa/disable { password,
+code }` turns it off with the password plus a TOTP or recovery code. Once
+enrolled, `POST /api/auth/login` answers `201 { mfaRequired: true,
+challengeToken }` instead of a session, and
+`POST /api/auth/login/totp { challengeToken, code }` completes it with a
+TOTP or recovery code. A challenge is five minutes and single use, and a
+wrong code burns it: start the login again. A TOTP code cannot be replayed
+in the same 30-second step, and a recovery code works once. The stored
+secret is AES-256-GCM encrypted under `TOTP_SECRET_KEY` (32 bytes as hex
+or base64) and never returned again. With `ADMIN_MFA_REQUIRED=true`, an
+admin who has not enrolled gets `403 Set up two-factor authentication
+first.` on `/api/admin/*`, while login still works so they can enroll.
 
 `PATCH /api/auth/timezone { timezone }` stores the browser's IANA zone (for
 example `Africa/Nairobi`); a name `Intl` does not recognise is a `400`. The
@@ -157,7 +175,11 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | Method | Route                     | Purpose                                  |
 | ------ | ------------------------- | ---------------------------------------- |
 | POST   | `/api/auth/register`      | Create an account → bearer token         |
-| POST   | `/api/auth/login`         | Username + password → bearer token       |
+| POST   | `/api/auth/login`         | Username + password → bearer token (or a 2FA challenge) |
+| POST   | `/api/auth/login/totp`    | 2FA challenge + TOTP/recovery code → bearer token |
+| POST   | `/api/auth/2fa/start`     | Start TOTP enrollment → secret once      |
+| POST   | `/api/auth/2fa/confirm`   | Confirm TOTP → ten recovery codes once   |
+| POST   | `/api/auth/2fa/disable`   | Password + code turn 2FA off             |
 | PATCH  | `/api/auth/profile`       | Update display name/email → updated user |
 | PATCH  | `/api/auth/password`      | Change password → fresh session          |
 | POST   | `/api/auth/recovery-code` | Issue a single-use recovery code         |

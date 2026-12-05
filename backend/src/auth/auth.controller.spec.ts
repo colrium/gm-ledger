@@ -10,6 +10,7 @@ import { AuthService } from './auth.service';
 import type { AuthenticatedRequest } from './auth.guard';
 import { hashPassword, verifyPassword } from './password';
 import { LockoutService } from './lockout.service';
+import { TwoFactorService } from './two-factor.service';
 import { hashRecoveryCode, RECOVERY_CODE_PATTERN } from './recovery';
 
 type UserRow = {
@@ -61,8 +62,14 @@ function makeController() {
   const auth = new AuthService({ authSecret: 'test-secret', authTokenTtlHours: 1 } as any);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const lockout = new LockoutService(withTransaction as any);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const controller = new AuthController(auth, withTransaction as any, lockout);
+  const twoFactor = new TwoFactorService(withTransaction as any, auth);
+  const controller = new AuthController(
+    auth,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    withTransaction as any,
+    lockout,
+    twoFactor,
+  );
   return { controller, prisma: withTransaction, auth };
 }
 
@@ -165,6 +172,9 @@ describe('AuthController username/password', () => {
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { username: 'club-player' },
     });
+    if ('mfaRequired' in result) {
+      throw new Error('the seeded user must not need a second factor');
+    }
     expect(result.user.username).toBe('club-player');
     expect(result.token).toMatch(/^gml\./);
   });

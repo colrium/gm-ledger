@@ -67,6 +67,12 @@ model User {
   deletedAt DateTime?
   /// Set on a successful login (after the 2FA step once that lands).
   lastLoginAt DateTime?
+  /// AES-256-GCM encrypted TOTP secret; null until enrollment starts.
+  totpSecret String?
+  /// Set by the confirmation code; null while enrollment is pending or off.
+  totpEnabledAt DateTime?
+  /// The last TOTP step accepted, so one code cannot be replayed.
+  totpLastStep Int?
 
   playerProfiles PlayerProfile[]
   createdAt DateTime @default(now())
@@ -83,6 +89,36 @@ model User {
   puzzleSolveSessions PuzzleSolveSession[]
   reviewCards    ReviewCard[]
   repertoireNodes RepertoireNode[]
+  totpRecoveryCodes TotpRecoveryCode[]
+  totpChallenges TotpChallenge[]
+}
+
+/// One hashed, single-use TOTP recovery code. Issuing a new set deletes
+/// the old rows, and redeeming claims one row atomically.
+model TotpRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// One login challenge: five minutes, single use. The row is the jti in
+/// the signed challenge token, claimed with `updateMany` before the code.
+model TotpChallenge {
+  id        String    @id
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /// Failed sign-ins per submitted username, including unknown ones, so the

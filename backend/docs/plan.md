@@ -2004,7 +2004,7 @@ the app, and nothing beyond that password guards the role.
 than adding a dependency, and test it against the RFC vectors. Store the
 secret encrypted with AES-256-GCM under `TOTP_SECRET_KEY` (env only,
 documented in `.env.example`). Login splits in two: a correct password
-for an enrolled user answers `200 { mfaRequired: true, challengeToken }`
+for an enrolled user answers `201 { mfaRequired: true, challengeToken }`
 (5 minutes, single use, signed with the same key), then
 `POST /auth/login/totp` issues the session. Enrollment is session
 authenticated and answers the secret and otpauth URL once. Policy is one
@@ -2013,15 +2013,16 @@ sign in but `/api/admin/*` answers
 `403 Set up two-factor authentication first.`, so the flag can never lock
 out the admins who still have to enroll.
 
-- [ ] `totp.ts` plus `totp.spec.ts` (RFC vectors, window, reuse refusal)
-- [ ] Migration: `User.totpSecret` (encrypted), `User.totpEnabledAt`,
-      `TotpRecoveryCode` (hashed, single use)
-- [ ] `POST /auth/2fa/start`, `/confirm` (10 recovery codes, shown once),
+- [x] `totp.ts` plus `totp.spec.ts` (RFC vectors, window, reuse refusal)
+- [x] Migration: `User.totpSecret` (encrypted), `User.totpEnabledAt`,
+      `User.totpLastStep`, `TotpRecoveryCode` (hashed, single use) and
+      `TotpChallenge` (single use)
+- [x] `POST /auth/2fa/start`, `/confirm` (10 recovery codes, shown once),
       `/disable` (password plus code)
-- [ ] Login challenge and `POST /auth/login/totp`; a recovery code is
+- [x] Login challenge and `POST /auth/login/totp`; a recovery code is
       accepted once in place of a TOTP code
-- [ ] `ADMIN_MFA_REQUIRED` gates `/api/admin/*` with the enrollment `403`
-- [ ] Specs plus a live probe: enroll, challenge, wrong code, recovery
+- [x] `ADMIN_MFA_REQUIRED` gates `/api/admin/*` with the enrollment `403`
+- [x] Specs plus a live probe: enroll, challenge, wrong code, recovery
       code, disable
 
 **Acceptance**: an admin enrolls, signs out and is asked for a code after
@@ -2029,6 +2030,28 @@ the password; a wrong code is refused; a recovery code works once; the
 API refuses admin routes until enrollment when the flag is on.
 
 **Notes**:
+
+- The secret is `v1.<iv>.<tag>.<ciphertext>` in base64url; a missing or
+  wrong `TOTP_SECRET_KEY` fails a 2FA route with a 500 instead of
+  storing a weak secret.
+- A challenge row is claimed before the code is checked, so a wrong code
+  burns the challenge: the admin signs in again for a new one. A replay
+  test therefore uses a fresh challenge and the same code, and is refused
+  by `User.totpLastStep`.
+- `verifyTotp` skips a matched step at or below `totpLastStep`, so one
+  code cannot sign in twice in the same 30-second step (pinned down to
+  that floor by the `totp.ts` vector tests).
+- Live probe (`PORT=3014`, flag off): start `201` with a secret and
+  otpauth URL; confirm `201` with ten recovery codes; login `201`
+  `mfaRequired`; wrong code `401`; correct code `201`; the same code in
+  a fresh challenge `401 That code is invalid.`; a recovery code `201`,
+  then the same code `401`; disable `201`; a normal login `201` again.
+  With `ADMIN_MFA_REQUIRED=true` (`PORT=3015`) the admin still logged
+  in `201` and `/api/admin/stats` answered `403 Set up two-factor
+  authentication first.`
+- `.env.example` and the README document the key and the flag; a key is
+  required only to start or confirm enrollment, so an existing deployment
+  without one keeps serving until an admin enrolls.
 
 ---
 

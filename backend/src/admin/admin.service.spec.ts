@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { AdminService } from './admin.service';
 
@@ -37,6 +38,7 @@ function target(overrides: Partial<Target> = {}): Target {
 
 function makeService() {
   const prisma = {
+    $executeRawUnsafe: jest.fn().mockResolvedValue(1),
     user: {
       findMany: jest.fn<Promise<Row[]>, [unknown]>(),
       findUnique: jest.fn<Promise<Target | null>, [unknown]>(),
@@ -45,8 +47,14 @@ function makeService() {
       count: jest.fn<Promise<number>, [unknown]>(),
     },
   };
-  const service = new AdminService(prisma as unknown as PrismaService);
-  return { service, prisma };
+  const $transaction = jest.fn(
+    async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+  );
+  const service = new AdminService({
+    ...prisma,
+    $transaction,
+  } as unknown as PrismaService);
+  return { service, prisma, $transaction };
 }
 
 describe('AdminService.list', () => {
@@ -195,6 +203,7 @@ describe('AdminService.update', () => {
   it('disables a player and answers the updated summary', async () => {
     const { service, prisma } = makeService();
     prisma.user.findUnique.mockResolvedValue(target());
+    prisma.user.count.mockResolvedValue(1);
     prisma.user.update.mockResolvedValue(row({ disabled: true }));
 
     const result = await service.update('user-1', 'admin-1', {
@@ -223,6 +232,41 @@ describe('AdminService.update', () => {
     await expect(
       service.update('missing', 'admin-1', { disabled: true }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('retries a serializable write conflict and keeps the update', async () => {
+    const { service, prisma, $transaction } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target({ role: 'ADMIN' }));
+    prisma.user.count.mockResolvedValue(1);
+    prisma.user.update.mockResolvedValue(row({ role: 'USER' }));
+    $transaction
+      .mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('write conflict', {
+          code: 'P2034',
+          clientVersion: 'test',
+        }),
+      )
+      .mockImplementationOnce(
+        async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+      );
+
+    const result = await service.update('user-1', 'admin-1', { role: 'USER' });
+
+    expect($transaction).toHaveBeenCalledTimes(2);
+    expect(result.role).toBe('USER');
+  });
+
+  it('does not retry a genuine last-admin refusal', async () => {
+    const { service, prisma, $transaction } = makeService();
+    prisma.user.findUnique.mockResolvedValue(target({ role: 'ADMIN' }));
+    prisma.user.count.mockResolvedValue(0);
+
+    await expect(
+      service.update('user-1', 'admin-1', { role: 'USER' }),
+    ).rejects.toThrow('Keep at least one active admin.');
+
+    expect($transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.user.update).not.toHaveBeenCalled();
   });
 });
 

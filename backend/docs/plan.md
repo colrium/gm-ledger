@@ -1694,24 +1694,47 @@ it cannot race. Prefer this to `pg_advisory_xact_lock`, which is
 Postgres-only; a serializable transaction is portable and needs no
 migration.
 
-- [ ] `assertAnotherAdmin(client, id)` reads the count through a
+- [x] `assertAnotherAdmin(client, id)` reads the count through a
       `Prisma.TransactionClient`
-- [ ] `update` runs target read, invariant and write in one serializable
+- [x] `update` runs target read, invariant and write in one serializable
       transaction; `remove` does the same before its `delete`
-- [ ] `withAdminRetry(fn)` retries only `P2034`, 3 attempts, jittered
+- [x] `withAdminRetry(fn)` retries only `P2034`, 3 attempts, jittered
       backoff, so a genuine invariant failure is never retried
-- [ ] Specs: `P2034` then success keeps the update; the invariant `400`
+- [x] Specs: `P2034` then success keeps the update; the invariant `400`
       still surfaces when the other admin has committed
-- [ ] Concurrency spec (integration, skipped without a database): two
+- [x] Concurrency spec (integration, skipped without a database): two
       parallel demotions of two admins leave exactly one active admin
-- [ ] Live probe: two concurrent `PATCH { role: "USER" }` requests answer
+- [x] Live probe: two concurrent `PATCH { role: "USER" }` requests answer
       one `200` and one `400 Keep at least one active admin.`
 
 **Acceptance**: two admins demoting each other at the same instant end
 with one admin and one `400`; a refused edit changes nothing. No frontend
 change: the losing admin already renders the row error.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+- `update` and `remove` read the target, check the invariant and write
+  inside one `prisma.$transaction` with `isolationLevel: Serializable`, and
+  `assertAnotherAdmin` counts through its `TransactionClient`.
+- The check uses the state *after* the write (`nextRole`/`nextDisabled`),
+  not whether the target is an admin now: a stale demotion of a target a
+  concurrent request already demoted would otherwise pass as a no-op and
+  leave no active admin.
+- Serializable alone did not abort that write skew: a probe of two
+  `COUNT`-then-`UPDATE` transactions returned counts 2 and 1 and both
+  committed, leaving zero admins. Admin mutations now take one
+  transaction-scoped `pg_advisory_xact_lock(hashtext('gml.admin.invariants'))`;
+  the lock is Postgres-only like the schema, admin writes are rare, and
+  reads never touch it.
+- `withAdminRetry` retries only `P2034`, 3 attempts with 20–100 ms jitter;
+  a real `400 Keep at least one active admin.` is never retried.
+- Specs: `admin.service.spec` (retry keeps the update, a genuine refusal
+  runs once) and `admin.integration.spec`, which parks the database's
+  existing admins during its race and restores them afterwards.
+- Live probe on the dev API: two concurrent demotions answered one
+  `400 Keep at least one active admin.` and one `200`; the demoted admin
+  was re-promoted with the winner's token, and the throwaway user deleted.
+- Checks: `npm run build` 0, `DATABASE_URL=... npx jest src/admin` 18/18
+  (unit and integration), `npm test` and `npm run lint` below.
 
 ---
 

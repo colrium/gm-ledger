@@ -115,49 +115,88 @@ export class AdminService {
     if (input.role === undefined && input.disabled === undefined) {
       throw new BadRequestException('Send a role or a disabled flag to update.');
     }
-    const target = await this.findTarget(id);
+    // The target read, the invariant and the write are one serializable
+    // transaction, behind one admin lock: two admins demoting each other
+    // cannot both pass the count.
+    return this.withAdminRetry(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          await this.lockAdminMutations(tx);
+          const target = await this.findTarget(id, tx);
 
-    if (id === adminId) {
-      if (input.role !== undefined && input.role !== target.role) {
-        throw new BadRequestException('You cannot change your own role.');
-      }
-      if (input.disabled === true) {
-        throw new BadRequestException('You cannot disable your own account.');
-      }
-    }
+          if (id === adminId) {
+            if (input.role !== undefined && input.role !== target.role) {
+              throw new BadRequestException('You cannot change your own role.');
+            }
+            if (input.disabled === true) {
+              throw new BadRequestException(
+                'You cannot disable your own account.',
+              );
+            }
+          }
 
-    const losesAdmin =
-      target.role === 'ADMIN' &&
-      !target.disabled &&
-      (input.role === 'USER' || input.disabled === true);
-    if (losesAdmin) await this.assertAnotherAdmin(id);
+          // Check the state after the write, not before it: a concurrent
+          // admin may already have demoted this target, and a stale demotion
+          // would otherwise pass as a no-op and leave no active admin.
+          const nextRole = input.role ?? target.role;
+          const nextDisabled = input.disabled ?? target.disabled;
+          const staysActiveAdmin = nextRole === 'ADMIN' && !nextDisabled;
+          if (!staysActiveAdmin) await this.assertAnotherAdmin(id, tx);
 
-    const row = await this.prisma.user.update({
-      where: { id },
-      data: {
-        ...(input.role !== undefined ? { role: input.role } : {}),
-        ...(input.disabled !== undefined ? { disabled: input.disabled } : {}),
-      },
-      select: ADMIN_USER_SELECT,
-    });
-    return this.summary(row);
+          const row = await tx.user.update({
+            where: { id },
+            data: {
+              ...(input.role !== undefined ? { role: input.role } : {}),
+              ...(input.disabled !== undefined
+                ? { disabled: input.disabled }
+                : {}),
+            },
+            select: ADMIN_USER_SELECT,
+          });
+          return this.summary(row);
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
   }
 
   /** Delete a user. Every owned row cascades, as with the account delete. */
   async remove(id: string, adminId: string) {
-    if (id === adminId) {
-      throw new BadRequestException('You cannot delete your own account.');
-    }
-    const target = await this.findTarget(id);
-    if (target.role === 'ADMIN' && !target.disabled) {
-      await this.assertAnotherAdmin(id);
-    }
-    await this.prisma.user.delete({ where: { id } });
-    return { deleted: true };
+    return this.withAdminRetry(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          await this.lockAdminMutations(tx);
+          if (id === adminId) {
+            throw new BadRequestException('You cannot delete your own account.');
+          }
+          const target = await this.findTarget(id, tx);
+          if (target.role === 'ADMIN' && !target.disabled) {
+            await this.assertAnotherAdmin(id, tx);
+          }
+          await tx.user.delete({ where: { id } });
+          return { deleted: true };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
   }
 
-  private async findTarget(id: string) {
-    const target = await this.prisma.user.findUnique({
+  /**
+   * Serializable isolation alone does not abort this write skew: two
+   * `COUNT`-then-`UPDATE` transactions both committed in a probe and left
+   * no admin. One transaction-scoped advisory lock serializes the rare
+   * admin mutations instead; reads are unaffected.
+   */
+  private async lockAdminMutations(client: Prisma.TransactionClient) {
+    // `executeRaw`, not `queryRaw`: the lock function returns `void`, which
+    // Prisma cannot deserialize as a column.
+    await client.$executeRawUnsafe(
+      "SELECT pg_advisory_xact_lock(hashtext('gml.admin.invariants'))",
+    );
+  }
+
+  private async findTarget(id: string, client: Prisma.TransactionClient) {
+    const target = await client.user.findUnique({
       where: { id },
       select: { id: true, role: true, disabled: true },
     });
@@ -166,13 +205,41 @@ export class AdminService {
   }
 
   /** Throw unless some other account is still an active admin. */
-  private async assertAnotherAdmin(id: string) {
-    const others = await this.prisma.user.count({
+  private async assertAnotherAdmin(
+    id: string,
+    client: Prisma.TransactionClient,
+  ) {
+    const others = await client.user.count({
       where: { id: { not: id }, role: 'ADMIN', disabled: false },
     });
     if (others === 0) {
       throw new BadRequestException('Keep at least one active admin.');
     }
+  }
+
+  /**
+   * A serializable transaction can be aborted with P2034 when a concurrent
+   * admin commits first. Retry only that code, three attempts with a short
+   * jitter: a real invariant failure surfaces as a 400 and is never retried.
+   */
+  private async withAdminRetry<T>(fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await fn();
+      } catch (err) {
+        if (attempt >= 3 || !this.isRetryable(err)) throw err;
+        await new Promise((resolve) =>
+          setTimeout(resolve, 20 + Math.random() * 80),
+        );
+      }
+    }
+  }
+
+  private isRetryable(err: unknown): boolean {
+    return (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === 'P2034'
+    );
   }
 
   private summary(row: AdminUserRow): AdminUserSummary {

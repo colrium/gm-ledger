@@ -24,11 +24,29 @@ Two apps live in this repo:
    extend a thin wrapper around chess.js, not a parallel implementation.
 2. **Pieces render via the GLM piece icon font** (`GLM-Piece-Icons-Default` in
    `frontend/app/globals.css`). No SVG/sprite/PNG piece sets.
-3. Follow each app's own `AGENTS.md` for app-specific conventions.
-4. Never commit `.env` files or secrets. Templates live in `.env.example`.
-5. Keep changes minimal and focused; run the app's typecheck/build/tests
+3. **UI icons use `@mdi/js` with `@mdi/react`**, the default icon package.
+   Import the `mdi*` SVG path and render it:
+
+   ```tsx
+   import Icon from "@mdi/react";
+   import { mdiAccount } from "@mdi/js";
+
+   <Icon path={mdiAccount} title="User Profile" size={1} color="red" />;
+   ```
+
+   A numeric `size` is in em (`size={1}` is a 24px icon at a 16px base), so
+   pass a rem string such as `size="0.875rem"` to keep a pixel size, and keep
+   `shrink-0` inside flex rows. Board pieces are the only exception. No other
+   icon package, no inline `<svg>` icon, no emoji glyph.
+4. **Only `/login`, `/signup` and `/forgot-password` are public.** They live
+   in `frontend/app/(auth)`; everything else lives in `frontend/app/(app)`,
+   whose layout sends a visitor without a stored session to
+   `/login?next=<path>`.
+5. Follow each app's own `AGENTS.md` for app-specific conventions.
+6. Never commit `.env` files or secrets. Templates live in `.env.example`.
+7. Keep changes minimal and focused; run the app's typecheck/build/tests
    before declaring a task done.
-6. Avoid em dashes and unnecessary explanatory dashes in UI copy, code
+8. Avoid em dashes and unnecessary explanatory dashes in UI copy, code
    comments, documentation, and agent responses. Use direct sentences, commas,
    colons, or parentheses when they communicate the idea more clearly.
 

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PaginationState, SortingState } from "@tanstack/react-table";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiChevronRight, mdiRefresh } from "@mdi/js";
 import {
 	api,
 	type GameResult,
@@ -409,7 +410,7 @@ export function GameLibrary() {
 							<Link href="/analyze">
 								<span className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
 									Open study game
-									<Icon name="next" size={12} />
+									<Icon path={mdiChevronRight} size="0.75rem" className="shrink-0" />
 								</span>
 							</Link>
 						}
@@ -471,7 +472,7 @@ export function GameLibrary() {
 								onClick={() => void refreshLibrary()}
 								disabled={loading || resyncing}
 							>
-								<Icon name="refresh" size={13} />
+								<Icon path={mdiRefresh} size="0.8125rem" className="shrink-0" />
 								{resyncing ? "Syncing…" : loading ? "Loading…" : "Refresh"}
 							</Button>
 						</div>

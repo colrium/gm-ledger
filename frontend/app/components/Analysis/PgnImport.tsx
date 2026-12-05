@@ -2,7 +2,8 @@
 
 import { useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiTrayArrowUp } from "@mdi/js";
 import { Button, Message, TextArea } from "@/app/components/ui";
 import { useAnalysisStore } from "@/app/store/analysisStore";
 
@@ -64,7 +65,11 @@ export function PgnImport() {
 					variant="ghost"
 					onClick={() => fileRef.current?.click()}
 				>
-					<Icon name="upload" size={14} />
+					<Icon
+						path={mdiTrayArrowUp}
+						size="0.875rem"
+						className="shrink-0"
+					/>
 					Upload .pgn
 				</Button>
 				<input

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiCheck, mdiChevronRight } from "@mdi/js";
 import { PgnImport } from "@/app/components/Analysis/PgnImport";
 import { ReviewDueCard } from "@/app/components/Review/ReviewDueCard";
 import { TodayTrainingPlan } from "@/app/components/progress/TrainingPlan";
@@ -96,7 +97,11 @@ export default function DashboardPage() {
 									<Link href="/analyze">
 										<Button size="sm" variant="primary">
 											Open workspace
-											<Icon name="next" size={12} />
+											<Icon
+												path={mdiChevronRight}
+												size="0.75rem"
+												className="shrink-0"
+											/>
 										</Button>
 									</Link>
 								) : null
@@ -253,9 +258,9 @@ export default function DashboardPage() {
 										>
 											{step.done ? (
 												<Icon
-													name="check"
-													size={10}
-													strokeWidth={2.5}
+													path={mdiCheck}
+													size="0.625rem"
+													className="shrink-0"
 												/>
 											) : (
 												i + 1

@@ -15,6 +15,13 @@ const STORAGE_KEY = "gml-auth";
 
 const BASE = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:3001";
 
+/** Same-tab listeners, notified after every session write. */
+const sessionListeners = new Set<() => void>();
+
+function notifySessionChange(): void {
+	for (const listener of sessionListeners) listener();
+}
+
 export interface AuthUser {
 	id: string;
 	username: string | null;
@@ -35,26 +42,58 @@ export interface RecoveryCode {
 	expiresAt: string;
 }
 
-export function getStoredSession(): AuthSession | null {
-	if (typeof window === "undefined") return null;
+/** Parse a raw stored session, treating expired or broken data as absent. */
+export function parseSession(raw: string | null): AuthSession | null {
+	if (!raw) return null;
 	try {
-		const raw = window.localStorage.getItem(STORAGE_KEY);
-		if (!raw) return null;
 		const session = JSON.parse(raw) as AuthSession;
-		// Expired or expired-at-midnight garbage → clear it.
-		if (!session?.token || new Date(session.expiresAt) <= new Date()) {
-			window.localStorage.removeItem(STORAGE_KEY);
-			return null;
-		}
+		if (!session?.token || !session?.user?.id) return null;
+		if (new Date(session.expiresAt) <= new Date()) return null;
 		return session;
 	} catch {
 		return null;
 	}
 }
 
+/** The raw stored value; `useSession` diffs it to keep one parsed object. */
+export function getStoredSessionRaw(): string | null {
+	if (typeof window === "undefined") return null;
+	try {
+		return window.localStorage.getItem(STORAGE_KEY);
+	} catch {
+		return null;
+	}
+}
+
+export function getStoredSession(): AuthSession | null {
+	const raw = getStoredSessionRaw();
+	const session = parseSession(raw);
+	// Expired or expired-at-midnight garbage → clear it.
+	if (!session && raw && typeof window !== "undefined") {
+		window.localStorage.removeItem(STORAGE_KEY);
+	}
+	return session;
+}
+
+/**
+ * Subscribe to session writes (and cross-tab storage events). This is what
+ * `useSession` hands to `useSyncExternalStore`, so the header and the panels
+ * update the moment a login, profile change, password change or sign-out is
+ * written, with no state copied around.
+ */
+export function subscribeSession(listener: () => void): () => void {
+	sessionListeners.add(listener);
+	window.addEventListener("storage", listener);
+	return () => {
+		sessionListeners.delete(listener);
+		window.removeEventListener("storage", listener);
+	};
+}
+
 export function clearStoredSession(): void {
 	if (typeof window === "undefined") return;
 	window.localStorage.removeItem(STORAGE_KEY);
+	notifySessionChange();
 }
 
 /** Validate and persist a session; every write path goes through this. */
@@ -63,6 +102,7 @@ function storeSession(session: AuthSession): AuthSession {
 		throw new Error("Auth response missing token/user payload");
 	}
 	window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+	notifySessionChange();
 	return session;
 }
 
@@ -148,6 +188,7 @@ export async function updateProfile(input: {
 			STORAGE_KEY,
 			JSON.stringify({ ...session, user: { ...session.user, ...user } }),
 		);
+		notifySessionChange();
 	}
 	return user;
 }

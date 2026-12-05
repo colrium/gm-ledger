@@ -12,6 +12,8 @@ Read the root [`AGENTS.md`](../AGENTS.md) first for repo-wide workflow.
 - **chess.js**: all chess rules (see hard rules below).
 - **Zustand** for global UI state (`app/store/store.ts`).
 - **Socket.IO client** for live backend events (`app/utils/socket.ts`).
+- **@mdi/react + @mdi/js** for every UI icon except the board pieces
+  (Material Design Icons, imported as SVG paths).
 
 ## Hard rules
 
@@ -24,10 +26,24 @@ Read the root [`AGENTS.md`](../AGENTS.md) first for repo-wide workflow.
    @font-face + `.icon-*` classes in `app/globals.css`). Use
    `app/components/Chessboard/PieceComponent.tsx`; do not introduce image-based
    piece sets.
-3. Server components by default; add `"use client"` only where interactivity
+3. **UI icons come from `@mdi/js` with `@mdi/react`** (the default icon
+   package). Import the `mdi*` SVG path, then render it:
+
+   ```tsx
+   import Icon from "@mdi/react";
+   import { mdiAccount } from "@mdi/js";
+
+   <Icon path={mdiAccount} title="User Profile" size={1} color="red" />;
+   ```
+
+   A numeric `size` is in em (`size={1}` draws a 24px icon at a 16px base);
+   keep the `shrink-0` class where the icon sits in a flex row. Board pieces
+   are the only exception: they stay on the GLM font. No other icon package,
+   no inline `<svg>` icon, no emoji glyph.
+4. Server components by default; add `"use client"` only where interactivity
    or browser APIs are needed.
-4. TypeScript strict mode is on. No `any` without a justification comment.
-5. Avoid em dashes and unnecessary explanatory dashes in UI copy, comments,
+5. TypeScript strict mode is on. No `any` without a justification comment.
+6. Avoid em dashes and unnecessary explanatory dashes in UI copy, comments,
    documentation, and agent responses. Prefer direct sentences or conventional
    punctuation that preserves the intended meaning.
 

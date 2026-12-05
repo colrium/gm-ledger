@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiChevronRight } from "@mdi/js";
 import { Badge } from "@/app/components/ui";
 import {
 	endReasonLabel,
@@ -144,7 +145,7 @@ export const gameColumns: ColumnDef<GameSummary, unknown>[] = [
 					className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
 				>
 					Open
-					<Icon name="next" size={12} />
+					<Icon path={mdiChevronRight} size="0.75rem" className="shrink-0" />
 				</Link>
 			</div>
 		),

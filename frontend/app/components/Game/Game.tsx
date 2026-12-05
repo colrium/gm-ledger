@@ -4,7 +4,8 @@ import { Chessboard } from "../Chessboard/Chessboard";
 import { PositionInfo } from "../Chessboard/PositionInfo";
 import { MoveHistory } from "../Chessboard/MoveHistory";
 import { FenInput } from "../Chessboard/FenInput";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiRefresh, mdiSwapVertical, mdiUndo } from "@mdi/js";
 import { Button } from "@/app/components/ui";
 import { useChessGame } from "@/app/core/ChessGameContext";
 
@@ -24,7 +25,7 @@ export function ChessGame() {
 				/>
 				<div className="flex flex-wrap items-center gap-2">
 					<Button onClick={flipOrientation} size="sm">
-						<Icon name="flip" size={14} />
+						<Icon path={mdiSwapVertical} size="0.875rem" className="shrink-0" />
 						Flip board
 					</Button>
 					<Button
@@ -33,7 +34,7 @@ export function ChessGame() {
 						variant="secondary"
 						disabled={history.length === 0}
 					>
-						<Icon name="undo" size={14} />
+						<Icon path={mdiUndo} size="0.875rem" className="shrink-0" />
 						Undo
 					</Button>
 					<Button
@@ -42,7 +43,7 @@ export function ChessGame() {
 						variant="secondary"
 						disabled={history.length === 0}
 					>
-						<Icon name="refresh" size={14} />
+						<Icon path={mdiRefresh} size="0.875rem" className="shrink-0" />
 						New game
 					</Button>
 					<p className="ml-auto text-xs text-dim">

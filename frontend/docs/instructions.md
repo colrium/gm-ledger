@@ -19,6 +19,14 @@ Read this file top-to-bottom before writing code.
 - **Pieces are rendered with the GLM piece icon font** via
   `app/components/Chessboard/PieceComponent.tsx`. Never introduce SVG/PNG
   piece sets or emoji glyphs.
+- **Every other UI icon uses `@mdi/js` + `@mdi/react`** (the default icon
+  package): `import Icon from "@mdi/react";` and
+  `import { mdiAccount } from "@mdi/js";`, then
+  `<Icon path={mdiAccount} size="1rem" className="shrink-0" />`. Do not add
+  another icon package or an inline `<svg>` icon.
+- **Only `/login`, `/signup` and `/forgot-password` are public.** They live
+  in `app/(auth)`; every other page lives in `app/(app)`, whose layout sends
+  a visitor without a stored session to `/login?next=<path>`.
 - The `Chess` instance lives in `ChessProvider`. Components must not construct
   their own mutable `Chess` for app state (a read-only parse of the current
   FEN for rendering is acceptable, as in `Chessboard`).

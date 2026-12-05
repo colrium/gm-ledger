@@ -1447,3 +1447,89 @@ from the login modal.
   (`AccountPanel` 4, `auth` 6, `LoginModal` 2). The recovery round trip
   was not walked in a browser here; it is covered by the mocked tests.
 
+## Milestone 22: Login, signup and recovery as pages, behind a gate
+
+Every page rendered for a signed-out visitor, and account access was a modal
+on top of the dashboard.
+
+- [x] `/login`, `/signup` and `/forgot-password` live in `app/(auth)` with a
+      bare brand layout: username/password sign-in, account creation, and the
+      recovery code flow, each showing the backend's own error message.
+- [x] Every other page moved to `app/(app)`, whose layout sends a visitor
+      without a stored session to `/login?next=<path>` and renders nothing
+      until the check passes.
+- [x] `useSession` reads the stored session through `useSyncExternalStore`, so
+      the header, the gate and the account panel follow logins, profile
+      changes, password changes and sign-out without copied state.
+- [x] The header chip links to Settings, and Settings holds Sign out.
+- [x] Tests: the gate redirects without a session and renders with one, and
+      each page signs in, creates an account, or recovers into the app.
+
+**Acceptance**: a signed-out visitor only reaches the three auth pages, and
+each of them lands in the app with a session.
+
+**Notes** (2026-12-05, implementation):
+- Route groups keep the URLs unchanged: `app/(app)` and `app/(auth)` never
+  appear in a path.
+- The session lives in localStorage, so the first client render has none (the
+  server snapshot is null) and the gate shows "Checking your session…" until
+  the store reports one.
+- `getStoredSession` now parses through `parseSession`, which is also what the
+  snapshot cache uses; every write notifies same-tab subscribers and a
+  cross-tab `storage` event does the same.
+- `LoginModal` is gone; the header chip is a plain link to `/settings`, where
+  Sign out clears the session (and the gate then redirects).
+- Checks: `tsc` 0, `npm run lint` 0 errors (2 pre-existing DataTable
+  warnings), `npm test` 197/197 across 37 files, `next build` green with 13
+  routes (the three auth pages among them). Walked in a browser at 3002
+  against the running backend: `/` sent the visitor to `/login?next=%2F`,
+  signing in as `dev`/`dev-password` landed on the dashboard, Sign out
+  returned to `/login`, `/library` while signed out went to
+  `/login?next=%2Flibrary` and signing in returned to `/library`. Signup
+  created `verify-ui-1205`, and a recovery code issued in Settings reset its
+  password on `/forgot-password` and signed it in.
+- API checks: login 201 for the seeded account, 401 for a wrong password,
+  signup 201, and 409 for a taken username.
+- The local dev database had not applied the token-version and recovery
+  migrations, so login and signup answered 500 until `prisma migrate deploy`
+  applied them locally (they had only reached the Docker dev database). Two
+  throwaway users from this check remain in the dev database.
+- The dev server on 3000 stopped answering during the route move; the checks
+  ran on a fresh webpack dev server at 3002.
+
+---
+
+## Milestone 23: Material Design Icons as the default icon set
+
+Icons were a hand-drawn set in `app/components/icons.tsx`, with no icon
+package and no shared path source.
+
+- [x] `@mdi/js` + `@mdi/react` are dependencies, and every UI icon renders
+      an `mdi*` path; board pieces keep the GLM icon font.
+- [x] `app/components/icons.tsx` is gone; the nav, transport controls,
+      tables, modals, cards and forms import `mdi*` paths directly.
+- [x] Root `AGENTS.md`, `frontend/AGENTS.md` and
+      `frontend/docs/instructions.md` name the package the default, with the
+      path import and the element example.
+- [x] Tests still pass: the suites that render icons were not changed except
+      for the shell mock.
+
+**Acceptance**: every icon outside the board is an MDI path, and a new icon is
+added by importing its path.
+
+**Notes** (2026-12-05, implementation):
+- A numeric `size` is in em (`size={1}` renders 24px at a 16px base), so the
+  old pixel sizes are passed as rem strings (`size="0.875rem"` for 14px) to
+  keep the layout as it was.
+- Nav paths: `mdiViewDashboard`, `mdiMagnify`, `mdiBookshelf`,
+  `mdiChartLine`, `mdiFileTree`, `mdiChessKnight`, `mdiTarget`,
+  `mdiBookOpenVariant`, `mdiCogOutline`; the tools are `mdiChevronRight`,
+  `mdiChevronLeft`, `mdiPageFirst`, `mdiPageLast`, `mdiSwapVertical`,
+  `mdiUndo`, `mdiRefresh`, `mdiTrashCanOutline`, `mdiTarget`,
+  `mdiTrayArrowUp`, `mdiCheck`, `mdiLinkVariant`, `mdiClockOutline`,
+  `mdiVolumeHigh`, `mdiVolumeOff`, `mdiWeatherSunny`, `mdiWeatherNight`.
+- The DataTable sort header swaps `mdiSortAscending`/`mdiSortDescending`
+  instead of rotating one glyph; the mistake buttons use the chevrons.
+- Checks: `tsc` 0, `npm run lint` 0 errors, `npm test` 197/197, `next build`
+  green. In the browser the mobile tab icons measured 18x18 and every rendered
+  icon used `viewBox="0 0 24 24"` with a single `mdi` path.

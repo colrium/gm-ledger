@@ -1,6 +1,12 @@
 "use client";
 
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import {
+	mdiVolumeHigh,
+	mdiVolumeOff,
+	mdiWeatherNight,
+	mdiWeatherSunny,
+} from "@mdi/js";
 import { AccountPanel } from "@/app/components/settings/AccountPanel";
 import { PlatformConnect } from "@/app/components/settings/PlatformConnect";
 import { useAutoResync } from "@/app/hooks/useAutoResync";
@@ -106,7 +112,11 @@ export default function SettingsPage() {
 											: "bg-raised text-muted hover:text-ink"
 									}`}
 								>
-									<Icon name={enabled ? "sound" : "mute"} size={14} />
+									<Icon
+										path={enabled ? mdiVolumeHigh : mdiVolumeOff}
+										size="0.875rem"
+										className="shrink-0"
+									/>
 									{enabled ? "On" : "Off"}
 								</button>
 							))}
@@ -149,7 +159,11 @@ export default function SettingsPage() {
 												: "bg-raised text-muted hover:text-ink"
 										}`}
 									>
-										<Icon name={mode === "dark" ? "moon" : "sun"} size={14} />
+										<Icon
+											path={mode === "dark" ? mdiWeatherNight : mdiWeatherSunny}
+											size="0.875rem"
+											className="shrink-0"
+										/>
 										{mode}
 									</button>
 								);

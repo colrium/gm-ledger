@@ -14,7 +14,13 @@ import {
 	type RowSelectionState,
 	type SortingState,
 } from "@tanstack/react-table";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import {
+	mdiChevronLeft,
+	mdiChevronRight,
+	mdiSortAscending,
+	mdiSortDescending,
+} from "@mdi/js";
 import { Input } from "./Input";
 import { Spinner } from "./Spinner";
 
@@ -289,13 +295,13 @@ export function DataTable<TData>({
 														header.getContext(),
 													)}
 													<Icon
-														name="sort"
-														size={12}
-														className={
-															sorted
-																? `text-accent ${sorted === "asc" ? "rotate-180" : ""}`
-																: "opacity-40"
+														path={
+															sorted === "desc"
+																? mdiSortDescending
+																: mdiSortAscending
 														}
+														size="0.75rem"
+														className={`shrink-0 ${sorted ? "text-accent" : "opacity-40"}`}
 													/>
 												</button>
 											) : (
@@ -400,7 +406,7 @@ export function DataTable<TData>({
 						disabled={!canPrevious || loading}
 						className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-seam px-2 text-xs text-muted transition-colors hover:text-ink disabled:opacity-40"
 					>
-						<Icon name="prev" size={12} />
+						<Icon path={mdiChevronLeft} size="0.75rem" className="shrink-0" />
 						Previous
 					</button>
 					<button
@@ -410,7 +416,7 @@ export function DataTable<TData>({
 						className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-seam px-2 text-xs text-muted transition-colors hover:text-ink disabled:opacity-40"
 					>
 						Next
-						<Icon name="next" size={12} />
+						<Icon path={mdiChevronRight} size="0.75rem" className="shrink-0" />
 					</button>
 				</div>
 			</div>

@@ -4,7 +4,8 @@ import { Chess } from "chess.js";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo } from "react";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiCheck } from "@mdi/js";
 import {
 	Chessboard,
 	type BoardPlayerDetails,
@@ -339,8 +340,8 @@ export function AnalysisWorkspace() {
 											className="flex items-start gap-2.5 px-4 py-3"
 										>
 											<Icon
-												name="check"
-												size={14}
+												path={mdiCheck}
+												size="0.875rem"
 												className="mt-0.5 shrink-0 text-dim"
 											/>
 											<div className="min-w-0">

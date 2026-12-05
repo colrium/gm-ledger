@@ -17,10 +17,12 @@ vi.mock("@/app/hooks/useTheme", () => ({
 	useTheme: () => ["dark", vi.fn()],
 }));
 
+vi.mock("@/app/hooks/useSession", () => ({
+	useSession: () => null,
+}));
+
 vi.mock("@/app/lib/auth", () => ({
-	getStoredSession: () => null,
 	getCurrentUserId: () => null,
-	clearStoredSession: vi.fn(),
 }));
 
 vi.mock("@/app/lib/routeTracking", () => ({
@@ -29,11 +31,6 @@ vi.mock("@/app/lib/routeTracking", () => ({
 
 vi.mock("@/app/lib/timezone", () => ({
 	syncTimezoneOnce: vi.fn().mockResolvedValue(null),
-}));
-
-// Signing in is not what this tests; the modal would open its own form.
-vi.mock("@/app/components/shell/LoginModal", () => ({
-	LoginModal: () => null,
 }));
 
 /** Both navs (desktop rail and mobile tab bar) must agree with the route. */

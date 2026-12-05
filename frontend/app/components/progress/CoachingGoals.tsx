@@ -1,7 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Icon, type IconName } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import {
+	mdiBookOpenVariant,
+	mdiChartLine,
+	mdiCheck,
+	mdiChessKnight,
+	mdiClockOutline,
+	mdiMagnify,
+	mdiTarget,
+	mdiTrashCanOutline,
+} from "@mdi/js";
 import { Badge, Button, EmptyState, Panel, PanelBody, PanelHeader } from "@/app/components/ui";
 import type { PatternCard, Suggestion, Weakness } from "@/app/lib/progressApi";
 import { PATTERN_IMPACT, SEVERITY_VAR } from "@/app/lib/severity";
@@ -13,20 +23,20 @@ import { puzzleThemeLabel } from "@/app/lib/puzzleTheme";
  * right. They are rows separated by seams, never a wall of equal cards.
  */
 
-const CATEGORY_ICON: Record<Suggestion["category"], IconName> = {
-	openings: "book",
-	tactics: "target",
-	time: "clock",
-	endgame: "play",
-	general: "check",
+const CATEGORY_ICON: Record<Suggestion["category"], string> = {
+	openings: mdiBookOpenVariant,
+	tactics: mdiTarget,
+	time: mdiClockOutline,
+	endgame: mdiChessKnight,
+	general: mdiCheck,
 };
 
-const WEAKNESS_ICON: Record<string, IconName> = {
-	"time-trouble": "clock",
-	"blunder-square": "target",
-	phase: "play",
-	opening: "book",
-	accuracy: "check",
+const WEAKNESS_ICON: Record<string, string> = {
+	"time-trouble": mdiClockOutline,
+	"blunder-square": mdiTarget,
+	phase: mdiChessKnight,
+	opening: mdiBookOpenVariant,
+	accuracy: mdiCheck,
 };
 
 /**
@@ -77,12 +87,12 @@ export function PatternCards({
 							<li key={card.id} className="flex flex-col gap-3 px-4 py-4">
 								<div className="flex items-start gap-2.5">
 									<Icon
-										name={
+										path={
 											weakness
-												? WEAKNESS_ICON[weakness.kind] ?? "check"
-												: "progress"
+												? WEAKNESS_ICON[weakness.kind] ?? mdiCheck
+												: mdiChartLine
 										}
-										size={16}
+										size="1rem"
 										className="mt-0.5 shrink-0 text-dim"
 									/>
 									<div className="min-w-0">
@@ -122,7 +132,7 @@ export function PatternCards({
 												href={`/analyze?gameId=${encodeURIComponent(sampleGameId)}`}
 												className="inline-flex h-8 items-center gap-1.5 rounded-[3px] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
 											>
-												<Icon name="analyze" size={13} />
+												<Icon path={mdiMagnify} size="0.8125rem" className="shrink-0" />
 												Review a game
 											</Link>
 										)}
@@ -132,7 +142,7 @@ export function PatternCards({
 												aria-label={`Drill ${puzzleThemeLabel(weakness.coaching.drillTheme)} in the puzzle trainer`}
 												className="inline-flex h-8 items-center gap-1.5 rounded-[3px] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
 											>
-												<Icon name="target" size={13} />
+												<Icon path={mdiTarget} size="0.8125rem" className="shrink-0" />
 												Drill this
 											</Link>
 										)}
@@ -145,7 +155,7 @@ export function PatternCards({
 											>
 												{adopted ? (
 													<>
-														<Icon name="check" size={13} />
+														<Icon path={mdiCheck} size="0.8125rem" className="shrink-0" />
 														Goal set
 													</>
 												) : (
@@ -199,9 +209,9 @@ export function SuggestionFeed({
 							>
 								<div className="flex min-w-0 gap-2.5">
 									<Icon
-										name={CATEGORY_ICON[s.category]}
-										size={16}
-										className="mt-0.5 text-dim"
+										path={CATEGORY_ICON[s.category]}
+										size="1rem"
+										className="mt-0.5 shrink-0 text-dim"
 									/>
 									<div className="min-w-0">
 										<p className="text-sm font-medium text-ink">{s.title}</p>
@@ -217,7 +227,7 @@ export function SuggestionFeed({
 											aria-label={`Drill ${puzzleThemeLabel(s.puzzleTheme)} in the puzzle trainer`}
 											className="inline-flex h-8 items-center gap-1.5 rounded-[3px] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
 										>
-											<Icon name="target" size={13} />
+											<Icon path={mdiTarget} size="0.8125rem" className="shrink-0" />
 											Drill this
 										</Link>
 									)}
@@ -231,7 +241,7 @@ export function SuggestionFeed({
 										>
 											{adopted ? (
 												<>
-													<Icon name="check" size={13} />
+													<Icon path={mdiCheck} size="0.8125rem" className="shrink-0" />
 													Goal set
 												</>
 											) : (
@@ -292,7 +302,7 @@ export function GoalList({
 									aria-label={`Mark goal complete: ${g.title}`}
 									className="shrink-0 text-dim hover:text-best"
 								>
-									<Icon name="check" size={14} />
+									<Icon path={mdiCheck} size="0.875rem" className="shrink-0" />
 								</Button>
 								<Button
 									size="sm"
@@ -301,7 +311,7 @@ export function GoalList({
 									aria-label={`Remove goal: ${g.title}`}
 									className="shrink-0 text-dim hover:text-danger"
 								>
-									<Icon name="trash" size={14} />
+									<Icon path={mdiTrashCanOutline} size="0.875rem" className="shrink-0" />
 								</Button>
 							</div>
 						</li>

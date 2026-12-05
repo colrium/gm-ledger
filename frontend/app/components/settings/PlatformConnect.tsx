@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiLinkVariant, mdiRefresh, mdiTrashCanOutline } from "@mdi/js";
 import { api, type PlatformName } from "@/app/lib/api";
 import { toLinkedAccounts } from "@/app/lib/linkedAccounts";
 import {
@@ -257,7 +258,7 @@ export function PlatformConnect() {
 								variant="primary"
 								disabled={busy || !userId}
 							>
-								<Icon name="link" size={14} />
+								<Icon path={mdiLinkVariant} size="0.875rem" className="shrink-0" />
 								{busy ? "Syncing…" : "Connect and import"}
 							</Button>
 						</div>
@@ -313,7 +314,7 @@ export function PlatformConnect() {
 											disabled={busy}
 											onClick={() => resync(a.platform, a.username)}
 										>
-											<Icon name="refresh" size={13} />
+											<Icon path={mdiRefresh} size="0.8125rem" className="shrink-0" />
 											Re-sync
 										</Button>
 										{pendingRemove === `${a.platform}:${a.username}` ? (
@@ -346,7 +347,7 @@ export function PlatformConnect() {
 												onClick={() => setPendingRemove(`${a.platform}:${a.username}`)}
 												aria-label={`Disconnect ${a.username}`}
 											>
-												<Icon name="trash" size={13} />
+												<Icon path={mdiTrashCanOutline} size="0.8125rem" className="shrink-0" />
 												Disconnect
 											</Button>
 										)}

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Chess, type Move, type Square } from "chess.js";
 import { Chessboard } from "../Chessboard/Chessboard";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiChevronRight } from "@mdi/js";
 import {
 	Badge,
 	Button,
@@ -270,7 +271,7 @@ export function ReviewTrainer() {
 
 				<div className="flex flex-wrap items-center gap-2">
 					<Button onClick={nextCard} size="sm" variant="secondary">
-						<Icon name="next" size={14} />
+						<Icon path={mdiChevronRight} size="0.875rem" className="shrink-0" />
 						Next card
 					</Button>
 					<span className="ml-auto flex items-center gap-1.5 text-xs text-dim">

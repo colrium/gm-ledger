@@ -1,5 +1,9 @@
 "use client";
 
+import Icon from "@mdi/react";
+import { mdiLogout } from "@mdi/js";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
 	Button,
@@ -10,12 +14,12 @@ import {
 	PanelBody,
 	PanelHeader,
 } from "@/app/components/ui";
+import { useSession } from "@/app/hooks/useSession";
 import {
 	changePassword,
-	getStoredSession,
+	clearStoredSession,
 	issueRecoveryCode,
 	updateProfile,
-	type AuthSession,
 	type RecoveryCode,
 } from "@/app/lib/auth";
 
@@ -25,7 +29,8 @@ import {
  * the recovery lookup, so it is shown but not editable here.
  */
 export function AccountPanel() {
-	const [session, setSession] = useState<AuthSession | null>(null);
+	const router = useRouter();
+	const session = useSession();
 
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
@@ -44,13 +49,13 @@ export function AccountPanel() {
 	const [copied, setCopied] = useState(false);
 	const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
-	// The session is client-only: read it after mount, never during render.
+	// Seed the form from the account, and re-seed it once a profile write
+	// lands so the fields show what the server stored.
 	useEffect(() => {
-		const stored = getStoredSession();
-		setSession(stored);
-		setName(stored?.user.name ?? "");
-		setEmail(stored?.user.email ?? "");
-	}, []);
+		if (!session) return;
+		setName(session.user.name ?? "");
+		setEmail(session.user.email ?? "");
+	}, [session]);
 
 	const saveProfile = async (event: React.FormEvent) => {
 		event.preventDefault();
@@ -66,7 +71,6 @@ export function AccountPanel() {
 				// the backend refuses a blank address rather than clearing it.
 				...(trimmedEmail ? { email: trimmedEmail } : {}),
 			});
-			setSession(getStoredSession());
 			setName(user.name ?? "");
 			setEmail(user.email ?? "");
 			setProfileNote("Profile saved.");
@@ -93,9 +97,8 @@ export function AccountPanel() {
 		setChanging(true);
 		setPasswordError(null);
 		setPasswordNote(null);
-		try {
-			const next = await changePassword(currentPassword, newPassword);
-			setSession(next);
+					try {
+			await changePassword(currentPassword, newPassword);
 			setCurrentPassword("");
 			setNewPassword("");
 			setPasswordNote(
@@ -139,14 +142,26 @@ export function AccountPanel() {
 		}
 	};
 
+	const signOut = () => {
+		clearStoredSession();
+		router.replace("/login");
+	};
+
 	if (!session) {
 		return (
 			<Panel>
 				<PanelHeader>Account</PanelHeader>
 				<PanelBody>
 					<p className="text-xs text-muted">
-						Sign in from the top bar to edit your profile, change your
-						password, or get a recovery code.
+						You are signed out.{" "}
+						<Link
+							href="/login"
+							className="font-medium text-accent hover:underline"
+						>
+							Sign in
+						</Link>{" "}
+						to edit your profile, change your password, or get a
+						recovery code.
 					</p>
 				</PanelBody>
 			</Panel>
@@ -267,6 +282,17 @@ export function AccountPanel() {
 						</Button>
 					)}
 					{recoveryError && <Message kind="err">{recoveryError}</Message>}
+				</div>
+
+				<div className="flex flex-wrap items-center justify-between gap-3 border-t border-seam pt-4">
+					<p className="text-xs text-muted">
+						Signing out clears the session on this device and asks you
+						to sign in again.
+					</p>
+					<Button size="sm" variant="danger" onClick={signOut}>
+						<Icon path={mdiLogout} size="0.875rem" className="shrink-0" />
+						Sign out
+					</Button>
 				</div>
 			</PanelBody>
 		</Panel>

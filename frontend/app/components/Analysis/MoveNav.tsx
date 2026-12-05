@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import {
+	mdiChevronLeft,
+	mdiChevronRight,
+	mdiPageFirst,
+	mdiPageLast,
+	mdiSwapVertical,
+} from "@mdi/js";
 import { plySeverities } from "@/app/lib/evalMath";
 import { isError, SEVERITY_LABEL, SEVERITY_VAR } from "@/app/lib/severity";
 import { useAnalysisStore } from "@/app/store/analysisStore";
@@ -144,7 +151,7 @@ export function MoveNav() {
 	};
 
 	const transport = (
-		icon: "first" | "prev" | "next" | "last",
+		path: string,
 		label: string,
 		handler: () => void,
 		disabled: boolean,
@@ -157,7 +164,7 @@ export function MoveNav() {
 			title={label}
 			className="flex h-8 w-8 items-center justify-center rounded-[3px] border border-seam bg-raised text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 		>
-			<Icon name={icon} size={15} />
+			<Icon path={path} size="0.9375rem" className="shrink-0" />
 		</button>
 	);
 
@@ -167,10 +174,10 @@ export function MoveNav() {
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="flex items-center gap-1">
-				{transport("first", "First move", first, atStart)}
-				{transport("prev", "Previous move", prev, atStart)}
-				{transport("next", "Next move", next, atEnd)}
-				{transport("last", "Last move", last, atEnd)}
+				{transport(mdiPageFirst, "First move", first, atStart)}
+				{transport(mdiChevronLeft, "Previous move", prev, atStart)}
+				{transport(mdiChevronRight, "Next move", next, atEnd)}
+				{transport(mdiPageLast, "Last move", last, atEnd)}
 				<div className="ml-auto flex items-center gap-1">
 					<button
 						type="button"
@@ -180,7 +187,7 @@ export function MoveNav() {
 						title="Previous mistake or blunder"
 						className="flex h-8 items-center gap-1 rounded-[3px] border border-seam bg-raised px-2 text-[11px] text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 					>
-						<Icon name="prev" size={13} />
+						<Icon path={mdiChevronLeft} size="0.8125rem" className="shrink-0" />
 						mistake
 					</button>
 					<button
@@ -192,7 +199,7 @@ export function MoveNav() {
 						className="flex h-8 items-center gap-1 rounded-[3px] border border-seam bg-raised px-2 text-[11px] text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						mistake
-						<Icon name="next" size={13} />
+						<Icon path={mdiChevronRight} size="0.8125rem" className="shrink-0" />
 					</button>
 					<button
 						type="button"
@@ -201,7 +208,7 @@ export function MoveNav() {
 						title="Flip board (F)"
 						className="flex h-8 w-8 items-center justify-center rounded-[3px] border border-seam bg-raised text-muted transition-colors hover:border-seam-strong hover:text-ink"
 					>
-						<Icon name="flip" size={15} />
+						<Icon path={mdiSwapVertical} size="0.9375rem" className="shrink-0" />
 					</button>
 				</div>
 			</div>

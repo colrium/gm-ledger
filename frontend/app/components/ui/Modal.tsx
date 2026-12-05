@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiClose } from "@mdi/js";
 
 export interface ModalProps {
 	open: boolean;
@@ -44,7 +45,7 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
 						aria-label="Close"
 						className="-mr-1 rounded-[3px] p-1 text-dim transition-colors hover:bg-raised hover:text-ink"
 					>
-						<Icon name="close" />
+						<Icon path={mdiClose} size="1.125rem" className="shrink-0" />
 					</button>
 				</div>
 				<div className="px-4 py-4 text-sm text-muted">{children}</div>

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess, type Move, type Square } from "chess.js";
 import { Chessboard } from "../Chessboard/Chessboard";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiRefresh } from "@mdi/js";
 import {
 	Badge,
 	Button,
@@ -333,7 +334,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 
 				<div className="flex flex-wrap items-center gap-2">
 					<Button onClick={nextPuzzle} size="sm" variant="secondary">
-						<Icon name="refresh" size={14} />
+						<Icon path={mdiRefresh} size="0.875rem" className="shrink-0" />
 						Next puzzle
 					</Button>
 					<span className="ml-auto flex items-center gap-1.5 text-xs text-dim">

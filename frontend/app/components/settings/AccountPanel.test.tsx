@@ -8,13 +8,23 @@ const mocks = vi.hoisted(() => ({
 	updateProfile: vi.fn(),
 	changePassword: vi.fn(),
 	issueRecoveryCode: vi.fn(),
+	clearStoredSession: vi.fn(),
+	replace: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+	useRouter: () => ({ replace: mocks.replace }),
+}));
+
+vi.mock("@/app/hooks/useSession", () => ({
+	useSession: mocks.getStoredSession,
 }));
 
 vi.mock("@/app/lib/auth", () => ({
-	getStoredSession: mocks.getStoredSession,
 	updateProfile: mocks.updateProfile,
 	changePassword: mocks.changePassword,
 	issueRecoveryCode: mocks.issueRecoveryCode,
+	clearStoredSession: mocks.clearStoredSession,
 }));
 
 const SESSION = {
@@ -36,6 +46,8 @@ describe("AccountPanel", () => {
 		mocks.updateProfile.mockReset();
 		mocks.changePassword.mockReset();
 		mocks.issueRecoveryCode.mockReset();
+		mocks.clearStoredSession.mockReset();
+		mocks.replace.mockReset();
 		mocks.getStoredSession.mockReturnValue(SESSION);
 		// userEvent owns the clipboard stub; spy on the one it installs.
 		Object.defineProperty(navigator, "clipboard", {
@@ -49,8 +61,18 @@ describe("AccountPanel", () => {
 		render(<AccountPanel />);
 
 		expect(
-			screen.getByText(/Sign in from the top bar to edit your profile/),
-		).toBeInTheDocument();
+			screen.getByRole("link", { name: "Sign in" }),
+		).toHaveAttribute("href", "/login");
+	});
+
+	it("signs out, clearing the session before leaving for the login page", async () => {
+		const user = userEvent.setup();
+		render(<AccountPanel />);
+
+		await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+		expect(mocks.clearStoredSession).toHaveBeenCalled();
+		expect(mocks.replace).toHaveBeenCalledWith("/login");
 	});
 
 	it("saves the display name and reports it", async () => {

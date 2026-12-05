@@ -6,7 +6,8 @@ import { Chess, type Color } from "chess.js";
 import { Chessboard } from "../Chessboard/Chessboard";
 import { PositionInfo } from "../Chessboard/PositionInfo";
 import { MoveHistory } from "../Chessboard/MoveHistory";
-import { Icon } from "@/app/components/icons";
+import Icon from "@mdi/react";
+import { mdiRefresh, mdiTrashCanOutline, mdiUndo } from "@mdi/js";
 import {
 	Badge,
 	Button,
@@ -555,7 +556,7 @@ export function BotGame() {
 						variant="secondary"
 						disabled={!canTakeBack}
 					>
-						<Icon name="undo" size={14} />
+						<Icon path={mdiUndo} size="0.875rem" className="shrink-0" />
 						Take back
 					</Button>
 					<Button
@@ -571,7 +572,7 @@ export function BotGame() {
 						size="sm"
 						variant="secondary"
 					>
-						<Icon name="refresh" size={14} />
+						<Icon path={mdiRefresh} size="0.875rem" className="shrink-0" />
 						New game
 					</Button>
 					<span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
@@ -647,7 +648,7 @@ export function BotGame() {
 										size="sm"
 										onClick={() => void loadCatalog()}
 									>
-										<Icon name="refresh" size={13} />
+										<Icon path={mdiRefresh} size="0.8125rem" className="shrink-0" />
 										Retry
 									</Button>
 								</div>
@@ -716,7 +717,7 @@ export function BotGame() {
 															disabled={build.starting}
 															title="Recompute this profile from your archive"
 														>
-															<Icon name="refresh" size={13} />
+															<Icon path={mdiRefresh} size="0.8125rem" className="shrink-0" />
 															{build.starting ? "Rebuilding…" : "Rebuild"}
 														</Button>
 														<Button
@@ -725,7 +726,7 @@ export function BotGame() {
 															onClick={() => setConfirmDelete(true)}
 															disabled={deleting}
 														>
-															<Icon name="trash" size={13} />
+															<Icon path={mdiTrashCanOutline} size="0.8125rem" className="shrink-0" />
 															Delete
 														</Button>
 													</div>
@@ -866,7 +867,7 @@ export function BotGame() {
 												onClick={() => void build.start(buildJob.username)}
 												disabled={build.starting}
 											>
-												<Icon name="refresh" size={13} />
+												<Icon path={mdiRefresh} size="0.8125rem" className="shrink-0" />
 												Retry
 											</Button>
 										</div>

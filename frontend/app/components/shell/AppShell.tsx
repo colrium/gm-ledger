@@ -1,37 +1,45 @@
 "use client";
 
+import Icon from "@mdi/react";
+import {
+	mdiAccount,
+	mdiBookOpenVariant,
+	mdiBookshelf,
+	mdiChartLine,
+	mdiChessKnight,
+	mdiCogOutline,
+	mdiFileTree,
+	mdiMagnify,
+	mdiTarget,
+	mdiViewDashboard,
+	mdiWeatherNight,
+	mdiWeatherSunny,
+} from "@mdi/js";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Icon, type IconName } from "@/app/components/icons";
-import { LoginModal } from "@/app/components/shell/LoginModal";
+import { useEffect } from "react";
 import { useBackendHealth } from "@/app/hooks/useBackendHealth";
+import { useSession } from "@/app/hooks/useSession";
 import { useTheme } from "@/app/hooks/useTheme";
-import {
-	clearStoredSession,
-	getCurrentUserId,
-	getStoredSession,
-	type AuthSession,
-} from "@/app/lib/auth";
+import { getCurrentUserId } from "@/app/lib/auth";
 import { recordPathname } from "@/app/lib/routeTracking";
 import { syncTimezoneOnce } from "@/app/lib/timezone";
 import { useAccountStore } from "@/app/store/accountStore";
 
-const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
-	{ href: "/", label: "Dashboard", icon: "dashboard" },
-	{ href: "/analyze", label: "Analyze", icon: "analyze" },
-	{ href: "/library", label: "Library", icon: "library" },
-	{ href: "/progress", label: "Progress", icon: "progress" },
-	{ href: "/repertoire", label: "Repertoire", icon: "repertoire" },
-	{ href: "/play", label: "Play", icon: "play" },
-	{ href: "/puzzles", label: "Puzzles", icon: "target" },
-	{ href: "/review", label: "Review", icon: "book" },
-	{ href: "/settings", label: "Settings", icon: "settings" },
+const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
+	{ href: "/", label: "Dashboard", icon: mdiViewDashboard },
+	{ href: "/analyze", label: "Analyze", icon: mdiMagnify },
+	{ href: "/library", label: "Library", icon: mdiBookshelf },
+	{ href: "/progress", label: "Progress", icon: mdiChartLine },
+	{ href: "/repertoire", label: "Repertoire", icon: mdiFileTree },
+	{ href: "/play", label: "Play", icon: mdiChessKnight },
+	{ href: "/puzzles", label: "Puzzles", icon: mdiTarget },
+	{ href: "/review", label: "Review", icon: mdiBookOpenVariant },
+	{ href: "/settings", label: "Settings", icon: mdiCogOutline },
 ];
 
 const isActive = (pathname: string, href: string) =>
 	href === "/" ? pathname === "/" : pathname.startsWith(href);
-
 
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const pathname = usePathname();
@@ -40,14 +48,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	// an arrival from a direct load. Repeated renders of one path are no-ops.
 	recordPathname(pathname);
 	const [theme, setTheme] = useTheme();
-	// Read once on mount: the login modal updates it via onSession.
-	const [session, setSession] = useState<AuthSession | null>(null);
-	const [loginOpen, setLoginOpen] = useState(false);
+	// The gate only renders this shell for a stored session; the store keeps
+	// this header in step with every login, profile change and sign-out.
+	const session = useSession();
 	const setUser = useAccountStore((s) => s.setUser);
 	const setTimezone = useAccountStore((s) => s.setTimezone);
-	useState(() => {
-		setSession(getStoredSession());
-	});
 
 	// The account cache is per user: bind it to whoever the session belongs to.
 	useEffect(() => {
@@ -110,12 +115,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 										}`}
 									>
 										<Icon
-											name={item.icon}
-											size={17}
+											path={item.icon}
+											size="1.0625rem"
 											className={
 												active
-													? "text-accent"
-													: "text-dim"
+													? "shrink-0 text-accent"
+													: "shrink-0 text-dim"
 											}
 										/>
 										{item.label}
@@ -135,9 +140,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 						className="flex w-full items-center gap-2.5 rounded-[3px] px-2.5 py-2 text-[13px] font-medium text-muted transition-colors hover:bg-raised/60 hover:text-ink"
 					>
 						<Icon
-							name={theme === "dark" ? "sun" : "moon"}
-							size={17}
-							className="text-dim"
+							path={
+								theme === "dark"
+									? mdiWeatherSunny
+									: mdiWeatherNight
+							}
+							size="1.0625rem"
+							className="shrink-0 text-dim"
 						/>
 						{theme === "dark" ? "Light theme" : "Dark theme"}
 					</button>
@@ -173,38 +182,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 							/>
 							{healthState.label}
 						</span>
-						<button
-							type="button"
-							onClick={() => setLoginOpen(true)}
+						<Link
+							href="/settings"
 							className="flex items-center gap-1.5 rounded-[3px] px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-raised hover:text-ink"
 							data-testid="account-chip"
 						>
 							<Icon
-								name="user"
-								size={15}
-								className={session ? "text-accent" : "text-dim"}
+								path={mdiAccount}
+								size="0.9375rem"
+								className="shrink-0 text-accent"
 							/>
-							{session
-								? (session.user.username ??
-										session.user.email?.split("@")[0] ??
-										"Account")
-								: "Sign in"}
-						</button>
+							{session?.user.username ??
+								session?.user.email?.split("@")[0] ??
+								"Account"}
+						</Link>
 					</div>
 				</header>
 
 				<main className="min-w-0 flex-1 pb-20 md:pb-0">{children}</main>
 			</div>
-
-			<LoginModal
-				open={loginOpen}
-				onClose={() => setLoginOpen(false)}
-				onSession={(s) => {
-					setSession(s);
-					setUser(s?.user.id ?? null);
-					if (!s) clearStoredSession();
-				}}
-			/>
 
 			{/* Mobile: a bottom tab bar keeps the full width for the board. */}
 			<nav
@@ -223,7 +219,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 										active ? "text-accent" : "text-dim"
 									}`}
 								>
-									<Icon name={item.icon} size={18} />
+									<Icon
+										path={item.icon}
+										size="1.125rem"
+										className="shrink-0"
+									/>
 									<span className="max-w-full truncate px-0.5">
 										{item.label}
 									</span>

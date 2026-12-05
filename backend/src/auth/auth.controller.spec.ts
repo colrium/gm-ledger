@@ -9,6 +9,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import type { AuthenticatedRequest } from './auth.guard';
 import { hashPassword, verifyPassword } from './password';
+import { LockoutService } from './lockout.service';
 import { hashRecoveryCode, RECOVERY_CODE_PATTERN } from './recovery';
 
 type UserRow = {
@@ -40,12 +41,28 @@ function makeController() {
       updateMany: jest.fn<Promise<{ count: number }>, [unknown]>(),
       findFirst: jest.fn<Promise<{ id: string } | null>, [unknown]>(),
     },
+    loginAttempt: {
+      findUnique: jest.fn<Promise<unknown>, [unknown]>(),
+      upsert: jest
+        .fn<Promise<{ failedCount: number }>, [unknown]>()
+        .mockResolvedValue({ failedCount: 1 }),
+      update: jest.fn<Promise<unknown>, [unknown]>(),
+      deleteMany: jest.fn<Promise<{ count: number }>, [unknown]>(),
+    },
+  };
+  const withTransaction = {
+    ...prisma,
+    $transaction: jest.fn(
+      async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+    ),
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const auth = new AuthService({ authSecret: 'test-secret', authTokenTtlHours: 1 } as any);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const controller = new AuthController(auth, prisma as any);
-  return { controller, prisma, auth };
+  const lockout = new LockoutService(withTransaction as any);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const controller = new AuthController(auth, withTransaction as any, lockout);
+  return { controller, prisma: withTransaction, auth };
 }
 
 function user(overrides: Partial<UserRow> = {}): UserRow {
@@ -176,6 +193,43 @@ describe('AuthController username/password', () => {
     await expect(
       controller.login({ username: 'club-player', password: 'hunter2-hunter2' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses a locked username before checking the password', async () => {
+    const { controller, prisma } = makeController();
+    prisma.loginAttempt.findUnique.mockResolvedValue({
+      lockedUntil: new Date(Date.now() + 60_000),
+    });
+
+    await expect(
+      controller.login({ username: 'club-player', password: 'hunter2-hunter2' }),
+    ).rejects.toThrow(/Too many attempts\. Try again in 1 minute\./);
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('counts a wrong password and clears it on success', async () => {
+    const { controller, prisma } = makeController();
+    prisma.user.findUnique.mockResolvedValue(
+      user({ passwordHash: hashPassword('right-password') }),
+    );
+
+    await expect(
+      controller.login({ username: 'club-player', password: 'wrong-password' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.loginAttempt.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { username: 'club-player' } }),
+    );
+
+    prisma.user.findUnique.mockResolvedValue(
+      user({ passwordHash: hashPassword('right-password') }),
+    );
+    await controller.login({
+      username: 'club-player',
+      password: 'right-password',
+    });
+    expect(prisma.loginAttempt.deleteMany).toHaveBeenCalledWith({
+      where: { username: 'club-player' },
+    });
   });
 
   it("names the admin's reason when a disabled account logs in", async () => {

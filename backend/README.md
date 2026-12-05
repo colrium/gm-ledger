@@ -97,6 +97,15 @@ code atomically, sets the new password, bumps the version and signs the caller
 in. An unknown username, a wrong code, an expired code and a used code all
 answer the same `401`, so the route does not reveal which accounts exist.
 
+Sign-in is also locked per submitted username: five wrong passwords or
+recovery codes refuse the username with `429 Too many attempts. Try again
+in N minutes.` before the hash check, doubling from 30 seconds up to 15
+minutes. A correct password clears the counter, and an unknown username
+locks exactly like a real one, so the lockout does not reveal which
+accounts exist. A nightly 4am job deletes rows untouched for 30 days.
+Login, register and recovery are capped at 10 requests per minute per
+route, in addition to the global limit.
+
 The seed creates `dev` / `dev-password`.
 
 ## Docker

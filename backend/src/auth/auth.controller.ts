@@ -15,6 +15,7 @@ import {
   ApiTags,
   ApiProperty,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   IsEmail,
   IsOptional,
@@ -31,6 +32,7 @@ import { Public } from './public.decorator';
 import type { AuthenticatedRequest } from './auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 import { disabledMessage } from './disabled';
+import { LockoutService } from './lockout.service';
 import {
   createRecoveryCode,
   hashRecoveryCode,
@@ -208,10 +210,12 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly prisma: PrismaService,
+    private readonly lockout: LockoutService,
   ) {}
 
   /** Create an account with a username + password and return a bearer token. */
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('register')
   @ApiOperation({ summary: 'Register with a username and password' })
   @ApiResponse({ status: 201, description: 'Account created, token issued', type: AuthResponseDto })
@@ -251,18 +255,29 @@ export class AuthController {
    * password, so the endpoint does not reveal which usernames exist.
    */
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('login')
   @ApiOperation({ summary: 'Log in with username and password, receive a bearer token' })
   @ApiResponse({ status: 201, description: 'Token issued', type: AuthResponseDto })
   @ApiResponse({ status: 400, description: 'Missing username or password', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 401, description: 'Wrong username or password', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Disabled account (the reason is included)', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 429, description: 'Too many failed attempts for this username', type: ErrorEnvelopeDto })
   async login(@Body() dto: LoginDto) {
+    const username = normalizeUsername(dto.username);
+    // Before the password check: a locked username learns nothing from a
+    // wrong password, an unknown username or a real one.
+    await this.lockout.assertUnlocked(username);
     const user = await this.prisma.user.findUnique({
-      where: { username: normalizeUsername(dto.username) },
+      where: { username },
     });
     if (!user || !verifyPassword(dto.password, user.passwordHash)) {
+      await this.lockout.fail(username);
       throw new UnauthorizedException('Wrong username or password.');
     }
+    // A correct password clears the failures even when the account is
+    // disabled, so a re-enabled account starts from zero.
+    await this.lockout.clear(username);
     // Checked after the password: a wrong password never confirms the state.
     if (user.disabled) {
       throw new ForbiddenException(disabledMessage(user.disabledReason));
@@ -413,20 +428,28 @@ export class AuthController {
    * one generic error for an unknown user, a wrong code and a used code.
    */
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('recover')
   @ApiOperation({ summary: 'Set a new password with a recovery code' })
   @ApiResponse({ status: 201, description: 'Password reset, session issued', type: AuthResponseDto })
   @ApiResponse({ status: 400, description: 'Invalid code or weak password', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 401, description: 'Code invalid, expired or already used', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 429, description: 'Too many failed attempts for this username', type: ErrorEnvelopeDto })
   async recover(@Body() dto: RecoverDto) {
+    const username = normalizeUsername(dto.username);
+    // A wrong or used code counts toward the same lock as a password.
+    await this.lockout.assertUnlocked(username);
     const invalid = new UnauthorizedException(
       'That recovery code is invalid or has expired.',
     );
     const user = await this.prisma.user.findUnique({
-      where: { username: normalizeUsername(dto.username) },
+      where: { username },
       select: { id: true },
     });
-    if (!user) throw invalid;
+    if (!user) {
+      await this.lockout.fail(username);
+      throw invalid;
+    }
 
     const now = new Date();
     const recovery = await this.prisma.passwordRecovery.findFirst({
@@ -439,7 +462,10 @@ export class AuthController {
       orderBy: { createdAt: 'desc' },
       select: { id: true },
     });
-    if (!recovery) throw invalid;
+    if (!recovery) {
+      await this.lockout.fail(username);
+      throw invalid;
+    }
 
     // Claiming first means only one request can reset with this code, even if
     // two arrive together; a failed write after this burns the code safely.
@@ -447,7 +473,10 @@ export class AuthController {
       where: { id: recovery.id, usedAt: null },
       data: { usedAt: now },
     });
-    if (claimed.count !== 1) throw invalid;
+    if (claimed.count !== 1) {
+      await this.lockout.fail(username);
+      throw invalid;
+    }
 
     const updated = await this.prisma.user.update({
       where: { id: user.id },
@@ -457,6 +486,7 @@ export class AuthController {
       },
       select: SESSION_SELECT,
     });
+    await this.lockout.clear(username);
     return this.session(updated);
   }
 }

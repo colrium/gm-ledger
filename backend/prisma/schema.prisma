@@ -77,6 +77,18 @@ model User {
   repertoireNodes RepertoireNode[]
 }
 
+/// Failed sign-ins per submitted username, including unknown ones, so the
+/// lockout itself never reveals which accounts exist. A success removes
+/// the row; a nightly prune drops rows untouched for 30 days.
+model LoginAttempt {
+  username    String    @id
+  failedCount Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
+}
+
 /// One admin mutation. Ids and display names are snapshots, not foreign
 /// keys: deleting an actor or a target must not delete the history.
 model AdminAudit {

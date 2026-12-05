@@ -1828,26 +1828,51 @@ resetting on success. Add a per-route
 and recover, and count wrong recovery codes the same way. A nightly prune
 job drops rows untouched for 30 days.
 
-- [ ] Migration: `LoginAttempt` (`username` unique, `failedCount`,
+- [x] Migration: `LoginAttempt` (`username` unique, `failedCount`,
       `lockedUntil`, `updatedAt`)
-- [ ] `login`: a locked username answers `429` before the hash check; a
+- [x] `login`: a locked username answers `429` before the hash check; a
       wrong password increments and sets `lockedUntil`; success deletes
       the row in the same write as the session
-- [ ] The same counter for `recover` (a wrong or used code)
-- [ ] `@Throttle` on login, register and recover; the global guard keeps
+- [x] The same counter for `recover` (a wrong or used code)
+- [x] `@Throttle` on login, register and recover; the global guard keeps
       its own limit
-- [ ] Nightly prune plus a README note
-- [ ] Specs: 5 failures then `429`; the lock expires and the correct
+- [x] Nightly prune plus a README note
+- [x] Specs: 5 failures then `429`; the lock expires and the correct
       password works again; success clears the count; an unknown username
       locks with the same body as a real one
-- [ ] Live probe: 6 wrong passwords, then `429`, then the correct password
+- [x] Live probe: 6 wrong passwords, then `429`, then the correct password
       during the lock `429` and after expiry `201`
 
 **Acceptance**: six wrong attempts on one username answer `429` with the
 remaining time; the correct password works again once the lock expires;
 an unknown username behaves exactly like a real one.
 
-**Notes**:
+**Notes** (2026-12-05, implementation):
+- Migration `20261205061128_login_lockout` adds `LoginAttempt` (username
+  as the key, `failedCount`, nullable `lockedUntil`, auto `updatedAt`, an
+  index on `updatedAt`). It is not a `User` relation: an unknown username
+  must lock too.
+- `LockoutService` owns the policy: the fifth failure locks for 30
+  seconds, each further failure doubles it up to 15 minutes, and
+  `lockedMessage` reports whole minutes (never zero).
+- `fail()` increments with `upsert { failedCount: { increment: 1 } }` and
+  stores `lockedUntil` from the returned count inside one transaction, so
+  two parallel attempts cannot lose an increment.
+- `login` checks the lock before the password, counts a wrong password,
+  clears on the correct one (even when the account is disabled, so a later
+  re-enable is not locked out) and only then answers `403` for a disabled
+  account. `recover` shares the counter for an unknown user, a wrong code
+  and a lost claim, and clears it on success.
+- Login, register and recovery each take `@Throttle` 10/min in addition to
+  the global guard; `prune` runs at 4am and drops rows older than 30 days.
+- Specs: `lockout.service.spec` (durations, minute wording, locked and
+  expired locks, increment/lock/clear/prune) and the controller cases
+  (locked before the password lookup, wrong-password count, success
+  clearing).
+- Live probe on a fresh build (`PORT=3011`): wrong passwords answered
+  `401,401,401,401,401,429`, the next attempt and the correct password
+  both `429 Too many attempts. Try again in 1 minute.`, and the correct
+  password after 31s answered `201` with the attempt row cleared.
 
 ---
 

@@ -21,10 +21,12 @@ import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 import { AdminService } from './admin.service';
 import {
   AdminAuditPageDto,
+  AdminInvitesDto,
   AdminStatsDto,
   AdminUserDetailDto,
   AdminUsersPageDto,
   AdminUserDto,
+  CreateInviteDto,
   ListAdminAuditDto,
   ListAdminUsersDto,
   UpdateAdminUserDto,
@@ -141,5 +143,40 @@ export class AdminController {
   @ApiResponse({ status: 404, description: 'Unknown user', type: ErrorEnvelopeDto })
   restore(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.admin.restore(id, req.user!.id);
+  }
+
+  /** Every invite, used and unused, newest first. */
+  @Get('invites')
+  @ApiOperation({ summary: 'List registration invites (admins only)' })
+  @ApiResponse({ status: 200, description: 'The newest 100 invites', type: AdminInvitesDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Not an admin', type: ErrorEnvelopeDto })
+  invites() {
+    return this.admin.listInvites();
+  }
+
+  /** Create an invite for one account; `note` is optional. */
+  @Post('invites')
+  @ApiOperation({ summary: 'Create a registration invite' })
+  @ApiResponse({ status: 201, description: 'The invite, with its code' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Not an admin', type: ErrorEnvelopeDto })
+  createInvite(
+    @Body() dto: CreateInviteDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.admin.createInvite(req.user!.id, dto.note);
+  }
+
+  /** Revoke an unused invite; a used one stays as the account's origin. */
+  @Delete('invites/:id')
+  @ApiOperation({ summary: 'Revoke an unused invite' })
+  @ApiResponse({ status: 200, description: '{ deleted: true }' })
+  @ApiResponse({ status: 400, description: 'The invite was already used', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Not an admin', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'Unknown invite', type: ErrorEnvelopeDto })
+  revokeInvite(@Param('id') id: string) {
+    return this.admin.revokeInvite(id);
   }
 }

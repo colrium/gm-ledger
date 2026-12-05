@@ -43,6 +43,12 @@ function makeController() {
       updateMany: jest.fn<Promise<{ count: number }>, [unknown]>(),
       findFirst: jest.fn<Promise<{ id: string } | null>, [unknown]>(),
     },
+    invite: {
+      updateMany: jest
+        .fn<Promise<{ count: number }>, [unknown]>()
+        .mockResolvedValue({ count: 1 }),
+      update: jest.fn<Promise<unknown>, [unknown]>(),
+    },
     loginAttempt: {
       findUnique: jest.fn<Promise<unknown>, [unknown]>(),
       upsert: jest
@@ -494,5 +500,77 @@ describe('AuthController recovery', () => {
       }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuthController invite-only registration', () => {
+  const original = process.env.REGISTRATION_MODE;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.REGISTRATION_MODE;
+    else process.env.REGISTRATION_MODE = original;
+  });
+
+  it('requires a code in invite mode', async () => {
+    process.env.REGISTRATION_MODE = 'invite';
+    const { controller, prisma } = makeController();
+
+    await expect(
+      controller.register({
+        username: 'new-player',
+        password: 'hunter2-hunter2',
+      }),
+    ).rejects.toThrow('This server is invite only.');
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('ignores the field in open mode', async () => {
+    const { controller, prisma } = makeController();
+    prisma.user.create.mockResolvedValue(user());
+
+    await expect(
+      controller.register({
+        username: 'club-player',
+        password: 'hunter2-hunter2',
+        invite: 'NOT-A-CODE',
+      }),
+    ).resolves.toBeDefined();
+    expect(prisma.invite.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('claims a fresh code and links the account', async () => {
+    process.env.REGISTRATION_MODE = 'invite';
+    const { controller, prisma } = makeController();
+    prisma.user.create.mockResolvedValue(user());
+
+    await controller.register({
+      username: 'new-player',
+      password: 'hunter2-hunter2',
+      invite: ' k7m2qp4xzr9a ',
+    });
+
+    expect(prisma.invite.updateMany).toHaveBeenCalledWith({
+      where: { code: 'K7M2QP4XZR9A', usedAt: null },
+      data: { usedAt: expect.any(Date) },
+    });
+    expect(prisma.invite.update).toHaveBeenCalledWith({
+      where: { code: 'K7M2QP4XZR9A' },
+      data: { usedById: 'user-1' },
+    });
+  });
+
+  it('creates no account for a used code', async () => {
+    process.env.REGISTRATION_MODE = 'invite';
+    const { controller, prisma } = makeController();
+    prisma.invite.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      controller.register({
+        username: 'new-player',
+        password: 'hunter2-hunter2',
+        invite: 'K7M2QP4XZR9A',
+      }),
+    ).rejects.toThrow('That invite code is invalid or already used.');
+    expect(prisma.user.create).not.toHaveBeenCalled();
   });
 });

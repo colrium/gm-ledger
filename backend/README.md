@@ -53,6 +53,7 @@ npm run start:dev            # http://localhost:3001/api
 | `AUTH_TOKEN_TTL_HOURS` | Login token lifetime (hours) | `720`                    |
 | `THROTTLE_TTL_MS` / `THROTTLE_LIMIT` | Default rate-limit window/limit | `60000` / `120` |
 | `THROTTLE_STRICT_LIMIT` | Limit for import/analysis endpoints | `10`              |
+| `REGISTRATION_MODE` | `open`, or `invite` to require an admin-issued code | `open` |
 | `TOTP_SECRET_KEY` | AES-256-GCM key for stored 2FA secrets (required to enroll) | — |
 | `ADMIN_MFA_REQUIRED` | Refuse `/api/admin/*` for admins without 2FA | `false` |
 
@@ -82,6 +83,15 @@ endpoints except `GET /api/health`, `GET /api/engine/health`,
 user-scoped resources (`userId`, account-owned games) are restricted to the
 token owner. Import/analysis endpoints are additionally throttled to
 10 req/min (120/min default).
+
+With `REGISTRATION_MODE=invite`, `POST /api/auth/register` needs an
+`invite` code and answers `400 This server is invite only.` without one,
+or `400 That invite code is invalid or already used.` for a used or unknown
+one. Admins issue codes with `POST /api/admin/invites { note? }`, page them
+with `GET /api/admin/invites` and revoke an unused one with
+`DELETE /api/admin/invites/:id`; the claim and the account create share a
+transaction, so two parallel registrations with one code create one account.
+The default mode is `open`, where the field is ignored.
 
 Two-factor is opt-in TOTP (RFC 6238, SHA1, 6 digits, 30s).
 `POST /api/auth/2fa/start` returns a base32 `secret` and `otpauthUrl` once;
@@ -187,6 +197,9 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | GET    | `/api/admin/users`        | Page, search and filter users (ADMIN only) |
 | GET    | `/api/admin/users/:id`    | One user with counts and audit history  |
 | GET    | `/api/admin/stats`        | User counts for the overview            |
+| GET    | `/api/admin/invites`      | List registration invites               |
+| POST   | `/api/admin/invites`      | Create an invite with an optional note   |
+| DELETE | `/api/admin/invites/:id`  | Revoke an unused invite                 |
 | GET    | `/api/admin/audit`        | Page the admin mutation trail (ADMIN only) |
 | PATCH  | `/api/admin/users/:id`    | Change a user's role, disable them (with a reason) or re-enable them |
 | DELETE | `/api/admin/users/:id?confirm=` | Archive a user (reversible until purged) |

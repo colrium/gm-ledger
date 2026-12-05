@@ -283,3 +283,42 @@ export class UpdateAdminUserDto {
   @MaxLength(MAX_DISABLE_REASON)
   reason?: string;
 }
+
+/** An optional note so an admin can remember who an invite is for. */
+export class CreateInviteDto {
+  @ApiProperty({ required: false, maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
+}
+
+/** One invite row: its code is shown to the admin so it can be shared. */
+export class AdminInviteDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({ description: 'Shared with the new player' })
+  code!: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  note!: string | null;
+
+  @ApiProperty({ nullable: true, type: String, format: 'date-time' })
+  usedAt!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  createdAt!: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  createdBy!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  usedBy!: string | null;
+}
+
+/** The newest 100 invites, used and unused. */
+export class AdminInvitesDto {
+  @ApiProperty({ type: [AdminInviteDto] })
+  data!: AdminInviteDto[];
+}

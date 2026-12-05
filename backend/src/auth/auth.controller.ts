@@ -74,6 +74,15 @@ class RegisterDto {
   @IsString()
   @MaxLength(80)
   name?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Required when REGISTRATION_MODE=invite',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  invite?: string;
 }
 
 class LoginDto {
@@ -266,19 +275,44 @@ export class AuthController {
   @Post('register')
   @ApiOperation({ summary: 'Register with a username and password' })
   @ApiResponse({ status: 201, description: 'Account created, token issued', type: AuthResponseDto })
-  @ApiResponse({ status: 400, description: 'Invalid username or password', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 400, description: 'Invalid username/password, or a used or missing invite', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 409, description: 'Username already taken', type: ErrorEnvelopeDto })
   async register(@Body() dto: RegisterDto) {
     const username = normalizeUsername(dto.username);
+    const inviteOnly =
+      (process.env.REGISTRATION_MODE ?? 'open') === 'invite';
+    if (inviteOnly && !dto.invite?.trim()) {
+      throw new BadRequestException('This server is invite only.');
+    }
+    const data = {
+      username,
+      passwordHash: hashPassword(dto.password),
+      email: dto.email?.toLowerCase() ?? null,
+      name: dto.name,
+    };
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          username,
-          passwordHash: hashPassword(dto.password),
-          email: dto.email?.toLowerCase() ?? null,
-          name: dto.name,
-        },
-      });
+      // The claim and the create share a transaction: a duplicate username
+      // rolls the claim back, and a used code never creates an account.
+      const user = inviteOnly
+        ? await this.prisma.$transaction(async (tx) => {
+            const code = dto.invite!.trim().toUpperCase();
+            const claimed = await tx.invite.updateMany({
+              where: { code, usedAt: null },
+              data: { usedAt: new Date() },
+            });
+            if (claimed.count !== 1) {
+              throw new BadRequestException(
+                'That invite code is invalid or already used.',
+              );
+            }
+            const created = await tx.user.create({ data });
+            await tx.invite.update({
+              where: { code },
+              data: { usedById: created.id },
+            });
+            return created;
+          })
+        : await this.prisma.user.create({ data });
       return this.session(user);
     } catch (err) {
       if (

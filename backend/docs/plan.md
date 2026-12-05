@@ -2068,19 +2068,35 @@ code keeps email out of it.
 `400 That invite code is invalid or already used.` for a used code and an
 unknown one alike.
 
-- [ ] Migration: `Invite` model
-- [ ] `GET /api/admin/invites` and `POST /api/admin/invites` (with a
+- [x] Migration: `Invite` model
+- [x] `GET /api/admin/invites` and `POST /api/admin/invites` (with a
       note), `DELETE /api/admin/invites/:id` to revoke an unused code
-- [ ] `RegisterDto.invite`, claimed only in invite mode
-- [ ] Specs: open mode ignores the field, invite mode refuses a used code,
+- [x] `RegisterDto.invite`, claimed only in invite mode
+- [x] Specs: open mode ignores the field, invite mode refuses a used code,
       two parallel registrations with one code create one account
-- [ ] `.env.example` and the README
+- [x] `.env.example` and the README
 
 **Acceptance**: with invite mode on, a registration without a code is a
 `400`, one with a fresh code creates the account, and the same code
 cannot be used twice.
 
 **Notes**:
+
+- The code is 12 characters from 31 (no I, O, 0 or 1) and matched after
+  trimming and uppercasing, so a pasted lowercase code works.
+- The claim is `updateMany where usedAt: null`, which takes the row lock
+  that serializes two parallel registrations: the second sees count 0 and
+  never creates its account. A duplicate username inside the same
+  transaction rolls the claim back too.
+- `DELETE` on a used invite is a `400`, not a hard delete: the row stays
+  as the account's origin while `usedById` names the account.
+- Live probe (`PORT=3017`, `REGISTRATION_MODE=invite`): create `201` with
+  a 12-character code; list `200` with it; register without a code `400`
+  `This server is invite only.`; with a lowercase code `201`; the same
+  code again `400 That invite code is invalid or already used.`; two
+  parallel registrations with one fresh code answered `201,400`; revoke an
+  unused `200`, a used `400 That invite has already been used.`, an
+  unknown id `404`.
 
 ---
 

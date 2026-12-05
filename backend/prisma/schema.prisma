@@ -91,6 +91,8 @@ model User {
   repertoireNodes RepertoireNode[]
   totpRecoveryCodes TotpRecoveryCode[]
   totpChallenges TotpChallenge[]
+  invitesCreated Invite[] @relation("InviteCreator")
+  invitesUsed Invite[] @relation("InviteUsedBy")
 }
 
 /// One hashed, single-use TOTP recovery code. Issuing a new set deletes
@@ -119,6 +121,24 @@ model TotpChallenge {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// One registration invite. `REGISTRATION_MODE=invite` requires the code
+/// and claims the row atomically before the account is created, so one code
+/// creates one account.
+model Invite {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  note        String?
+  createdById String?
+  usedById    String?
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  createdBy User? @relation("InviteCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  usedBy    User? @relation("InviteUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+
+  @@index([usedAt])
 }
 
 /// Failed sign-ins per submitted username, including unknown ones, so the

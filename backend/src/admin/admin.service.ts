@@ -6,11 +6,22 @@ import {
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AdminAction, Platform, Prisma, UserRole } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   DEFAULT_ADMIN_PAGE_SIZE,
   MAX_ADMIN_PAGE_SIZE,
 } from './dto/admin.dto';
+
+const INVITE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+/** A 12-character code, with the characters that read alike left out. */
+function createInviteCode(): string {
+  const bytes = randomBytes(12);
+  let code = '';
+  for (const byte of bytes) code += INVITE_ALPHABET[byte % INVITE_ALPHABET.length];
+  return code;
+}
 
 /** The columns one admin table row needs; every read selects this. */
 const ADMIN_USER_SELECT = {
@@ -49,10 +60,6 @@ const ADMIN_DETAIL_SELECT = {
     orderBy: { createdAt: 'asc' },
   },
 } as const;
-
-type AdminDetailRow = Prisma.UserGetPayload<{
-  select: typeof ADMIN_DETAIL_SELECT;
-}>;
 
 /** One user as the admin table renders it. */
 export interface AdminUserSummary {
@@ -528,6 +535,86 @@ export class AdminService {
     });
     this.logger.log(`Purged ${result.count} archived users`);
     return result.count;
+  }
+
+  /** The newest 100 invites, used and unused, with both usernames. */
+  async listInvites() {
+    const rows = await this.prisma.invite.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 100,
+      select: {
+        id: true,
+        code: true,
+        note: true,
+        usedAt: true,
+        createdAt: true,
+        createdBy: { select: { username: true } },
+        usedBy: { select: { username: true } },
+      },
+    });
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        code: row.code,
+        note: row.note,
+        usedAt: row.usedAt?.toISOString() ?? null,
+        createdAt: row.createdAt.toISOString(),
+        createdBy: row.createdBy?.username ?? null,
+        usedBy: row.usedBy?.username ?? null,
+      })),
+    };
+  }
+
+  /**
+   * A fresh unused code. A code is 12 characters from 31, so a collision
+   * is vanishingly unlikely; the unique index retries a P2002 twice anyway.
+   */
+  async createInvite(actorId: string, note?: string) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const row = await this.prisma.invite.create({
+          data: {
+            code: createInviteCode(),
+            note: note?.trim() || null,
+            createdById: actorId,
+          },
+          select: { id: true, code: true, note: true, createdAt: true },
+        });
+        return {
+          id: row.id,
+          code: row.code,
+          note: row.note,
+          usedAt: null,
+          createdAt: row.createdAt.toISOString(),
+          createdBy: null,
+          usedBy: null,
+        };
+      } catch (err) {
+        const collision =
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002';
+        if (attempt >= 3 || !collision) throw err;
+      }
+    }
+  }
+
+  /** Revoke an unused invite; a used one is kept as the account's origin. */
+  async revokeInvite(id: string) {
+    const row = await this.prisma.invite.findUnique({
+      where: { id },
+      select: { usedAt: true },
+    });
+    if (!row) throw new NotFoundException(`Invite ${id} not found`);
+    if (row.usedAt) {
+      throw new BadRequestException('That invite has already been used.');
+    }
+    const removed = await this.prisma.invite.deleteMany({
+      where: { id, usedAt: null },
+    });
+    if (removed.count !== 1) {
+      throw new BadRequestException('That invite has already been used.');
+    }
+    return { deleted: true };
   }
 
   /** The typed handle must match the target username or email. */

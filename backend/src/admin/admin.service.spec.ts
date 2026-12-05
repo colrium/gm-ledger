@@ -114,6 +114,14 @@ function makeService() {
     coachingGoal: {
       groupBy: jest.fn<Promise<unknown[]>, [unknown]>(),
     },
+    invite: {
+      findMany: jest.fn<Promise<unknown[]>, [unknown]>(),
+      findUnique: jest.fn<Promise<unknown>, [unknown]>(),
+      create: jest.fn<Promise<unknown>, [unknown]>(),
+      deleteMany: jest
+        .fn<Promise<{ count: number }>, [unknown]>()
+        .mockResolvedValue({ count: 1 }),
+    },
   };
   const $transaction = jest.fn(
     async (
@@ -714,5 +722,81 @@ describe('AdminService.listAudit', () => {
       service.listAudit({ cursor: 'not-a-token' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.adminAudit.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminService invites', () => {
+  it('lists the newest 100 with both usernames', async () => {
+    const { service, prisma } = makeService();
+    prisma.invite.findMany.mockResolvedValue([
+      {
+        id: 'invite-1',
+        code: 'K7M2QP4XZR9A',
+        note: 'for Alex',
+        usedAt: new Date('2026-12-05T10:00:00.000Z'),
+        createdAt: new Date('2026-12-04T10:00:00.000Z'),
+        createdBy: { username: 'admin' },
+        usedBy: { username: 'alex' },
+      },
+    ]);
+
+    const result = await service.listInvites();
+
+    expect(result.data).toEqual([
+      {
+        id: 'invite-1',
+        code: 'K7M2QP4XZR9A',
+        note: 'for Alex',
+        usedAt: '2026-12-05T10:00:00.000Z',
+        createdAt: '2026-12-04T10:00:00.000Z',
+        createdBy: 'admin',
+        usedBy: 'alex',
+      },
+    ]);
+  });
+
+  it('creates an invite with a 12-character code and the note', async () => {
+    const { service, prisma } = makeService();
+    prisma.invite.create.mockImplementation((args: unknown) => {
+      const input = args as { data: { code: string; note: string | null } };
+      return Promise.resolve({
+        id: 'invite-1',
+        code: input.data.code,
+        note: input.data.note,
+        createdAt: new Date('2026-12-05T10:00:00.000Z'),
+      });
+    });
+
+    const result = await service.createInvite('admin-1', '  for Alex ');
+
+    expect(result.code).toMatch(/^[A-HJ-NP-Z2-9]{12}$/);
+    expect(result.note).toBe('for Alex');
+    expect(prisma.invite.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ createdById: 'admin-1' }),
+      }),
+    );
+  });
+
+  it('revokes an unused invite', async () => {
+    const { service, prisma } = makeService();
+    prisma.invite.findUnique.mockResolvedValue({ usedAt: null });
+
+    await expect(service.revokeInvite('invite-1')).resolves.toEqual({
+      deleted: true,
+    });
+  });
+
+  it('refuses to revoke a used invite or an unknown id', async () => {
+    const { service, prisma } = makeService();
+    prisma.invite.findUnique.mockResolvedValue({ usedAt: new Date() });
+
+    await expect(service.revokeInvite('invite-1')).rejects.toThrow(
+      'That invite has already been used.',
+    );
+    prisma.invite.findUnique.mockResolvedValue(null);
+    await expect(service.revokeInvite('nope')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 });

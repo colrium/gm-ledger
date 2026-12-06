@@ -53,6 +53,32 @@
 	object-fit: cover;
 }
 
+/* The player's own side (e.g. the puzzle solver's colour) carries the accent
+   ring, so the bottom of the board is never ambiguous. */
+.board-player-panel--emphasis {
+	border-color: var(--accent);
+	box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.board-player-badges {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.2rem;
+	max-width: 40%;
+}
+
+.board-player-badge {
+	padding: 0.05rem 0.3rem;
+	border: 1px solid var(--seam-strong);
+	border-radius: 2px;
+	background: var(--inset);
+	color: var(--muted);
+	font-size: 0.625rem;
+	line-height: 1.4;
+	white-space: nowrap;
+}
+
 .board-player-gameplay {
 	display: flex;
 	align-items: center;
@@ -221,6 +247,36 @@
 		inset 0 0 0 100px rgb(220 75 65 / 0.28);
 }
 
+/* Checkmate: the king's square keeps the check ring and adds the pound mark
+   above the fallen piece. The mark is decorative; the square's aria-label
+   carries the state, so it is never colour-only. */
+.square-checkmated.square-in-check {
+	box-shadow:
+		inset 0 0 0 3px var(--blunder),
+		inset 0 0 0 100px rgb(220 75 65 / 0.36);
+}
+
+.square-mate-mark {
+	position: absolute;
+	top: 3%;
+	right: 3%;
+	z-index: 2;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26%;
+	height: 26%;
+	border-radius: 50%;
+	background: var(--blunder);
+	color: #fff;
+	pointer-events: none;
+}
+
+.square-mate-mark svg {
+	width: 66%;
+	height: 66%;
+}
+
 /* Legal targets. */
 .square-legal-move {
 	position: relative;
@@ -291,6 +347,33 @@
 .piece-black .piece-symbol {
 	color: #14181d;
 	filter: drop-shadow(0 1px 1px rgb(255 255 255 / 0.28));
+}
+
+/* A checkmated king lies on its side. */
+.piece-fallen {
+	transform: rotate(90deg);
+}
+
+/* A stored verdict on the destination square of the move on screen. Geometry
+   comes from MoveBadge (orientation-aware); this only draws the disc. */
+.move-badge {
+	position: absolute;
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 5.6%;
+	height: 5.6%;
+	transform: translate(-70%, 10%);
+	border-radius: 50%;
+	background: var(--inset);
+	box-shadow: 0 0 0 1px currentColor;
+	pointer-events: none;
+}
+
+.move-badge svg {
+	width: 80%;
+	height: 80%;
 }
 
 /* ============================================================================

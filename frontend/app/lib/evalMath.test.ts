@@ -15,6 +15,7 @@ const ROWS: StoredMoveAnalysis[] = [
 		evalAfter: 0.2,
 		centipawnLoss: 10,
 		classification: "GOOD",
+		explanation: "A quiet developing move.",
 	},
 	{
 		ply: 1,
@@ -48,5 +49,17 @@ describe("evalRecordFromAnalysis", () => {
 		const evals = evalRecordFromAnalysis(["e4", "e5"], ROWS);
 		expect(evals[0]?.pv).toBe("e2e4 e7e5 g1f3");
 		expect(evals[1]?.pv).toBeUndefined();
+	});
+
+	it("lands each row's verdict on the position the move produced", () => {
+		const evals = evalRecordFromAnalysis(["e4", "e5"], ROWS);
+		// evals[0] is the start position: no move has produced it.
+		expect(evals[0]?.classification).toBeUndefined();
+		expect(evals[0]?.explanation).toBeUndefined();
+		// e4's verdict and note belong to the position after e4.
+		expect(evals[1]?.classification).toBe("GOOD");
+		expect(evals[1]?.explanation).toBe("A quiet developing move.");
+		expect(evals[2]?.classification).toBe("BEST");
+		expect(evals[2]?.explanation).toBeUndefined();
 	});
 });

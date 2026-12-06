@@ -8,6 +8,8 @@ export type Severity =
 	| "BEST"
 	| "EXCELLENT"
 	| "GOOD"
+	| "GREAT"
+	| "BRILLIANT"
 	| "INACCURACY"
 	| "MISTAKE"
 	| "BLUNDER";
@@ -16,6 +18,8 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 	BEST: "Best",
 	EXCELLENT: "Excellent",
 	GOOD: "Good",
+	GREAT: "Great",
+	BRILLIANT: "Brilliant",
 	INACCURACY: "Inaccuracy",
 	MISTAKE: "Mistake",
 	BLUNDER: "Blunder",
@@ -26,6 +30,8 @@ export const SEVERITY_VAR: Record<Severity, string> = {
 	BEST: "var(--best)",
 	EXCELLENT: "var(--excellent)",
 	GOOD: "var(--good)",
+	GREAT: "var(--great)",
+	BRILLIANT: "var(--brilliant)",
 	INACCURACY: "var(--inaccuracy)",
 	MISTAKE: "var(--mistake)",
 	BLUNDER: "var(--blunder)",
@@ -36,6 +42,8 @@ export const SEVERITY_TEXT_CLASS: Record<Severity, string> = {
 	BEST: "text-best",
 	EXCELLENT: "text-excellent",
 	GOOD: "text-good",
+	GREAT: "text-great",
+	BRILLIANT: "text-brilliant",
 	INACCURACY: "text-inaccuracy",
 	MISTAKE: "text-mistake",
 	BLUNDER: "text-blunder",

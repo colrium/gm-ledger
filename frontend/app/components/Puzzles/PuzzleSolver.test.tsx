@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Chess } from "chess.js";
 import { PuzzleApiError } from "@/app/lib/puzzlesApi";
@@ -309,6 +309,43 @@ describe("PuzzleSolver", () => {
 		await waitFor(() =>
 			expect(screen.getByLabelText(/Elapsed/)).toHaveTextContent("0:00"),
 		);
+	});
+
+	it("names the player's colour and themes on the board itself", async () => {
+		render(<PuzzleSolver />);
+		await screen.findByText(/You are White/);
+
+		const white = screen.getByRole("region", {
+			name: "White player details",
+		});
+		const black = screen.getByRole("region", {
+			name: "Black player details",
+		});
+
+		expect(within(white).getByText("You")).toBeInTheDocument();
+		expect(within(white).getByText("Fork")).toBeInTheDocument();
+		expect(within(white).getByText("Mate In1")).toBeInTheDocument();
+		expect(white.className).toContain("board-player-panel--emphasis");
+		expect(within(black).getByText("Puzzle")).toBeInTheDocument();
+		expect(black.className).not.toContain("board-player-panel--emphasis");
+	});
+
+	it("keeps the player's side at the bottom when the puzzle is Black to move", async () => {
+		mocks.next.mockResolvedValue({ ...PUZZLE, playerColor: "b" });
+
+		render(<PuzzleSolver />);
+		await screen.findByText(/You are Black/);
+
+		const white = screen.getByRole("region", {
+			name: "White player details",
+		});
+		const black = screen.getByRole("region", {
+			name: "Black player details",
+		});
+
+		expect(within(black).getByText("You")).toBeInTheDocument();
+		expect(black.className).toContain("board-player-panel--emphasis");
+		expect(within(white).getByText("Puzzle")).toBeInTheDocument();
 	});
 
 	it("shows an empty puzzle set instead of a board", async () => {

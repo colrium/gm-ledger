@@ -2,7 +2,28 @@
 
 import { useEffect } from "react";
 import { evaluateFen } from "@/app/lib/analysisApi";
-import { fenAtPly, useAnalysisStore } from "@/app/store/analysisStore";
+import {
+	fenAtPly,
+	useAnalysisStore,
+	type AnalysisEval,
+} from "@/app/store/analysisStore";
+
+/**
+ * The best move to show beside the move on screen: the alternative in the
+ * position the move was played from, never the opponent's next idea.
+ *
+ * `evals[n]` is the position after `n` moves, so the position before the move
+ * at `currentPly` is `evals[currentPly - 1]`. At the start position there is
+ * no played move to compare with, so the start position's own best move is
+ * the only honest suggestion.
+ */
+export function previousPositionBestMove(
+	evals: Record<number, AnalysisEval>,
+	currentPly: number,
+): string | null {
+	const ply = currentPly > 0 ? currentPly - 1 : 0;
+	return evals[ply]?.bestMove ?? null;
+}
 
 /**
  * Analyzes positions around the current ply:
@@ -69,13 +90,7 @@ export function usePositionAnalysis() {
 	const currentEval = evals[currentPly];
 	const prevEval = currentPly > 0 ? evals[currentPly - 1] : undefined;
 
-	/**
-	 * Best move in the position actually on the board. It must come from the
-	 * eval at `currentPly`, not from the position before the move just played:
-	 * that older suggestion may start on a square the piece has already left,
-	 * and an arrow that is illegal in the shown position is a lie about it.
-	 */
-	const bestMoveForCurrent = currentEval?.bestMove ?? null;
+	const bestMoveForCurrent = previousPositionBestMove(evals, currentPly);
 	const evalBefore = prevEval?.evalPawns ?? 0;
 	const evalAfter = currentEval?.evalPawns ?? evalBefore;
 	// Evaluations are stored in pawns; the loss is reported in centipawns, the

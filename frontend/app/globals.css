@@ -44,6 +44,11 @@
 	--best: #3fb27f;
 	--excellent: #7cb342;
 	--good: #b9a73b;
+	/* Promotions above BEST: a great move is the only one that keeps the
+	   game, a brilliant one is a sound sacrifice. Teal and violet keep both
+	   distinct from BEST's green and the accent's blue. */
+	--great: #2fb3c4;
+	--brilliant: #a679f0;
 	--inaccuracy: #d99a2b;
 	--mistake: #e2712e;
 	--blunder: #dc4b41;
@@ -93,6 +98,8 @@
 	--best: #1f7a55;
 	--excellent: #4c7a1e;
 	--good: #8a7a12;
+	--great: #0f6f7c;
+	--brilliant: #6d3fbd;
 	--inaccuracy: #a96708;
 	--mistake: #b4521b;
 	--blunder: #b32d26;
@@ -125,6 +132,8 @@
 	--color-best: var(--best);
 	--color-excellent: var(--excellent);
 	--color-good: var(--good);
+	--color-great: var(--great);
+	--color-brilliant: var(--brilliant);
 	--color-inaccuracy: var(--inaccuracy);
 	--color-mistake: var(--mistake);
 	--color-blunder: var(--blunder);

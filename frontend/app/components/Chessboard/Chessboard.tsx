@@ -12,6 +12,8 @@ import React, {
 import type { ReactNode } from "react";
 import Image from "next/image";
 import { Chess, type Square } from "chess.js";
+import Icon from "@mdi/react";
+import { mdiPound } from "@mdi/js";
 import type {
 	BoardTheme,
 	Orientation,
@@ -66,6 +68,10 @@ export interface BoardPlayer {
 	/** A preformatted clock value, supplied by the game mode when available. */
 	clock?: string | null;
 	label?: string | null;
+	/** Short, already humanised labels (e.g. puzzle themes) as chips. */
+	badges?: string[];
+	/** Ring the panel in the accent colour, to mark the player's own side. */
+	emphasis?: boolean;
 }
 
 export interface BoardGameDetails {
@@ -157,10 +163,11 @@ function PlayerPanel({
 }) {
 	const facts = gameFacts(game);
 	const colourName = colour === "w" ? "White" : "Black";
+	const emphasis = player.emphasis ? "board-player-panel--emphasis " : "";
 
 	return (
 		<section
-			className={`board-player-panel ${colour === "w" ? "bg-white! text-black! " : "bg-black! text-white"}!`}
+			className={`board-player-panel ${emphasis}${colour === "w" ? "bg-white! text-black! " : "bg-black! text-white"}!`}
 			aria-label={`${colourName} player details`}
 		>
 			<div className={`board-player-identity `}>
@@ -231,6 +238,16 @@ function PlayerPanel({
 				</div>
 			</div>
 
+			{player.badges && player.badges.length > 0 && (
+				<div className="board-player-badges" role="list" aria-label="Themes">
+					{player.badges.map((badge) => (
+						<span key={badge} role="listitem" className="board-player-badge">
+							{badge}
+						</span>
+					))}
+				</div>
+			)}
+
 			<div className="board-player-gameplay">
 				{player.clock && (
 					<span className="board-player-clock">{player.clock}</span>
@@ -253,6 +270,8 @@ interface SquareProps {
 	className: string;
 	selected: boolean;
 	legalTarget: boolean;
+	/** This square holds the king that was just checkmated. */
+	checkmated: boolean;
 	showCoordinates: boolean;
 	showRankLabel: boolean;
 	showFileLabel: boolean;
@@ -273,6 +292,7 @@ const Square = memo(function Square({
 	className,
 	selected,
 	legalTarget,
+	checkmated,
 	showCoordinates,
 	showRankLabel,
 	showFileLabel,
@@ -285,7 +305,7 @@ const Square = memo(function Square({
 		pieceType && pieceColor
 			? `${pieceColor === "w" ? "White" : "Black"} ${PIECE_NAMES[pieceType]} on ${notation}${
 					selected ? ", selected" : ""
-				}`
+				}${checkmated ? ", checkmated" : ""}`
 			: notation;
 
 	return (
@@ -335,7 +355,16 @@ const Square = memo(function Square({
 			{legalTarget && !pieceType && <div className="legal-move-dot" />}
 			{legalTarget && pieceType && <div className="legal-move-capture" />}
 			{pieceType && pieceColor && (
-				<PieceComponent type={pieceType} color={pieceColor} />
+				<PieceComponent
+					type={pieceType}
+					color={pieceColor}
+					fallen={checkmated}
+				/>
+			)}
+			{checkmated && (
+				<span className="square-mate-mark" aria-hidden="true">
+					<Icon path={mdiPound} size="1em" className="shrink-0" />
+				</span>
 			)}
 			{showCoordinates && (
 				<>
@@ -381,10 +410,32 @@ export function Chessboard({
 	>([]);
 
 	// Lightweight position reader for rendering (rules stay in chess.js).
-	const board = useMemo(() => {
+	// One parse of the FEN answers the grid, the check ring and the mate mark;
+	// a second `new Chess(fen)` for the check would read the same position twice.
+	const boardState = useMemo(() => {
 		const chess = new Chess(fen);
-		return chess.board();
+		const board = chess.board();
+		let checkedKing: Square | null = null;
+		if (chess.inCheck()) {
+			for (const row of board) {
+				for (const sq of row) {
+					// Both kings share the `k` code, so match the side to move.
+					if (sq?.type === "k" && sq.color === chess.turn()) {
+						checkedKing = sq.square;
+					}
+				}
+			}
+		}
+		return {
+			board,
+			checkedKing,
+			// The side to move is the side that is mated.
+			checkmatedKing: chess.isCheckmate() ? checkedKing : null,
+		};
 	}, [fen]);
+	const board = boardState.board;
+	const checkedKing = boardState.checkedKing;
+	const checkmatedKing = boardState.checkmatedKing;
 
 	const material = useMemo(() => {
 		const points: Record<PieceColor, number> = { w: 0, b: 0 };
@@ -425,19 +476,6 @@ export function Chessboard({
 			},
 		};
 	}, [board]);
-
-	/** The king square of the side in check, so the board can mark it. */
-	const checkedKing = useMemo(() => {
-		const chess = new Chess(fen);
-		if (!chess.inCheck()) return null;
-		const king = chess.turn() === "w" ? "K" : "k";
-		for (const row of chess.board()) {
-			for (const sq of row) {
-				if (sq && sq.type === king) return sq.square;
-			}
-		}
-		return null;
-	}, [fen]);
 
 	const lastMoveSet = useMemo(() => new Set(lastMove), [lastMove]);
 
@@ -560,6 +598,7 @@ export function Chessboard({
 							isLegalTarget && "square-legal-move",
 							lastMoveSet.has(notation) && "square-last-move",
 							checkedKing === notation && "square-in-check",
+							checkmatedKing === notation && "square-checkmated",
 							highlightedSquares.includes(notation) &&
 								"square-highlighted",
 							squareClasses[notation],
@@ -576,6 +615,7 @@ export function Chessboard({
 								className={classes}
 								selected={selectedSquare === notation}
 								legalTarget={isLegalTarget}
+								checkmated={checkmatedKing === notation}
 								showCoordinates={showCoordinates}
 								showRankLabel={
 									showCoordinates && file === fileOrder[0]
@@ -596,6 +636,7 @@ export function Chessboard({
 		[
 			board,
 			checkedKing,
+			checkmatedKing,
 			clearSelection,
 			fileOrder,
 			handleClick,

@@ -1799,3 +1799,155 @@ and the same code is refused a second time.
 - Checks: `tsc` 0 and `vitest` 13/13 across the signup and invite
   panel tests; the backend live probe covered one code creating one
   account (`201,400` in parallel).
+
+---
+
+## Milestone 29: Board clarity: fallen king, puzzle side, review arrow and move marks
+
+Four things the board should already say: who was checkmated, which side you
+are playing in a puzzle, what you should have played instead of the move under
+review, and how good or bad that move was. None of them belongs in a second
+rules engine or a guessed number: chess.js supplies the checkmate, the stored
+analysis supplies the verdict, and the board only renders what those say.
+
+**Approach**:
+
+- **Checkmate (a).** `Chessboard` already parses the FEN with a throwaway
+  `Chess` to find the king in check. That same parse answers
+  `isCheckmate()`, so the board gets `checkmatedKing` without a second board
+  read. The square renders `PieceComponent` with a `fallen` flag (the piece
+  rotates 90 degrees in CSS) and a circular mark above it with `mdiPound`.
+  The mark is decorative and hidden from assistive tech; the square's
+  `aria-label` appends "checkmated" so the state is not colour-only. The
+  existing `square-in-check` ring stays, and the mark sits above the piece.
+- **Puzzle side (b).** `BoardPlayer` gains optional `badges` (short strings,
+  already humanised theme labels) and `emphasis`. `PlayerPanel` renders the
+  badges as chips and, with `emphasis`, an accent ring around the panel.
+  `PuzzleSolver` passes `playerDetails` to the board: the player's side is
+  named "You" with the theme badges and the emphasis ring, the other side is
+  named "Puzzle", and the board stays oriented to `playerColor` so your side
+  is always at the bottom. The panel's white or black ground, the "You" name
+  and the ring together make the colour unambiguous, which the plain board
+  alone did not.
+- **Review arrow (c).** The arrow must compare the move on screen with its
+  alternative, not with the opponent's next idea. `bestMoveForCurrent`
+  becomes the best move stored for `currentPly - 1`, because `evals[n]` is the
+  position after `n` moves and the engine's `bestMove` there is the opponent's
+  next move. `AnalysisWorkspace.bestMoveSan` replays `currentPly - 1` moves
+  before resolving it. At ply 0 the arrow keeps pointing at the start
+  position's best move, since there is no played move to compare with. The
+  arrow is omitted when the played SAN already equals `bestMoveSan` or when
+  the loss is 0: there is nothing better to show. The engine line, the
+  before/after numbers and the loss stay tied to the position on screen.
+- **Review marks (d).** The board badge reads the stored `classification`
+  of the move that produced the shown position, so first fix where
+  `evalRecordFromAnalysis` puts classification and explanation: both belong
+  on `evals[row.ply + 1]`, the position after the move, which is what
+  `AnalysisWorkspace` and the sample game already read. Keeping them on the
+  before index shifted every verdict one move ahead, so a board badge would
+  have named the next move. Then extend `Severity` with `GREAT` and
+  `BRILLIANT`, add `--great` and `--brilliant` tokens (distinct from
+  `--best` green, `--excellent`, and the accent blue) in both themes, plus
+  the `SEVERITY_LABEL`, `SEVERITY_VAR` and `SEVERITY_TEXT_CLASS` entries.
+  A new `MoveBadge` overlay draws four MDI icons on the destination square
+  of the current move, oriented with the board: `mdiCloseCircle` for a
+  blunder, `mdiAlertCircle` for a mistake, `mdiStarFourPoints` for a great
+  move and `mdiCheckDecagram` for a brilliant one. The badge appears only
+  when the stored row has one of those classifications: a live evaluation
+  has no verdict, and the board must not invent one. `GREAT` and `BRILLIANT`
+  only appear once backend M32 stores them; the frontend still renders them
+  the day it does, and its tests use fixtures in the meantime.
+
+- [x] `Chessboard`: one FEN parse for board, check and checkmate; the
+      checkmated king's square gets the `mdiPound` mark and a `fallen` piece
+      (`PieceComponent` prop + `piece-fallen` CSS); square label says
+      "checkmated"; tests in `Chessboard.test.tsx` for a mate FEN and a
+      checked-but-not-mated FEN.
+- [x] `BoardPlayer.badges` + `emphasis`, `PlayerPanel` badge chips and accent
+      ring, and `Chessboard` passes them through; test badges and ring.
+- [x] `PuzzleSolver` passes `playerDetails` with "You" and the theme badges
+      on the player's side, "Puzzle" on the other; the `puzzles` page keeps
+      the orientation at `playerColor`; test the panel for both colours.
+- [x] `usePositionAnalysis`: `bestMoveForCurrent` reads `evals[currentPly - 1]`
+      (start position at ply 0); `AnalysisWorkspace.bestMoveSan` replays
+      `currentPly - 1`; hide the arrow when the played move is the engine's
+      move or the loss is 0; add a hook or pure-helper test that a ply's
+      arrow is the previous position's best move and not the next move's.
+- [x] `evalRecordFromAnalysis`: move `classification` and `explanation` to
+      `evals[row.ply + 1]`; update `evalMath.test.ts` so a row's verdict
+      lands on the position it produced; confirm `AnalysisWorkspace` key
+      moments and the review panel now read the same move.
+- [x] `Severity`: `GREAT` and `BRILLIANT` labels, vars, text classes and
+      `--great`/`--brilliant` tokens in both themes (contrast checked);
+      update every `Record<Severity, ...>` so the compiler finds them all.
+- [x] `MoveBadge` overlay (new): four MDI icons, orientation-aware
+      positioning, tone from `SEVERITY_VAR`, aria-label with the verdict and
+      the move; rendered from `AnalysisWorkspace` only for a stored
+      classification; test each icon and the "no verdict, no badge" case.
+- [x] Browser pass: paste `1. f3 e5 2. g4 Qh4#` into `/analyze` and step to
+      the end (fallen white king with the pound mark, no crash); open
+      `/puzzles` (player panel names your colour and shows theme badges);
+      open the sample game on `/analyze` (arrow shows the alternative to
+      11...cxb5, not White's next move); check one analysed game with a
+      stored verdict (badge on the played move's destination square).
+- [x] Checks: `npx tsc --noEmit`, `npm run lint`, targeted
+      `npx vitest run` for the touched tests, `npm run build`.
+
+**Notes** (2026-12-06, implementation):
+- `Chessboard` parses the FEN once into `boardState` (grid, check ring, mate),
+  removing the second `new Chess(fen)`. The old king lookup compared
+  `sq.type` with `"K"`, so a checked **white** king was never found; it now
+  matches `sq.type === "k"` on the side to move. The mated king gets
+  `piece-fallen` (90 degree rotation), a `square-mate-mark` with `mdiPound`,
+  and `, checkmated` appended to its square label.
+- `BoardPlayer.badges` render as chips under the name and `emphasis` draws an
+  inset accent ring. `PuzzleSolver` passes "You" + the server's theme labels +
+  the ring on the player's side and "Puzzle" on the other, with the board still
+  oriented to `playerColor` (browser check saw Black at the bottom).
+- `previousPositionBestMove` (exported from `usePositionAnalysis.ts`, 2 tests)
+  reads `evals[currentPly - 1]`; `AnalysisWorkspace.bestMoveSan` replays
+  `currentPly - 1`; the arrow is withheld when the played SAN is the engine's
+  pick or the loss is 0. At ply 0 the start position's own suggestion is shown.
+- `evalRecordFromAnalysis` puts `classification`/`explanation` on
+  `evals[row.ply + 1]` and **merges** each write: the next row's before-position
+  is the previous row's after-position, so a plain assignment dropped every
+  verdict but the last (caught by `evalMath.test.ts`).
+- `Severity` gained `GREAT`/`BRILLIANT` with `--great`/`--brilliant` (teal and
+  violet, both themes), `text-great`/`text-brilliant` and all three records.
+  The review panel now prefers a stored verdict over the centipawn bucket, so
+  its label cannot disagree with the badge on the board.
+- `MoveBadge` (`app/components/Analysis/MoveBadge.tsx`) draws
+  `mdiCloseCircle` (blunder), `mdiAlertCircle` (mistake),
+  `mdiStarFourPoints` (great) and `mdiCheckDecagram` (brilliant) on the move's
+  destination square; `badgePosition` honours orientation. It renders only for
+  those four stored classes, never from a live eval.
+- Tests: Chessboard 13 (mate, check-only, badges/ring), MoveBadge 4,
+  PuzzleSolver 10 (both colours), `previousPositionBestMove` 2, and the
+  evalMath verdict-placement case.
+- Browser pass (production build on :3002): fool's mate at the last ply read
+  `White king on e1, checkmated` with exactly one `.piece-fallen` and one pound
+  mark; `/puzzles` named "You" with theme chips and the ring; the sample game
+  drew `Nxe4` beside 11…cxb5 with a `Blunder: cxb5` badge.
+- Not checked: no game with a stored `GREAT`/`BRILLIANT` verdict was re-analysed
+  (backend M32 produces them; the frontend renders them from fixtures in tests).
+
+**Acceptance**: a checkmated king is visibly fallen with a pound mark; a
+puzzle says which colour you play on the board itself and lists its themes;
+`/analyze` points at the move you should have played in the same position as
+the move you did play, never at the opponent's next move; and a stored
+blunder, mistake, great or brilliant move is marked on its square with the
+matching icon.
+
+**Notes** (2026-12-05, planning):
+
+- The two new verdicts are server facts, not UI guesses: `GREAT` and
+  `BRILLIANT` are classified in backend M32 from the engine's two lines and
+  the material the move gives up. Until it lands, the frontend renders the
+  six existing classes and its new badges from fixtures.
+- The classification move in `evalRecordFromAnalysis` is a real bug this
+  milestone has to fix first: the workspace has always read
+  `evals[currentPly]`, so without the move a badge would label the next move
+  and the review panel would show the next note.
+- The checkmate mark is a board state, not a stored verdict: it comes from
+  chess.js on the rendered FEN, so it works for a pasted PGN with no analysis.
+- Not checked yet: no code changed in this planning handoff.

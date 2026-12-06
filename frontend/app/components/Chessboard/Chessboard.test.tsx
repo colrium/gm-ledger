@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { ChessProvider } from "@/app/core/ChessGameContext";
+import { STARTING_FEN } from "@/app/core/types";
 import { Chessboard } from "./Chessboard";
 import { PositionInfo } from "./PositionInfo";
 import { BestMoveArrow } from "../Analysis/BestMoveArrow";
@@ -170,6 +171,62 @@ describe("Chessboard", () => {
 
 		expect(screen.getByRole("button", { name: "White knight on g8" })).toBeInTheDocument();
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	it("lays the checkmated king down and marks its square", () => {
+		// Fool's mate: 1.f3 e5 2.g4 Qh4# leaves White to move and mated.
+		const matedFen =
+			"rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3";
+		const { container } = render(<Chessboard position={matedFen} />);
+
+		const kingSquare = screen.getByRole("button", {
+			name: "White king on e1, checkmated",
+		});
+		expect(kingSquare.querySelector(".piece-fallen")).not.toBeNull();
+		expect(kingSquare.querySelector(".square-mate-mark")).not.toBeNull();
+		expect(container.querySelectorAll(".square-mate-mark")).toHaveLength(1);
+	});
+
+	it("shows the check ring without a mate mark when the king is only in check", () => {
+		// A rook on e2 checks the white king on e1; the king can step to d1.
+		const checkedFen = "4k3/8/8/8/8/8/4r3/4K3 w - - 0 1";
+		const { container } = render(<Chessboard position={checkedFen} />);
+
+		const kingSquare = screen.getByRole("button", {
+			name: "White king on e1",
+		});
+		expect(kingSquare.className).toContain("square-in-check");
+		expect(kingSquare.querySelector(".square-mate-mark")).toBeNull();
+		expect(container.querySelector(".piece-fallen")).toBeNull();
+	});
+
+	it("renders player badges and rings only the emphasised side", () => {
+		render(
+			<Chessboard
+				position={STARTING_FEN}
+				playerDetails={{
+					white: {
+						name: "You",
+						badges: ["Fork", "Mate in 1"],
+						emphasis: true,
+					},
+					black: { name: "Puzzle" },
+				}}
+			/>,
+		);
+
+		const white = screen.getByRole("region", {
+			name: "White player details",
+		});
+		const black = screen.getByRole("region", {
+			name: "Black player details",
+		});
+
+		expect(within(white).getByText("Fork")).toBeInTheDocument();
+		expect(within(white).getByText("Mate in 1")).toBeInTheDocument();
+		expect(white.className).toContain("board-player-panel--emphasis");
+		expect(within(black).queryByText("Fork")).toBeNull();
+		expect(black.className).not.toContain("board-player-panel--emphasis");
 	});
 
 	it("shows the checkmate banner in PositionInfo", () => {

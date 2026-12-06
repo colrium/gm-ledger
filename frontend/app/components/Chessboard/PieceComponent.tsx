@@ -4,6 +4,8 @@ interface PieceComponentProps {
 	type: PieceType;
 	color: PieceColor;
 	isDragging?: boolean;
+	/** A checkmated king is laid on its side (CSS rotation). */
+	fallen?: boolean;
 	/** Icon-font theme class; selects the font-palette in globals.css. */
 	theme?: string;
 }
@@ -31,12 +33,14 @@ export function PieceComponent({
 	type,
 	color,
 	isDragging = false,
+	fallen = false,
 	theme = "default-theme",
 }: PieceComponentProps) {
 	const classNames = [
 		"chess-piece",
 		COLOR_CLASS[color],
 		isDragging && "piece-dragging",
+		fallen && "piece-fallen",
 	]
 		.filter(Boolean)
 		.join(" ");

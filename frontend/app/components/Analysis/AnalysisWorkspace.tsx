@@ -14,6 +14,7 @@ import { EvalBar } from "./EvalBar";
 import { BestMoveArrow } from "./BestMoveArrow";
 import { GameAnalysisPanel } from "./GameAnalysisPanel";
 import { GameDetailsPanel } from "./GameDetailsPanel";
+import { MoveBadge, verdictSeverity } from "./MoveBadge";
 import { MoveNav } from "./MoveNav";
 import { PgnImport } from "./PgnImport";
 import { useAnalysisStore } from "@/app/store/analysisStore";
@@ -109,7 +110,16 @@ export function AnalysisWorkspace() {
 	);
 
 	const currentSan = currentPly > 0 ? moves[currentPly - 1] : null;
-	const severity = currentPly > 0 ? classifyLoss(lossForCurrentMove) : null;
+	const storedClassification = evals[currentPly]?.classification;
+	// A stored verdict is a server fact (context-aware, with a runner-up); the
+	// centipawn bucket is only the fallback for a live evaluation.
+	const severity =
+		currentPly > 0
+			? storedClassification && storedClassification in SEVERITY_LABEL
+				? (storedClassification as Severity)
+				: classifyLoss(lossForCurrentMove)
+			: null;
+	const badgeSeverity = verdictSeverity(storedClassification);
 	const currentExplanation = evals[currentPly]?.explanation;
 	const boardPlayers = useMemo<BoardPlayerDetails>(() => {
 		if (!gameDetails) {
@@ -189,14 +199,15 @@ export function AnalysisWorkspace() {
 
 	/**
 	 * SAN for the engine's suggestion. chess.js resolves the notation for us on
-	 * a throwaway instance of the position the arrow is drawn in: the position
-	 * after the current ply's moves.
+	 * a throwaway instance of the position the arrow compares against: the
+	 * position the move on screen was played from.
 	 */
 	const bestMoveSan = useMemo(() => {
-		if (!bestMoveForCurrent || currentPly === 0) return null;
+		if (!bestMoveForCurrent) return null;
 		try {
 			const chess = new Chess();
-			for (let i = 0; i < currentPly; i++) chess.move(moves[i]);
+			const basePly = Math.max(0, currentPly - 1);
+			for (let i = 0; i < basePly; i++) chess.move(moves[i]);
 			const move = chess.move({
 				from: bestMoveForCurrent.slice(0, 2),
 				to: bestMoveForCurrent.slice(2, 4),
@@ -235,6 +246,20 @@ export function AnalysisWorkspace() {
 		}
 	}, [evals, currentPly, fenAtPly]);
 
+	/**
+	 * The arrow is an alternative to the move on screen. Once the played move is
+	 * the engine's own pick, or it lost nothing, there is nothing better to
+	 * point at, so the arrow is withheld instead of drawing the same move twice.
+	 */
+	const showBestMove =
+		currentPly === 0
+			? Boolean(bestMoveForCurrent)
+			: Boolean(
+					bestMoveForCurrent &&
+						bestMoveSan !== currentSan &&
+						lossForCurrentMove > 0,
+				);
+
 	const moveLabel = currentSan
 		? `${Math.ceil(currentPly / 2)}${currentPly % 2 === 1 ? "." : "…"} ${currentSan}`
 		: "Starting position";
@@ -261,11 +286,21 @@ export function AnalysisWorkspace() {
 							showCoordinates
 							playerDetails={boardPlayers}
 							boardOverlay={
-								<BestMoveArrow
-									bestMoveUci={bestMoveForCurrent}
-									orientation={orientation}
-									bestMoveSan={bestMoveSan}
-								/>
+								<>
+									<BestMoveArrow
+										bestMoveUci={showBestMove ? bestMoveForCurrent : null}
+										orientation={orientation}
+										bestMoveSan={bestMoveSan}
+									/>
+									{badgeSeverity && lastMove[1] && (
+										<MoveBadge
+											square={lastMove[1]}
+											severity={badgeSeverity}
+											san={currentSan}
+											orientation={orientation}
+										/>
+									)}
+								</>
 							}
 						/>
 					</div>

@@ -298,6 +298,25 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 			? "Checking…"
 			: "Your move: find the best continuation.";
 
+	/**
+	 * Name both sides on the board itself: your colour carries the accent ring
+	 * and the server's theme labels, the other side is simply the puzzle. The
+	 * board stays oriented to your colour, so your side is always at the bottom.
+	 */
+	const themeBadges = puzzle
+		? puzzle.themes.slice(0, 6).map(puzzleThemeLabel)
+		: [];
+	const playerSide = {
+		name: "You",
+		label: puzzle?.playerColor === "b" ? "Black" : "White",
+		badges: themeBadges,
+		emphasis: true,
+	};
+	const opponentSide = {
+		name: "Puzzle",
+		label: puzzle?.playerColor === "b" ? "White" : "Black",
+	};
+
 	return (
 		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
 			<div
@@ -310,6 +329,11 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						showCoordinates
 						disabled={loading || submitting || Boolean(solved)}
 						playableColor={puzzle.playerColor}
+						playerDetails={
+							puzzle.playerColor === "w"
+								? { white: playerSide, black: opponentSide }
+								: { white: opponentSide, black: playerSide }
+						}
 						lastMove={lastMove}
 						squareClasses={{
 							...(wrongSquare ? { [wrongSquare]: "square-wrong" } : {}),

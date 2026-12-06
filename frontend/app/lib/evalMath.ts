@@ -43,19 +43,26 @@ export function evalRecordFromAnalysis(
 ): Record<number, AnalysisEval> {
 	const out: Record<number, AnalysisEval> = {};
 	for (const row of rows) {
+		// The position before this row's move is the one the previous row
+		// produced, so merge instead of replacing its verdict and note.
 		out[row.ply] = {
+			...(out[row.ply] ?? {}),
 			ply: row.ply,
 			fen: row.fenBefore,
 			evalPawns: row.evalBefore,
 			...(row.bestMove ? { bestMove: row.bestMove } : {}),
 			...(row.pv ? { pv: row.pv } : {}),
-			...(row.classification ? { classification: row.classification } : {}),
-			...(row.explanation ? { explanation: row.explanation } : {}),
 		};
+		// The verdict and the note belong to the position the move produced,
+		// which is what the workspace shows once the move is on screen. Keeping
+		// them on the before index labelled every verdict one move ahead.
 		out[row.ply + 1] = {
+			...(out[row.ply + 1] ?? {}),
 			ply: row.ply + 1,
 			fen: fenAtPly(moves, row.ply + 1),
 			evalPawns: row.evalAfter,
+			...(row.classification ? { classification: row.classification } : {}),
+			...(row.explanation ? { explanation: row.explanation } : {}),
 		};
 	}
 	return out;

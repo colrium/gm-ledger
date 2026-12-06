@@ -270,7 +270,10 @@ describe("admin page", () => {
 
 		await userEvent.click(confirm);
 		await waitFor(() =>
-			expect(mocks.deleteUser).toHaveBeenCalledWith("user-2"),
+			expect(mocks.deleteUser).toHaveBeenCalledWith(
+				"user-2",
+				"verify-signup-1205",
+			),
 		);
 		await waitFor(() =>
 			expect(

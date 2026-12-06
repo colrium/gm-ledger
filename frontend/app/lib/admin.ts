@@ -152,9 +152,10 @@ export function updateUser(
 	});
 }
 
-/** Delete a user; the backend cascades their accounts, games and analyses. */
-export function deleteUser(id: string): Promise<{ deleted: true }> {
-	return request<{ deleted: true }>(`/api/admin/users/${id}`, {
-		method: "DELETE",
-	});
+/** Delete a user; `confirm` must be their username or email (backend rule). */
+export function deleteUser(id: string, confirm: string): Promise<{ deleted: true }> {
+	return request<{ deleted: true }>(
+		`/api/admin/users/${id}?confirm=${encodeURIComponent(confirm)}`,
+		{ method: "DELETE" },
+	);
 }

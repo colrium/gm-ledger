@@ -94,10 +94,13 @@ async function main() {
   }
 
   for (const line of OPENINGS_SEED) {
+    const eco = line.eco ?? '';
     await prisma.opening.upsert({
-      where: { eco_name: { eco: line.eco ?? '', name: line.name } },
-      create: { eco: line.eco, name: line.name, moves: line.moves },
-      update: { moves: line.moves },
+      where: {
+        eco_name_moves: { eco, name: line.name, moves: line.moves },
+      },
+      create: { eco, name: line.name, moves: line.moves },
+      update: {},
     });
   }
 

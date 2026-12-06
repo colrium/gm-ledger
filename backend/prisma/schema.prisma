@@ -358,10 +358,18 @@ model Opening {
   id      String @id @default(cuid())
   eco     String?
   name    String
+  /// Space-separated SAN moves from the start position.
   moves   String
+  /// FEN after the line, derived with chess.js when imported.
   fenAfter String?
+  /// `seed` for the hand-written detection lines, `lichess` for the imported
+  /// chess-openings book.
+  source  String @default("seed")
 
-  @@unique([eco, name])
+  /// A repeated eco+name with a different move order is a real transposition,
+  /// so the move list is part of the identity.
+  @@unique([eco, name, moves])
+  @@index([name])
 }
 
 /// A Lichess puzzle. `id` is the Lichess puzzle id.

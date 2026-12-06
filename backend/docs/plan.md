@@ -2198,3 +2198,65 @@ to `BOT`, and deletes the review cards those games queued.
   count fell from 14,862 to 4,984, and `listBotArchives('user')` returns
   it. Not verified live: no bot build was run end to end here; the move
   and the filters are covered by specs.
+
+---
+
+## Milestone 33: Book openings dataset
+
+Training starts with book openings, but the product has 53 hand-written
+detection lines and no book rows beyond the dev seed. The Lichess
+chess-openings dataset is 3,865 named lines (CC0), the reference Lichess uses
+to name games.
+
+**Approach**: import the dataset once, commit the extracted rows, and seed the
+`Opening` table from them. `scripts/import-book-openings.ts` reads
+`a.tsv`..`e.tsv` from a clone (or `--source`), parses each PGN with chess.js
+into validated SAN, and writes `prisma/data/book-openings.tsv`
+(`eco`, `name`, `moves`); `--seed` upserts the rows. The dataset has 266
+duplicate `eco`+`name` pairs (real transpositions), so `Opening` is unique by
+`[eco, name, moves]` and gains `source` (`seed` for the detection lines,
+`lichess` for the book) plus `fenAfter`, derived with chess.js and never by
+hand. The dev seed moves to the new key. No network at seed time: the
+generated TSV is committed and the import script only reads a clone when
+asked.
+
+- [x] `Opening`: `@@unique([eco, name, moves])`, `source` default `seed`,
+      `fenAfter`; migration.
+- [x] `scripts/import-book-openings.ts`: `--source <clone>` writes the
+      committed TSV, validates every line with chess.js, `--seed` upserts in
+      batches; npm script `openings:import`.
+- [x] `prisma/data/book-openings.tsv`: the 3,865 rows extracted from the
+      clone.
+- [x] `prisma/seed.ts` uses the new unique key.
+- [x] Specs: parse keeps SAN and FEN, rejects an illegal line, the TSV row
+      count and upsert key.
+- [x] Checks: `npx prisma migrate dev`, build, lint, test, and the seed
+      against the dev DB.
+
+**Notes** (2026-12-06, implementation):
+- Migration `20261205165000_book_openings` drops `Opening_eco_name_key`, adds
+  `source` (default `seed`) and creates `Opening_eco_name_moves_key` plus a
+  name index. `fenAfter` already existed on `Opening`; the importer fills it.
+  `prisma/seed.ts` upserts on `eco_name_moves`.
+- `scripts/import-book-openings.ts` validates every PGN with chess.js before
+  writing (`readSource`), refuses a missing volume or a bad header, de-dupes by
+  `eco\0name\0moves`, and seeds in 200-row transactions on
+  `eco_name_moves`; an overlapping detection line keeps `source: seed`.
+  `npm run openings:import` exposes it.
+- `openings/book-openings.spec.ts` covers SAN parsing, an illegal line, a
+  malformed TSV row, transposition keying, and the committed 3,865 unique rows
+  replaying legally.
+- Seed run on the dev DB 2026-12-06: `npm run openings:import -- --seed`
+  validated all 3,865 rows and left **3,891** `Opening` rows (3,865 book lines
+  plus 26 hand-written detection lines). Migrations are up to date (31 found).
+- Checks: `prisma migrate status` clean, `nest build` 0, `eslint` 0 errors,
+  `npx jest src/openings src/engine src/training` 51/51.
+
+**Acceptance**: `npm run openings:import -- --seed` stores 3,865 book
+openings beside the detection lines, a repeated `eco`+`name` with a different
+move order is two rows, and every stored line replays legally in chess.js.
+
+**Notes** (2026-12-06): the seed lands 3,865 book rows beside the 26 detection
+lines (3,891 total), the unique key includes `moves` so transpositions are two
+rows, and every stored line was replay-validated by chess.js during the seed
+(and by the spec).

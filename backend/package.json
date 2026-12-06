@@ -21,6 +21,7 @@
     "prisma:studio": "prisma studio",
     "engine:install": "bash scripts/install-stockfish.sh",
     "openings:backfill": "ts-node scripts/backfill-openings.ts",
+    "openings:import": "ts-node scripts/import-book-openings.ts",
     "puzzles:import": "ts-node scripts/import-puzzles.ts",
     "platforms:backfill": "ts-node scripts/backfill-platform.ts",
     "users:purge": "ts-node scripts/purge-deleted-users.ts"

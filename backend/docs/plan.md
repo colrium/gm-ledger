@@ -2260,3 +2260,68 @@ move order is two rows, and every stored line replays legally in chess.js.
 lines (3,891 total), the unique key includes `moves` so transpositions are two
 rows, and every stored line was replay-validated by chess.js during the seed
 (and by the spec).
+
+---
+
+## Milestone 34: Book opening training API
+
+**Approach**: server-judged drills over the stored book, like the puzzle
+trainer: the client never decides whether a move is the book move.
+`GET book-openings/next` returns a line and the colour you train, with no
+future move revealed. `POST book-openings/:id/attempt` takes the SAN prefix on
+the board and your SAN move, validates both with chess.js, advances through
+the opponent's book replies, and returns the next position. A wrong move
+reports the expected move and leaves the line untouched. `OpeningDrill` stores
+per-user attempts, correct, wrong, completed and the last practice time;
+`GET book-openings/overview` reports totals, accuracy, completed lines and the
+last few drills. The colour is part of the drill, so one line can be trained
+as White or as Black.
+
+- [x] Prisma `OpeningDrill` with the `User` and `Opening` relations;
+      migration.
+- [x] `training/training.service.ts`: next (random book line with a move for
+      the colour), attempt (prefix + move validation, auto replies, checkmate
+      guard), overview; a line-length cap for drills.
+- [x] DTOs and `training.controller.ts`: `GET book-openings/next`,
+      `POST book-openings/:id/attempt`, `GET book-openings/overview`, auth
+      required; Swagger.
+- [x] Specs: correct advances through the reply, wrong reveals the expected
+      move and adds nothing to the line, an opponent prefix is refused,
+      completion counts once, a colour with no move is never served.
+- [x] Checks: build, lint, test; live probe as `dev`.
+
+**Notes** (2026-12-06, implementation):
+- New `src/training/` module (service, controller, DTOs, module, 196-line
+  spec) plus migration `20261205172000_opening_drills` and the `OpeningDrill`
+  model (`@@unique([userId, openingId])`, counters, `lastTrainedAt`).
+- `next` picks a random `Opening` (up to 8 tries) and stops **before** your
+  first move, so the move you must find is not in the payload. `MAX_DRILL_PLIES`
+  is 12; a line with no move for the requested colour is skipped rather than
+  served.
+- `attempt` re-validates the SAN prefix against the stored line, refuses an
+  opponent turn / over-long prefix / illegal move, judges with chess.js and
+  reveals `expected` only on a miss. A correct move applies the opponent's book
+  replies until your next turn or the end, and `completed` counts once per
+  finished line. Stats are per user and opening, so retries accumulate.
+- Routes: `GET /api/training/book-openings/next?color=w|b`,
+  `POST /api/training/book-openings/:id/attempt` (120/min throttle),
+  `GET /api/training/book-openings/overview`; auth required, Swagger decorated.
+- Live probe 2026-12-06 as `dev` against :3001: **45/45** checks. Includes 401
+  without a token, a White drill with an empty prefix, a Black drill with
+  White's first move already played, an opponent-colour attempt refused with
+  400, nine wrong answers each revealing `e4` while leaving line and FEN
+  untouched, one correct answer advancing `e4 → e4 e6`, and an overview whose
+  `attempts = correct + wrong` and accuracy matched the stored rows.
+- Specs: `training.service.spec.ts` (drill shape per colour, no move for a
+  colour, correct advance + counters, wrong reveal without advancing,
+  completion, opponent turn, foreign prefix, overview arithmetic).
+- Dev-data note: the probe stored one `OpeningDrill` row for `dev` (10
+  attempts) in the local database; it is harmless practice history.
+
+**Acceptance**: training a line as White and again as Black serves only your
+moves plus the opponent's book replies, a wrong move never advances the
+board, and the overview accuracy matches the stored attempts.
+
+**Notes** (2026-12-06): the live probe above exercised exactly this
+acceptance (both colours, nine misses, one advance, overview arithmetic).
+The frontend that consumes these routes is frontend M30.

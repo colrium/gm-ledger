@@ -89,6 +89,7 @@ model User {
   puzzleSolveSessions PuzzleSolveSession[]
   reviewCards    ReviewCard[]
   repertoireNodes RepertoireNode[]
+  openingDrills OpeningDrill[]
   totpRecoveryCodes TotpRecoveryCode[]
   totpChallenges TotpChallenge[]
   invitesCreated Invite[] @relation("InviteCreator")
@@ -366,10 +367,36 @@ model Opening {
   /// chess-openings book.
   source  String @default("seed")
 
+  drills OpeningDrill[]
+
   /// A repeated eco+name with a different move order is a real transposition,
   /// so the move list is part of the identity.
   @@unique([eco, name, moves])
   @@index([name])
+}
+
+/// Per-user practice over one book opening, trained as either colour.
+/// Only the player's own moves are attempted; the opponent's book replies are
+/// applied by the server.
+model OpeningDrill {
+  id        String   @id @default(cuid())
+  userId    String
+  openingId String
+  /// The player's own moves attempted in this line.
+  attempts  Int      @default(0)
+  correct   Int      @default(0)
+  wrong     Int      @default(0)
+  /// Lines finished through their last book ply.
+  completed Int      @default(0)
+  lastTrainedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  opening Opening @relation(fields: [openingId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, openingId])
+  @@index([userId, lastTrainedAt])
 }
 
 /// A Lichess puzzle. `id` is the Lichess puzzle id.

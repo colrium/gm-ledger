@@ -1,0 +1,196 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { TrainingService } from './training.service';
+import type { PrismaService } from '../prisma/prisma.service';
+
+const OPENING = {
+  id: 'o1',
+  eco: 'C20',
+  name: "King's Pawn Game",
+  moves: 'e4 e5 Nf3 Nc6 Bb5',
+  fenAfter: null,
+  source: 'lichess',
+};
+
+function makeService(
+  options: {
+    opening?: typeof OPENING | null;
+    total?: number;
+    drills?: Record<string, unknown>[];
+  } = {},
+) {
+  const upsert = jest.fn().mockResolvedValue(undefined);
+  const prisma = {
+    opening: {
+      count: jest.fn().mockResolvedValue(options.total ?? 1),
+      findMany: jest
+        .fn()
+        .mockResolvedValue(
+          options.opening === null ? [] : [options.opening ?? OPENING],
+        ),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue(
+          options.opening === null ? null : options.opening ?? OPENING,
+        ),
+    },
+    openingDrill: {
+      upsert,
+      aggregate: jest.fn().mockResolvedValue({
+        _sum: { attempts: 10, correct: 8, wrong: 2, completed: 3 },
+        _count: { _all: 4 },
+      }),
+      findMany: jest.fn().mockResolvedValue(options.drills ?? []),
+    },
+  };
+  const service = new TrainingService(prisma as unknown as PrismaService);
+  return { service, prisma, upsert };
+}
+
+describe('TrainingService.next', () => {
+  it('starts a White drill at the start without revealing a move', async () => {
+    const { service } = makeService();
+    const drill = await service.next('u1', 'w');
+
+    expect(drill).toMatchObject({
+      id: 'o1',
+      color: 'w',
+      line: [],
+      yourMoveIndex: 0,
+      yourMoves: 3,
+      plies: 5,
+    });
+    expect(drill.fen).toContain(' w ');
+  });
+
+  it("puts White's first book move on the board for a Black drill", async () => {
+    const { service } = makeService();
+    const drill = await service.next('u1', 'b');
+
+    expect(drill.line).toEqual(['e4']);
+    expect(drill.fen).toContain(' b ');
+    expect(drill.yourMoveIndex).toBe(1);
+    expect(drill.yourMoves).toBe(2);
+  });
+
+  it('never serves a colour the line has no move for', async () => {
+    const { service } = makeService({
+      opening: { ...OPENING, moves: 'e4' },
+    });
+    await expect(service.next('u1', 'b')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+});
+
+describe('TrainingService.attempt', () => {
+  it('advances through the opponent reply after the correct move', async () => {
+    const { service, upsert } = makeService();
+    const result = await service.attempt('u1', 'o1', {
+      color: 'w',
+      line: [],
+      move: 'e4',
+    });
+
+    expect(result).toMatchObject({
+      correct: true,
+      expected: null,
+      line: ['e4', 'e5'],
+      completed: false,
+      yourMoves: 3,
+      plies: 5,
+    });
+    expect(result.fen).toContain(' w ');
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({
+          attempts: { increment: 1 },
+          correct: { increment: 1 },
+        }),
+      }),
+    );
+  });
+
+  it('reveals the book move and leaves the line untouched on a miss', async () => {
+    const { service, upsert } = makeService();
+    const result = await service.attempt('u1', 'o1', {
+      color: 'w',
+      line: [],
+      move: 'd4',
+    });
+
+    expect(result).toMatchObject({
+      correct: false,
+      expected: 'e4',
+      line: [],
+      completed: false,
+    });
+    expect(result.fen).not.toContain('d4');
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({ wrong: { increment: 1 } }),
+      }),
+    );
+  });
+
+  it('completes the drill on the last book move', async () => {
+    const { service, upsert } = makeService();
+    const result = await service.attempt('u1', 'o1', {
+      color: 'w',
+      line: ['e4', 'e5', 'Nf3', 'Nc6'],
+      move: 'Bb5',
+    });
+
+    expect(result.completed).toBe(true);
+    expect(result.line).toHaveLength(5);
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({ completed: { increment: 1 } } as object),
+      }),
+    );
+  });
+
+  it('refuses an attempt when it is the opponent turn', async () => {
+    const { service } = makeService();
+    await expect(
+      service.attempt('u1', 'o1', { color: 'b', line: [], move: 'e4' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('refuses a prefix that is not in the stored line', async () => {
+    const { service } = makeService();
+    await expect(
+      service.attempt('u1', 'o1', { color: 'w', line: ['d4'], move: 'Nf3' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('TrainingService.overview', () => {
+  it('reports the stored totals and the correct accuracy', async () => {
+    const { service } = makeService({
+      drills: [
+        {
+          attempts: 4,
+          correct: 3,
+          completed: 1,
+          lastTrainedAt: new Date('2026-12-05T00:00:00.000Z'),
+          opening: { id: 'o1', eco: 'C20', name: "King's Pawn Game" },
+        },
+      ],
+    });
+    const overview = await service.overview('u1');
+
+    expect(overview).toMatchObject({
+      attempts: 10,
+      correct: 8,
+      wrong: 2,
+      completed: 3,
+      accuracy: 80,
+      openingsPractised: 4,
+    });
+    expect(overview.lines[0]).toMatchObject({
+      id: 'o1',
+      name: "King's Pawn Game",
+      attempts: 4,
+    });
+  });
+});

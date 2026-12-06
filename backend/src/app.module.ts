@@ -15,6 +15,7 @@ import { BotsModule } from './bots/bots.module';
 import { PuzzlesModule } from './puzzles/puzzles.module';
 import { ReviewModule } from './review/review.module';
 import { RepertoireModule } from './repertoire/repertoire.module';
+import { TrainingModule } from './training/training.module';
 import { AuthModule } from './auth/auth.module';
 import { AdminModule } from './admin/admin.module';
 import { AuthGuard } from './auth/auth.guard';
@@ -48,6 +49,7 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
     PuzzlesModule,
     ReviewModule,
     RepertoireModule,
+    TrainingModule,
     OpeningsModule,
     GamesModule,
     AnalysisModule,

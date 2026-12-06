@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { GoalList, PatternCards, SuggestionFeed } from "./CoachingGoals";
 import type {
+  GoalOutcome,
   PatternCard,
   Suggestion,
   Weakness,
@@ -191,5 +192,61 @@ describe("GoalList", () => {
     expect(
       screen.getByRole("button", { name: /remove goal: Review the Sicilian/i }),
     ).toBeEnabled();
+  });
+
+  it("reads a goal outcome as an improvement when the delta moved the right way", () => {
+    const outcome: GoalOutcome = {
+      goalId: "goal_1",
+      target: "accuracy:average",
+      metric: "accuracy",
+      label: "Average accuracy",
+      unit: "percent",
+      basis: null,
+      before: { games: 8, value: 70 },
+      after: { games: 5, value: 85 },
+      delta: 15,
+      improved: true,
+    };
+
+    render(
+      <GoalList
+        goals={[{ id: "goal_1", title: "Sharpen your accuracy" }]}
+        outcomes={{ goal_1: outcome }}
+        onRemove={noop}
+        onComplete={noop}
+      />,
+    );
+
+    expect(
+      screen.getByText("Average accuracy: 70% to 85% since you set this."),
+    ).toBeVisible();
+  });
+
+  it("says there is no evidence yet instead of showing a zero", () => {
+    const outcome: GoalOutcome = {
+      goalId: "goal_1",
+      target: "square:f7",
+      metric: "blunder-square",
+      label: "Blunders on f7 per game",
+      unit: "per-game",
+      basis: null,
+      before: { games: 4, value: 0.5 },
+      after: { games: 0, value: null },
+      delta: null,
+      improved: null,
+    };
+
+    render(
+      <GoalList
+        goals={[{ id: "goal_1", title: "Stop dropping f7" }]}
+        outcomes={{ goal_1: outcome }}
+        onRemove={noop}
+        onComplete={noop}
+      />,
+    );
+
+    expect(
+      screen.getByText(/no analysed games since you set this yet/i),
+    ).toBeVisible();
   });
 });

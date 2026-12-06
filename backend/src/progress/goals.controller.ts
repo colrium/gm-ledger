@@ -113,6 +113,27 @@ export class GoalsController {
     return this.goals.create(dto.userId, dto);
   }
 
+  @Get(':id/outcome')
+  @ApiOperation({
+    summary: 'Compare a goal weakness before and after it was adopted',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Metric, before/after windows, delta and improved flag; nulls where evidence is missing',
+  })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: 'Cross-user access is not allowed', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'Goal not found', type: ErrorEnvelopeDto })
+  outcome(
+    @Param('id') id: string,
+    @Query('userId') userId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    assertSelf(userId, req);
+    return this.goals.outcome(userId, id);
+  }
+
   @Patch(':id')
   @ApiOperation({ summary: 'Update a coaching goal (e.g. mark COMPLETED)' })
   @ApiResponse({ status: 200, description: 'Updated goal' })

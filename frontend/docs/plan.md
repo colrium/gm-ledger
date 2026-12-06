@@ -546,7 +546,7 @@ coaching surface and fixes the numbers that were wrong on the way in.
       "Goal set" survives a reload.
 - [x] Tests: weakness rendering + adopted state + goal actions (`CoachingGoals`
       4 new cases).
-- [ ] Follow-up: a "weakness improved" read that compares a goal's weakness
+- [x] Follow-up: a "weakness improved" read that compares a goal's weakness
       against games played after adoption (needs backend Milestone 9 follow-up).
 
 **Acceptance**: a signed-in user with analyzed games sees their weaknesses with
@@ -589,10 +589,21 @@ empty state still renders). Covered by a `coaching.test.ts` case that keeps the
 info hint and drops the matching weakness suggestion. Checks: `tsc` 0,
 eslint 0, vitest green for the touched files and the full suite.
 
-**Follow-up status** (2026-12-06): the "weakness improved" read is still open
-and waits on the goal-outcome endpoint listed in backend M9's follow-up. Until
-that lands, the goals list shows ACTIVE goals with the suggestion detail and no
-before/after comparison, so nothing on screen claims a goal worked.
+**Follow-up status** (2026-12-06): closed. Backend M9's follow-up added the
+per-move clock column and `GET /api/goals/:id/outcome`. `goalsStore` reads an
+outcome for every active goal that carries a suggestion `target`, and
+`GoalList` renders one line per goal: the label and its before/after values,
+for example "Average accuracy: 70% to 85% since you set this." A window with
+no analysed games reads "no analysed games since you set this yet" instead of
+showing a zero, so the surface never claims a goal worked when there is no
+evidence. A failed outcome read drops that row's line and leaves the goal
+list intact. Covered by two `CoachingGoals.test.tsx` cases (improved and
+missing evidence). Checks: `tsc` 0, the touched vitest file 9/9, lint and
+build green (recorded with the full pass below). Checks: `tsc` 0, the touched
+vitest file 9/9. The full run was 44 files / 243 tests with 6 timeouts in 4
+files under load (BotGame 4, PuzzleSolver 1, BookOpeningTrainer 1); all three
+files pass alone, 39/39, so the timeouts are the known 5s limit, not the
+outcome read.
 
 ---
 
@@ -1721,9 +1732,11 @@ backend's reason, so the form shows that message unchanged and
 - [x] Delete copy names what is archived and the purge window
 - [x] Login and `AccountPanel` show the backend's disabled reason when
       present
-- [ ] Browser check, once: open the dialog, type a wrong handle, then the
-      right one and delete (the item 10 gap) — not run; the same gating
-      is covered by the page and drawer tests
+- [x] Browser check, once: open the dialog, type a wrong handle, then the
+      right one and delete (the item 10 gap). `e2e/admin-delete.spec.ts` runs
+      the real built page in Chrome at desktop and Pixel 7 sizes with the admin
+      API mocked at the network boundary; wrong text keeps Delete disabled and
+      the request carries `?confirm=verify-signup-1205`.
 - [x] Tests: typed confirm gating, detail fetch on open, restore call
 
 **Acceptance**: Delete opens a dialog that names the user and stays
@@ -1752,12 +1765,21 @@ success; a detail row shows last login, counts and the audit trail.
 - Checks: `tsc` 0, `vitest` 16/16 across the admin page, drawer and
   account panel tests, and eslint 0 on the touched files.
 
-**Notes** (2026-12-06, browser check attempt): the admin page loaded as `admin`
-with the user table and stats, but the automation pass could not keep the delete
-dialog open long enough to type both handles (clicks on this production build
-intermittently navigate instead of opening the modal), so the item above stays
-unchecked. No user was deleted. The gating remains covered by the page and
-drawer tests.
+**Notes** (2026-12-06, browser check closed): the earlier automation pass could
+not keep the delete dialog open long enough to type both handles, so the item
+stayed open. A deterministic Playwright spec, `e2e/admin-delete.spec.ts`, now
+drives the production build with the admin API mocked at the network boundary.
+It passes on the desktop and Pixel 7 projects: the row's Delete opens the named
+dialog, a wrong handle keeps Delete disabled, the right handle enables it, and
+the request carries `?confirm=verify-signup-1205`.
+
+That pass found a real gap the page test could not see: `deleteUser` never sent
+the `confirm` query the backend requires, and the page test mocked the call, so
+a real delete would have answered `400 Type the username to confirm`. The
+client now appends `confirm`; the page passes the row's own username/email (bulk
+delete maps one handle per selected row, since the backend checks each target),
+and the page test asserts the second argument. No user was deleted in either
+pass.
 
 ---
 

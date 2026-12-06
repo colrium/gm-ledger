@@ -223,6 +223,32 @@ describe('EngineService (helpers, no engine required)', () => {
 		expect(result.lines).toHaveLength(1);
 	});
 
+	it('attaches the after-move clock to the move it belongs to', async () => {
+		const stockfish = {
+			getWorkerCount: () => 1,
+			getEngineName: () => 'test-engine',
+			evaluate: async () => ({ depth: 10, cp: 0, bestMove: 'e2e4' }),
+		};
+		const prisma = {
+			evalCache: {
+				findUnique: async () => null,
+				upsert: async () => ({}),
+			},
+		};
+		const service = new EngineService(
+			stockfish as never,
+			prisma as never,
+		);
+		const afterE4 =
+			'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+
+		const result = await service.analyseSanMoves(['e4'], 10, {
+			clockByFen: new Map([[afterE4, 271_000]]),
+		});
+
+		expect(result.moves[0].clockMs).toBe(271_000);
+	});
+
 	it('converts side-to-move cp to white-centric pawns', () => {
 		expect(
 			service.toWhiteCentiPawns(

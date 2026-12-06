@@ -28,6 +28,8 @@ export interface MoveEval {
 	classification: MoveClassification;
 	/** Stored, engine-grounded note shown in the review panel. */
 	explanation: string;
+	/** The mover's remaining clock after the move, when the PGN carried one. */
+	clockMs?: number | null;
 }
 
 /** Extra evidence used to promote a best move to GREAT or BRILLIANT. */
@@ -61,6 +63,8 @@ export interface AnalyseOptions {
 	signal?: AbortSignal;
 	/** Called after each ply completes: (done, total). */
 	onProgress?: (done: number, total: number) => void;
+	/** Remaining clock per after-move FEN, parsed from PGN comments. */
+	clockByFen?: Map<string, number>;
 }
 
 @Injectable()
@@ -227,6 +231,7 @@ export class EngineService {
 					),
 					materialGiven: Math.max(0, -materialDelta),
 				}),
+				clockMs: options.clockByFen?.get(fens[ply + 1]) ?? null,
 			});
 		}
 

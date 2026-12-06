@@ -716,8 +716,8 @@ This milestone makes the weakness profile an explicit, evidenced object.
       seeded goals use that id as their target.
 - [x] Specs: `weaknesses.spec.ts` (7 cases — ranking, threshold guards,
       evidence, drill themes, accuracy).
-- [ ] Follow-up (not started): store per-move clock readings so time trouble can
-      be measured by remaining time rather than by termination reason; add a
+- [x] Follow-up: store per-move clock readings so time trouble can be
+      measured by remaining time rather than by termination reason; add a
       goal-outcome read that checks a goal's weakness against later games.
 
 **Acceptance**: for a user with analyzed games, `GET /api/progress/coaching`
@@ -749,16 +749,23 @@ and blunder rate without scaling guesses.
   new weakness spec. No live DB was available in this pass, so the migration was
   not applied here; run `npx prisma migrate deploy` before starting the API.
 
-**Follow-up status** (2026-12-06): **still open**, deliberately not started in
-this handoff.
-- No per-move clock is stored (`MoveAnalysis` has no clock column), so
-  `isLossOnTime` still reads the termination reason and the time-trouble
-  weakness cannot measure remaining seconds. The data exists in chess.com PGNs
-  as `{[%clk 0:04:31]}` comments; Lichess imports rebuild PGNs without them.
-- The goal-outcome read does not exist. Next step: add a nullable
-  `MoveAnalysis.clockMs` filled while analysing from the stored PGN, then
-  `GET /api/goals/:id/outcome` comparing the goal's weakness metric before and
-after `createdAt`; frontend M8's "weakness improved" read consumes it.
+**Follow-up status** (2026-12-06): closed.
+- `MoveAnalysis.clockMs` (nullable, migration `20261206044406_move_clock_ms`)
+  stores the mover's remaining time after the move. `src/analysis/clocks.ts`
+  reads the `[%clk h:mm:ss]` comment that chess.js attaches to the after-move
+  FEN, so the analysis loop needs no second PGN parser. A PGN without comments
+  stores null, which is the Lichess case.
+- `GET /api/goals/:id/outcome` compares the goal's metric in completed analyses
+  played before and after `createdAt`. Metrics: accuracy, blunders on a square
+  per game, centipawn loss per phase, opening win rate, and time trouble. Time
+  trouble switches to the share of moves under 30 seconds when either window
+  has clock data, and otherwise keeps the termination-reason basis, which the
+  response reports as `basis: 'clock' | 'result'`.
+- A window with no evidence returns `value: null` and `delta: null`; the read
+  never turns missing games into a zero that looks like improvement.
+- Checks: migration applied, backend build, lint, and the full Jest suite
+  (51 suites, 498 tests) pass, including new `clocks.spec.ts`,
+  `goal-outcome.spec.ts`, and the engine clock case.
 
 ---
 

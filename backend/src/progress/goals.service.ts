@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { GoalStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { buildGoalOutcome } from './goal-outcome';
+import { toUsernameSet } from './user-color';
 
 export interface CreateGoalInput {
   title: string;
@@ -47,6 +49,68 @@ export class GoalsService {
     await this.get(userId, id);
     await this.prisma.coachingGoal.delete({ where: { id } });
     return { deleted: true };
+  }
+
+  /**
+   * Compare the goal's weakness in games before and after it was adopted.
+   * Games are split by `playedAt`, not import time, so a later import of an
+   * old game is not counted as improvement.
+   */
+  async outcome(userId: string, id: string) {
+    const goal = await this.get(userId, id);
+    const [accounts, before, after] = await Promise.all([
+      this.prisma.platformAccount.findMany({
+        where: { userId, purpose: 'SYNCED' },
+        select: { username: true },
+      }),
+      this.outcomeGames(userId, { lt: goal.createdAt }),
+      this.outcomeGames(userId, { gte: goal.createdAt }),
+    ]);
+    return buildGoalOutcome(
+      { id: goal.id, target: goal.target },
+      before,
+      after,
+      toUsernameSet(accounts),
+    );
+  }
+
+  /** Completed analyses in one side of the goal's adoption date. */
+  private outcomeGames(
+    userId: string,
+    playedAt: { lt: Date } | { gte: Date },
+  ) {
+    return this.prisma.game.findMany({
+      where: {
+        account: { userId, purpose: 'SYNCED' },
+        playedAt,
+        analysis: { is: { status: 'COMPLETED' } },
+      },
+      select: {
+        id: true,
+        playedAt: true,
+        result: true,
+        endReason: true,
+        openingName: true,
+        whiteUsername: true,
+        blackUsername: true,
+        analysis: {
+          select: {
+            accuracyWhite: true,
+            accuracyBlack: true,
+            moves: {
+              select: {
+                ply: true,
+                centipawnLoss: true,
+                classification: true,
+                fenBefore: true,
+                san: true,
+                clockMs: true,
+              },
+            },
+          },
+        },
+      },
+    });
   }
 
   private async get(userId: string, id: string) {

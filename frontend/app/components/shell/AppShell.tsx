@@ -11,6 +11,7 @@ import {
 	mdiCogOutline,
 	mdiFileTree,
 	mdiMagnify,
+	mdiSchool,
 	mdiTarget,
 	mdiViewDashboard,
 	mdiWeatherNight,
@@ -36,6 +37,7 @@ const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
 	{ href: "/play", label: "Play", icon: mdiChessKnight },
 	{ href: "/puzzles", label: "Puzzles", icon: mdiTarget },
 	{ href: "/review", label: "Review", icon: mdiBookOpenVariant },
+	{ href: "/training", label: "Training", icon: mdiSchool },
 	{ href: "/settings", label: "Settings", icon: mdiCogOutline },
 ];
 
@@ -219,9 +221,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				className="fixed inset-x-0 bottom-0 z-30 border-t border-seam bg-panel/95 backdrop-blur-sm md:hidden"
 			>
 				<ul
-					className={`grid ${
-						items.length > 9 ? "grid-cols-10" : "grid-cols-9"
-					}`}
+					className="grid"
+					style={{
+						gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
+					}}
 				>
 					{items.map((item) => {
 						const active = isActive(pathname, item.href);

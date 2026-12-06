@@ -1951,3 +1951,67 @@ matching icon.
 - The checkmate mark is a board state, not a stored verdict: it comes from
   chess.js on the rendered FEN, so it works for a pasted PGN with no analysis.
 - Not checked yet: no code changed in this planning handoff.
+
+---
+
+## Milestone 30: Training: book openings
+
+The product has drills scattered across Review and Puzzles but no place to
+learn the book itself. This adds `/training` with a first trainer, "Book
+openings", and leaves room for the next training types. It is independent of
+M29, which stays unstarted.
+
+**Approach**: the server owns the line and the judgement (backend M34), so
+the client only sends the SAN prefix and the clicked move. `lib/trainingApi.ts`
+wraps `GET book-openings/next`, `POST book-openings/:id/attempt` and
+`GET book-openings/overview`. `BookOpeningTrainer` renders the board at the
+returned FEN with your colour at the bottom and only that colour playable,
+shows the opening name, ECO and theme badges, your progress through the line,
+and a next/skip control. A correct move advances through the opponent's
+replies; a wrong move flashes the square, reveals the book move and keeps the
+position, so the line can be retried. The overview strip reads the stored
+attempts, accuracy and completed lines. `/training` joins the nav with an
+`mdiSchool` icon, and the mobile tab bar sizes itself from the item count
+instead of hard-coded column counts.
+
+- [x] `lib/trainingApi.ts`: next, attempt, overview; errors carry the
+      backend's message.
+- [x] `components/Training/BookOpeningTrainer.tsx`: board, colour control,
+      progress, expected-move feedback, completion, retry.
+- [x] `(app)/training/page.tsx`, nav item and dynamic mobile columns.
+- [x] Tests: correct move advances, wrong move shows the book move and does
+      not advance, completion renders, empty/error state.
+- [x] Browser pass: train one White line and one Black line, miss a move and
+      retry it.
+- [x] Checks: `npx tsc --noEmit`, lint, targeted vitest, build.
+
+**Acceptance**: `/training` serves a book line, only your colour is
+playable, a correct move advances the opponent's reply, a wrong move leaves
+the board and shows the book move, and the overview after a few drills shows
+the attempts and accuracy the server stored.
+
+**Notes** (2026-12-06, implementation):
+- New files: `app/lib/trainingApi.ts`, `app/components/Training/BookOpeningTrainer.tsx`
+  (+4 tests), `app/(app)/training/page.tsx`. The nav entry uses `mdiSchool`,
+  and the mobile tab bar now derives its column count from the item list
+  instead of hard-coded 9/10 classes.
+- The server owns the line and the verdict: the client posts the SAN prefix and
+  the clicked SAN to `POST /api/training/book-openings/:id/attempt`; chess.js
+  is only used to produce that SAN and to map a revealed book move to squares.
+  A wrong move never advances the board, flashes the destination square and
+  highlights the book move; a correct one jumps to the returned FEN and reports
+  the opponent's reply.
+- Fixed in this pass: the practice strip refreshed only on load and on a
+  completed line, so it kept showing pre-drill totals after a judged move. The
+  refresh now runs in the attempt's `finally`; the browser showed 12 → 13
+  attempts and 15.4% immediately after a wrong move.
+- Browser pass (production build on :3002, backend on :3001): White line
+  C44 → correct e2-e4 advanced through "The book reply is e5." (1 of 4); a2-a3
+  left the pawn on a2, progress 0 of 4, hint squares e2/e4; switching to Black
+  served a line with White's first book move already on the board ("Your move
+  as Black").
+- Checks: `tsc` 0, `eslint` 0 errors (2 pre-existing DataTable warnings),
+  training tests 4/4, full vitest 236/236 apart from the load-only BotGame
+  timeout, `next build` green.
+- Not checked: no completed Black line was played to its end in the browser;
+  completion is covered by the component test.

@@ -722,28 +722,57 @@ verdict. This milestone makes waiting legible and makes the verdict explainable.
 
 **Strategy**:
 
-- [ ] Start analysis over the authenticated socket (`analyze:start` ack) when
+- [x] Start analysis over the authenticated socket (`analyze:start` ack) when
       connected, and fall back to `POST /api/analysis/:gameId/run` on no
       connection, a lost ack or a refused socket call. The HTTP queue coalesces
       per game, so a fallback after a successful-but-unacknowledged start cannot
       run the engine twice.
-- [ ] Model progress explicitly: queued (indeterminate) → running with
+- [x] Model progress explicitly: queued (indeterminate) → running with
       done/total and percentage → terminal. Use a `role="progressbar"` with
       `aria-valuenow`/`aria-valuetext` and `aria-live="polite"`; never invent a
       percentage when the server has not sent a total.
-- [ ] Treat socket progress as advisory and the stored row as truth: terminal
+- [x] Treat socket progress as advisory and the stored row as truth: terminal
       events refetch the row; polling every 4s remains the fallback, so a
       dropped socket cannot strand the panel.
-- [ ] Carry `classification` and `explanation` from stored moves into the
+- [x] Carry `classification` and `explanation` from stored moves into the
       workspace eval cache. Show the note for the move on screen under
       "Engine note", and a clickable "Key moments" list for inaccuracies,
       mistakes and blunders.
-- [ ] Keep the sample game labelled: add one illustrative note to its demo
+- [x] Keep the sample game labelled: add one illustrative note to its demo
       blunder so the surface can be judged before an account is connected.
 
 **Acceptance**: a run visibly moves through queued → x/y (with percentage) →
 done; a socket start falls back cleanly to HTTP; and selecting an analysed move
 shows its stored engine note, with key errors also listed and clickable.
+
+**Notes** (2026-12-06, verified and repaired):
+- The start path lives in `analysisApi.requestAnalysis`: it emits
+  `analyze:start` and reads the stored row only when the ack is `ok`. A missing,
+  lost or refused ack falls through to `POST /api/analysis/:gameId/run`, and the
+  queue coalesces per game, so a lost ack cannot run the engine twice.
+- `GameAnalysisPanel` models `queued | running | terminal` in `RunProgress`, and
+  `RunProgressBar` renders one `role="progressbar"` with `aria-valuenow`,
+  `aria-valuetext` and `aria-live="polite"`. Without a server total the bar is
+  indeterminate and the panel says "Not available" instead of inventing a
+  percentage. `analyze:queued`, progress, complete, failed and cancelled events
+  are advisory; terminal events refetch the stored row, and a 4s poll (150
+  tries) covers a dropped socket.
+- Fixed here: `evalRecordFromAnalysis` used to put `classification` and
+  `explanation` on the position *before* the move, so the panel's Engine note
+  and Key moments described the next move. They now land on `evals[ply + 1]`
+  and the merge keeps the previous row's after-position instead of overwriting
+  it. See M29 for the same fix seen from the board.
+- The sample game's demo blunder carries `SAMPLE_GAME_META.note`, rendered in
+  the Review panel, so the surface is readable signed out.
+- Browser (production build on :3002, backend on :3001): the sample game showed
+  the engine note, the Key moments row and a board badge; a pasted
+  `1. f3 e5 2. g4 Qh4#` stepped to the last ply rendered the checkmate state.
+- Checks: `tsc` 0, `eslint` 0 errors, full vitest 236/236 (the only full-run
+  failure was the known 5s BotGame timeout under load; that file passes 20/20
+  alone), `next build` green.
+- Not checked: a real queued → x/y → done run was not watched end to end in this
+  pass. The progress model has no component test; its inputs are covered by the
+  backend gateway/progress specs.
 
 ---
 

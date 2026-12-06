@@ -761,26 +761,26 @@ run already paid for into a stored, per-move note.
 
 **Strategy** — reuse before adding:
 
-- [ ] Keep the existing `game:{gameId}` room and owner-checked subscription.
+- [x] Keep the existing `game:{gameId}` room and owner-checked subscription.
       Add `analyze:start` that calls the same `AnalysisService.start` as the
       HTTP route, so coalescing, ownership, persistence and cancellation stay in
       one place. HTTP remains the fallback and the only batch path.
-- [ ] Keep the socket from becoming a queue-stuffing bypass: clamp depth to the
+- [x] Keep the socket from becoming a queue-stuffing bypass: clamp depth to the
       HTTP range (1–30), and apply the same 10-per-minute per-user start limit
       inside the gateway.
-- [ ] Break the gateway ↔ service import cycle with a narrow
+- [x] Break the gateway ↔ service import cycle with a narrow
       `ANALYSIS_STARTER` token (`useExisting`), and register the gateway in
       `AnalysisModule`. This preserves one queue instance and avoids a runtime
       circular import.
-- [ ] Emit only observed states: `analyze:queued`, 0/total when the worker
+- [x] Emit only observed states: `analyze:queued`, 0/total when the worker
       starts, per-batch progress, then complete/failed/cancelled. The stored row
       stays authoritative; a missed event is recoverable by HTTP polling.
-- [ ] Generate move notes during analysis from measured facts (before/after
+- [x] Generate move notes during analysis from measured facts (before/after
       eval, classification, best move, best reply, mate distance) and persist
       `MoveAnalysis.explanation`. No language model and no speculative plans:
       captures/checks/mates/castles/promotions are named only when the board
       shows them, and quiet moves are described by their measured eval change.
-- [ ] Specs: socket start, depth clamp, owner refusal, rate limit; explanation
+- [x] Specs: socket start, depth clamp, owner refusal, rate limit; explanation
       wording for top moves, captures, blunders/mate and already-decided
       positions.
 
@@ -789,7 +789,30 @@ HTTP with identical queue behaviour; the panel receives queued/running/terminal
 states; and every newly analysed move has a stored explanation grounded in that
 run's engine output.
 
-**Notes** (2026-11-29): implementation details below once verified.
+**Notes** (2026-12-06, verified): the implementation had already landed in the
+next-actions batch; this pass verified it and checked the items off.
+- `EngineGateway.handleStart` calls the `ANALYSIS_STARTER` token
+  (`analysis-starter.ts`), bound to the real service with `useExisting` in
+  `AnalysisModule`, so socket and HTTP share one queue instance. The socket
+  never supplies an identity: `AnalysisService.start` re-checks ownership with
+  `client.data.userId`.
+- Depth is clamped to 1–30 (`Number.isInteger`, else 16 default), and
+  `allowStart` keeps a sliding 10-per-minute per-user window that mirrors the
+  HTTP route's limit.
+- Events are only observed states: `analyze:queued` on `start`, 0/total from
+  `emitRunning` when the worker really starts, per-batch progress from the
+  engine, then complete/failed/cancelled. HTTP-started runs broadcast to the
+  same `game:{gameId}` room, so a client can subscribe before either start.
+- Notes come from `classifyMove`/`explainMove` during the run (measured fact
+  wording, runner-up line included when the search asked for two lines) and are
+  persisted as `MoveAnalysis.explanation`; `analysis.service` writes them in the
+  same transaction as the move rows.
+- Specs: `engine.gateway.spec.ts` (socket start, depth clamp, anonymous start,
+  service refusal without double start, owner-only subscribe, unsubscribe,
+  10/min limit), `move-explanation.spec.ts`, and the analysis service/queue
+  specs. Checks 2026-12-06: `npx jest` over those three areas 40/40, `nest
+  build` 0, `eslint` 0 errors (one pre-existing `any` warning in
+  `auth.controller.spec.ts`).
 
 ---
 

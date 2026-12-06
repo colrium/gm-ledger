@@ -1,0 +1,50 @@
+name: backend-ci
+
+on:
+  push:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: gml
+          POSTGRES_PASSWORD: gml
+          POSTGRES_DB: gml
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gml"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://gml:gml@localhost:5432/gml?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma migrate deploy
+      - run: npm run build
+      - name: Install Stockfish (pinned 17.1)
+        run: |
+          bash scripts/install-stockfish.sh
+          echo "STOCKFISH_PATH=$HOME/.local/bin/stockfish" >> "$GITHUB_ENV"
+      - run: npm test
+      - run: npm run lint

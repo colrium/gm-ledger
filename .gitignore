@@ -52,5 +52,14 @@ pnpm-lock.yaml
 
 # Misc
 PROMPTS.md
-*.bak*
+**/*.bak*
 *.orig*
+assets/
+
+# AI
+.freebuff
+.opencode
+
+# Vendored engine sources / local design-tool state
+/stockfish
+.impeccable

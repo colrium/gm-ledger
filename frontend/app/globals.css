@@ -1,331 +1,384 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+   GML DESIGN TOKENS
+   Dark is the default world: a near-black instrument ground graded in four
+   steps, separated by hairline seams rather than shadows. One cool accent
+   carries selection and focus; the only other saturated colour in the product
+   is the severity ramp (best -> blunder), used identically in the eval rail,
+   the move list, the graphs and the cards.
+
+   Light is a real second theme, not an inversion: the same measures and the
+   same severity semantics on paper-white panels with darker ink.
+   ============================================================================ */
+
+:root,
+:root.dark {
+	color-scheme: dark;
+
+	/* Ground, graded. */
+	--canvas: #0b0d10;
+	--panel: #12151a;
+	--raised: #191d25;
+	--inset: #08090c;
+
+	/* Seams (never shadows) do the separating. */
+	--seam: #232a33;
+	--seam-strong: #303845;
+
+	/* Ink. */
+	--text: #e7eaef;
+	--muted: #9ba5b2;
+	--dim: #848f9c;
+
+	/* Selection, focus and the one primary action. */
+	--accent: #4c8dff;
+	--accent-strong: #6ba1ff;
+	--accent-ink: #08090c;
+	--accent-soft: rgb(76 141 255 / 0.14);
+	--accent-line: rgb(76 141 255 / 0.42);
+
+	/* Severity ramp: identical hue steps in both themes. */
+	--best: #3fb27f;
+	--excellent: #7cb342;
+	--good: #b9a73b;
+	/* Promotions above BEST: a great move is the only one that keeps the
+	   game, a brilliant one is a sound sacrifice. Teal and violet keep both
+	   distinct from BEST's green and the accent's blue. */
+	--great: #2fb3c4;
+	--brilliant: #a679f0;
+	--inaccuracy: #d99a2b;
+	--mistake: #e2712e;
+	--blunder: #dc4b41;
+
+	--ok: var(--best);
+	--warn: var(--inaccuracy);
+	--danger: var(--blunder);
+
+	/* Board: near-monochrome so pieces and the last-move mark read first. */
+	--board-light: #c3c8d0;
+	--board-dark: #8a93a1;
+	--board-mark: #4c8dff;
+	--board-mark-soft: rgb(76 141 255 / 0.3);
+	/* Coordinates sit on either square, so one tone must clear 3:1 on both. */
+	--board-coord: #2f3542;
+
+	/* Eval rail. The rail is a data encoding, so its two shares are their own
+	   steps rather than the board's: borrowing the squares put white at 1.02:1
+	   against the light canvas and left the division unreadable in both themes.
+	   These read against the canvas they sit on, and against each other. */
+	--eval-white: #e7eaef;
+	--eval-black: #39414e;
+	--eval-divider: rgb(231 234 239 / 0.55);
+}
+
+:root.light {
+	color-scheme: light;
+
+	--canvas: #eff1f4;
+	--panel: #ffffff;
+	--raised: #f6f7f9;
+	--inset: #e7eaee;
+
+	--seam: #d9dde3;
+	--seam-strong: #c2c8d0;
+
+	--text: #14181d;
+	--muted: #56606d;
+	--dim: #6b7683;
+
+	--accent: #1f63d6;
+	--accent-strong: #1a55bc;
+	--accent-ink: #ffffff;
+	--accent-soft: rgb(31 99 214 / 0.1);
+	--accent-line: rgb(31 99 214 / 0.4);
+
+	--best: #1f7a55;
+	--excellent: #4c7a1e;
+	--good: #8a7a12;
+	--great: #0f6f7c;
+	--brilliant: #6d3fbd;
+	--inaccuracy: #a96708;
+	--mistake: #b4521b;
+	--blunder: #b32d26;
+
+	--board-light: #edeff2;
+	--board-dark: #9aa3af;
+	--board-mark: #1f63d6;
+	--board-mark-soft: rgb(31 99 214 / 0.22);
+	--board-coord: #2f3542;
+
+	--eval-white: #ffffff;
+	--eval-black: #6b7683;
+	--eval-divider: rgb(20 24 29 / 0.45);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+	--color-canvas: var(--canvas);
+	--color-panel: var(--panel);
+	--color-raised: var(--raised);
+	--color-inset: var(--inset);
+	--color-seam: var(--seam);
+	--color-seam-strong: var(--seam-strong);
+	--color-ink: var(--text);
+	--color-muted: var(--muted);
+	--color-dim: var(--dim);
+	--color-accent: var(--accent);
+	--color-accent-strong: var(--accent-strong);
+	--color-accent-ink: var(--accent-ink);
+	--color-accent-soft: var(--accent-soft);
+	--color-best: var(--best);
+	--color-excellent: var(--excellent);
+	--color-good: var(--good);
+	--color-great: var(--great);
+	--color-brilliant: var(--brilliant);
+	--color-inaccuracy: var(--inaccuracy);
+	--color-mistake: var(--mistake);
+	--color-blunder: var(--blunder);
+	--color-danger: var(--danger);
+	--color-board-light: var(--board-light);
+	--color-board-dark: var(--board-dark);
+	--color-board-coord: var(--board-coord);
+	--color-eval-white: var(--eval-white);
+	--color-eval-black: var(--eval-black);
+
+	--color-background: var(--canvas);
+	--color-foreground: var(--text);
+	--font-sans: var(--font-geist-sans);
+	--font-mono: var(--font-geist-mono);
+
+	/* One spacing rhythm: 4px base. */
+	--spacing: 0.25rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@layer base {
+	:root {
+		/* The one authored moment: a shared easing so the eval marker, the
+		   graph cursor and the move-list cell move as one sweep. */
+		--ease-step: cubic-bezier(0.2, 0, 0, 1);
+		--step-duration: 160ms;
+	}
+
+	html {
+		background: var(--canvas);
+		color: var(--text);
+	}
+
+	body {
+		background: var(--canvas);
+		color: var(--text);
+		font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+		font-size: 14px;
+		line-height: 1.55;
+		-webkit-font-smoothing: antialiased;
+		text-rendering: optimizeLegibility;
+	}
+
+	/* Focus is one accent ring everywhere, never removed. */
+	:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+		border-radius: 2px;
+	}
+
+	::selection {
+		background: var(--accent);
+		color: var(--accent-ink);
+	}
+
+	input,
+	textarea,
+	button,
+	select {
+		font: inherit;
+		color: inherit;
+	}
+
+	input,
+	textarea {
+		caret-color: var(--accent);
+	}
+
+	/* Every number in this product is tabular: evals, clocks, counts, dates. */
+	.font-mono,
+	kbd,
+	code,
+	time {
+		font-variant-numeric: tabular-nums;
+		font-feature-settings: "tnum" 1;
+	}
+
+	a {
+		text-underline-offset: 3px;
+	}
+
+	kbd {
+		font-family: var(--font-geist-mono), ui-monospace, monospace;
+	}
+
+	/* Scrollbars are part of the design system, not the browser's default. */
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--seam-strong) transparent;
+	}
+
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+
+	::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	::-webkit-scrollbar-thumb {
+		background: var(--seam-strong);
+		border: 3px solid transparent;
+		background-clip: content-box;
+		border-radius: 6px;
+	}
+
+	::-webkit-scrollbar-thumb:hover {
+		background: var(--dim);
+		background-clip: content-box;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.01ms !important;
+		}
+	}
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+@layer components {
+	/* Small tracked caps label every region. Not a kicker above a heading -
+	   it stands alone at the top of a panel. */
+	.panel-label {
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--dim);
+	}
 
-/* ============================================================================
-   CHESS.COM STYLE CHESSBOARD
-   ============================================================================ */
-
-/* app/components/Chessboard/Chessboard.css */
-
-.chessboard-container {
-  display: inline-block;
-  padding: 0;
-  background: transparent;
-}
-
-.chessboard {
-  display: grid;
-  grid-template-rows: repeat(8, 1fr);
-  border: 3px solid #3d3d3d;
-  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
-  position: relative;
-}
-
-.chessboard-rank {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-}
-
-/* ============================================================================
-   SQUARE STYLES - CHESS.COM GREEN THEME
-   ============================================================================ */
-
-.chessboard-square {
-  width: 80px;
-  height: 80px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  cursor: pointer;
-  transition: filter 0.15s ease;
-  user-select: none;
-}
-
-/* Chess.com Green Board Colors */
-.square-light {
-  background-color: #eeeed2;
-}
-
-.square-dark {
-  background-color: #769656;
-}
-
-/* Hover effect */
-.chessboard-square:hover {
-  filter: brightness(0.95);
-}
-
-/* Selected square - Chess.com yellow highlight */
-.square-selected {
-  background-color: #f6f669 !important;
-  position: relative;
-}
-
-.square-selected::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: rgba(246, 246, 105, 0.5);
-  pointer-events: none;
-}
-
-/* Legal move indicators - Chess.com style dots and rings */
-.square-legal-move {
-  position: relative;
-}
-
-.legal-move-dot {
-  width: 24%;
-  height: 24%;
-  background-color: rgba(0, 0, 0, 0.15);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.legal-move-capture {
-  position: absolute;
-  inset: 0;
-  border: 4px solid rgba(0, 0, 0, 0.15);
-  border-radius: 50%;
-  pointer-events: none;
-  margin: 6%;
-}
-
-.square-dark .legal-move-dot {
-  background-color: rgba(0, 0, 0, 0.2);
-}
-
-.square-dark .legal-move-capture {
-  border-color: rgba(0, 0, 0, 0.2);
-}
-
-/* Highlighted square - for hints/suggestions */
-.square-highlighted {
-  background-color: #aaa23a !important;
-}
-
-/* Last move indicator - Chess.com yellow/green tint */
-.square-last-move.square-light {
-  background-color: #cdd26a;
-}
-
-.square-last-move.square-dark {
-  background-color: #aaa23a;
-}
-
-/* Coordinates - Chess.com style */
-.square-file-label {
-  position: absolute;
-  bottom: 1px;
-  right: 3px;
-  font-size: 11px;
-  font-weight: 700;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  pointer-events: none;
-}
-
-.square-light .square-file-label {
-  color: #769656;
-}
-
-.square-dark .square-file-label {
-  color: #eeeed2;
-}
-
-.square-rank-label {
-  position: absolute;
-  top: 1px;
-  left: 3px;
-  font-size: 11px;
-  font-weight: 700;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  pointer-events: none;
-}
-
-.square-light .square-rank-label {
-  color: #769656;
-}
-
-.square-dark .square-rank-label {
-  color: #eeeed2;
+	.data {
+		font-family: var(--font-geist-mono), ui-monospace, monospace;
+		font-variant-numeric: tabular-nums;
+		font-size: 13px;
+		letter-spacing: -0.01em;
+	}
 }
 
 /* ============================================================================
-   PIECE STYLES - CHESS.COM STYLE
+   GLM PIECE ICON FONT
+   Pieces are rendered with the GLM-Piece-Icons-Default icon font (project rule:
+   no SVG/PNG/sprite piece sets). The font is embedded as a base64 data URI so
+   the board works with no extra asset requests.
    ============================================================================ */
 
-.chess-piece {
-  font-size: 68px;
-  line-height: 1;
-  transition: transform 0.1s ease;
-  cursor: grab;
-  position: relative;
-  z-index: 1;
+@font-face {
+    font-family: "GLM-Piece-Icons-Default";
+    src: url("data:font/ttf;charset=utf-8;base64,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") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+    font-display: block;
 }
 
-.chess-piece:active {
-  cursor: grabbing;
+/* Icon codepoints for each piece type. */
+:root {
+    --icon-king: "\f000";
+    --icon-queen: "\f001";
+    --icon-rook: "\f002";
+    --icon-bishop: "\f003";
+    --icon-knight: "\f004";
+    --icon-pawn: "\f005";
 }
 
-.piece-white .piece-symbol {
-  color: #ffffff;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.3)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.4));
+
+@font-palette-values --palette0 {
+    font-family: "GLM-Piece-Icons-Default";
+    base-palette: 0;
+}
+@font-palette-values --white-default-icons {
+    font-family: "GLM-Piece-Icons-Default";
+    base-palette: 0;
+    override-colors: 0 #0b0d10, 1 #ffffff;
 }
 
-.piece-black .piece-symbol {
-  color: #000000;
-  filter: drop-shadow(0 2px 2px rgba(255, 255, 255, 0.15)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.5));
+@font-palette-values --black-default-icons {
+    font-family: "GLM-Piece-Icons-Default";
+    base-palette: 0;
+    override-colors: 0 #ffffff, 1 #14181d;
 }
 
-.chess-piece:hover {
-  transform: scale(1.05);
+.piece-white .piece-icon.default-theme {
+    font-palette: --white-default-icons;
+    -webkit-text-stroke: 10px black;
 }
 
-.piece-dragging {
-  opacity: 0.5;
+.piece-black .piece-icon.default-theme {
+    font-palette: --black-default-icons;
+
+}
+.icon-pawn:before {
+    content: var(--icon-pawn);
 }
 
-/* ============================================================================
-   POSITION INFO STYLES - CHESS.COM INSPIRED
-   ============================================================================ */
-
-.position-info {
-  background: #ffffff;
-  border-radius: 4px;
-  padding: 20px;
-  color: #333333;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  margin-bottom: 20px;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+.icon-knight:before {
+    content: var(--icon-knight);
 }
 
-.info-section {
-  margin-bottom: 16px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid #e0e0e0;
+.icon-bishop:before {
+    content: var(--icon-bishop);
 }
 
-.info-section:last-child {
-  border-bottom: none;
-  margin-bottom: 0;
-  padding-bottom: 0;
+.icon-rook:before {
+    content: var(--icon-rook);
 }
 
-.info-section h3 {
-  font-size: 12px;
-  color: #767676;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 10px;
-  font-weight: 700;
+.icon-queen:before {
+    content: var(--icon-queen);
 }
 
-.evaluation {
-  font-size: 28px;
-  font-weight: 700;
-  text-align: center;
-  padding: 12px;
-  border-radius: 4px;
-  font-family: 'Courier New', monospace;
+.icon-king:before {
+    content: var(--icon-king);
 }
 
-.advantage-white {
-  color: #81b64c;
-  background: rgba(129, 182, 76, 0.1);
+.piece-icon.default-theme {
+    /* Use !important to prevent extensions from overriding this font. */
+    font-family: "GLM-Piece-Icons-Default" !important;
+    font-style: normal;
+    font-weight: normal;
+    font-variant: normal;
+    text-transform: none;
+    line-height: 1;
+
+    /* Better Font Rendering =========== */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+.piece-icon,
+[class^="icon-"],
+[class*=" icon-"] {
+    /* Use !important to prevent extensions from overriding this font. */
+    font-family: "GLM-Piece-Icons-Default" !important;
+    font-style: normal;
+    font-weight: normal;
+    font-variant: normal;
+    text-transform: none;
+    line-height: 1;
+
+    /* Better Font Rendering =========== */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
 }
 
-.advantage-black {
-  color: #262421;
-  background: rgba(38, 36, 33, 0.1);
-}
-
-.material-count {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.material-white,
-.material-black {
-  flex: 1;
-  background: #f7f7f7;
-  padding: 12px;
-  border-radius: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.material-label {
-  font-size: 12px;
-  color: #767676;
-  font-weight: 600;
-}
-
-.material-value {
-  font-size: 18px;
-  font-weight: 700;
-  color: #262421;
-}
-
-.game-phase {
-  text-align: center;
-  padding: 10px;
-  background: #f7f7f7;
-  border-radius: 4px;
-  font-weight: 600;
-  color: #262421;
-  font-size: 14px;
-}
-
-.game-status {
-  padding: 10px;
-  background: #f7f7f7;
-  border-radius: 4px;
-  text-align: center;
-  font-size: 14px;
-  color: #262421;
-}
-
-.check-indicator {
-  color: #fa412d;
-  font-weight: 700;
-  animation: checkPulse 1s ease-in-out infinite;
-}
-
-@keyframes checkPulse {
-
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.6;
-  }
+button {
+    cursor: pointer;
 }

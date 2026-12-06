@@ -1,32 +1,53 @@
-export const openings = [
-  {
-    id: 1,
-    name: "Italian Game",
-    eco: "C50",
-    moves: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "d3", "Nf6"],
-    difficulty: 1,
-    category: "e4",
-    metadata: {
-      explanations: {
-        0: "Control center with king pawn",
-        2: "Develop knight attacking e5",
-        4: "Italian Game: target f7 weakness",
-        6: "Quiet Giuoco Piano setup"
-      }
-    }
-  },
-  {
-    id: 2,
-    name: "Sicilian Najdorf",
-    eco: "B90",
-    moves: ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"],
-    difficulty: 4,
-    category: "sicilian",
-    metadata: {
-      explanations: {
-        1: "Sicilian: fight for advantage asymmetrically",
-        9: "Najdorf: flexible and aggressive"
-      }
-    }
-  }
+export interface SeedOpening {
+  eco?: string;
+  name: string;
+  moves: string;
+}
+
+/** Common opening lines for detection. Extend over time. */
+export const OPENINGS_SEED: SeedOpening[] = [
+  { eco: 'C50', name: 'Italian Game', moves: 'e4 e5 Nf3 Nc6 Bc4' },
+  { eco: 'C60', name: 'Ruy López', moves: 'e4 e5 Nf3 Nc6 Bb5' },
+  { eco: 'B01', name: 'Scandinavian Defense', moves: 'e4 d5 exd5 Qxd5' },
+  { eco: 'B10', name: 'Caro-Kann Defense', moves: 'e4 c6' },
+  { eco: 'B20', name: 'Sicilian Defense', moves: 'e4 c5' },
+  { eco: 'B30', name: 'Sicilian, Rossolimo', moves: 'e4 c5 Nc3 Nc6' },
+  { eco: 'A00', name: 'Polish Opening', moves: 'b4' },
+  { eco: 'A10', name: 'English Opening', moves: 'c4' },
+  { eco: 'A20', name: 'English, Reversed Sicilian', moves: 'c4 e5' },
+  { eco: 'A40', name: 'Queen\'s Pawn Game', moves: 'd4' },
+  { eco: 'A45', name: 'Trompowsky Attack', moves: 'd4 Nf6 Bg5' },
+  { eco: 'A80', name: 'Dutch Defense', moves: 'd4 f5' },
+  { eco: 'D00', name: 'Queen\'s Pawn Game', moves: 'd4 d5' },
+  { eco: 'D02', name: 'Queen\'s Pawn Game, Colle System', moves: 'd4 d5 Nf3 Nf6 e3' },
+  { eco: 'D10', name: 'Slav Defense', moves: 'd4 d5 c4 c6' },
+  { eco: 'D20', name: 'Queen\'s Gambit', moves: 'd4 d5 c4' },
+  { eco: 'D30', name: 'Queen\'s Gambit Declined', moves: 'd4 d5 c4 e6' },
+  { eco: 'D60', name: 'QGD, Orthodox Defense', moves: 'd4 d5 c4 e6 Nc3 Nf6 Bg5 Be7' },
+  { eco: 'D80', name: 'Grünfeld Defense', moves: 'd4 Nf6 c4 g6 Nc3 d5' },
+  { eco: 'E00', name: 'Catalan Opening', moves: 'd4 Nf6 c4 e6 g3 d5 Bg2' },
+  { eco: 'E20', name: 'Nimzo-Indian Defense', moves: 'd4 Nf6 c4 e6 Nc3 Bb4' },
+  { eco: 'E60', name: 'King\'s Indian Defense', moves: 'd4 Nf6 c4 g6' },
+  { eco: 'E80', name: 'King\'s Indian, Sämisch', moves: 'd4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3' },
+  { eco: 'E90', name: 'King\'s Indian Defense, Classical', moves: 'd4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2' },
+  { eco: 'C00', name: 'French Defense', moves: 'e4 e6' },
+  { eco: 'C10', name: 'French, Paulsen', moves: 'e4 e6 d4 d5 Nc3' },
+  { eco: 'C30', name: 'King\'s Gambit', moves: 'e4 e5 f4' },
+  { eco: 'C41', name: 'Philidor Defense', moves: 'e4 e5 Nf3 d6' },
+  { eco: 'C42', name: 'Petrov Defense', moves: 'e4 e5 Nf3 Nf6' },
+  { eco: 'C44', name: 'Scotch Game', moves: 'e4 e5 Nf3 Nc6 d4' },
+  { eco: 'C47', name: 'Four Knights Game', moves: 'e4 e5 Nf3 Nc6 Nc3 Nf6' },
+  { eco: 'C62', name: 'Ruy López, Steinitz Defense', moves: 'e4 e5 Nf3 Nc6 Bb5 d6' },
+  { eco: 'C65', name: 'Ruy López, Berlin Defense', moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6' },
+  { eco: 'C67', name: 'Ruy López, Open Berlin', moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4' },
+  { eco: 'C78', name: 'Ruy López, Morphy Defense', moves: 'e4 e5 Nf3 Nc6 Bb5 a6' },
+  { eco: 'C84', name: 'Ruy López, Closed', moves: 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7' },
+  { eco: 'C80', name: 'Ruy López, Open', moves: 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Nxe4' },
+  { eco: 'B90', name: 'Sicilian, Najdorf', moves: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6' },
+  { eco: 'B33', name: 'Sicilian, Sveshnikov', moves: 'e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5' },
+  { eco: 'B70', name: 'Sicilian, Dragon', moves: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6' },
+  { eco: 'B50', name: 'Sicilian, Modern Variations', moves: 'e4 c5 Nf3 d6' },
+  { eco: 'A04', name: 'Réti Opening', moves: 'Nf3' },
+  { eco: 'A05', name: 'Réti Opening, King\'s Indian Attack', moves: 'Nf3 Nf6 c4' },
+  { eco: 'A80', name: 'Dutch Defense, Modern', moves: 'd4 f5 g3' },
 ];

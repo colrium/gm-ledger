@@ -1,14 +1,23 @@
-version: '3.8'
+version: "3.9"
+
 services:
-  postgres:
-    image: postgres:14-alpine
+  db:
+    image: postgres:16-alpine
+    container_name: gml-db
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: ${DATABASE_USER:-postgres}
-      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-postgres}
-      POSTGRES_DB: ${DATABASE_NAME:-chess_coach}
+      POSTGRES_USER: gml
+      POSTGRES_PASSWORD: gml
+      POSTGRES_DB: gml
     ports:
       - "5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - gml-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gml"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
-  pgdata:
+  gml-pgdata:

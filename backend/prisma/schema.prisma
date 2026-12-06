@@ -1,0 +1,636 @@
+// Prisma schema for GML (Grand Master Ledger)
+// PostgreSQL + Prisma. Run `npx prisma migrate dev` after edits.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// A chess platform account linked to a GML user (chess.com or Lichess).
+model PlatformAccount {
+  id          String   @id @default(cuid())
+  /// Owner of the account; null for the bot archive every user may read.
+  userId      String?
+  /// Scope key: the owner id, or `shared` for the bot-only archive.
+  scopeKey    String
+  /// `SYNCED` is a linked account (Settings, library, progress); `BOT` is
+  /// the bot archive a "play like a player" build imports into, read only
+  /// by that build and never by a library, progress or repertoire read.
+  purpose     AccountPurpose @default(SYNCED)
+  platform    Platform
+  username    String
+  externalId  String?
+  /// Lichess OAuth personal token for private-game access (user settings).
+  lichessToken String?
+  /// Incremental-sync cursor: newest `playedAt` imported so far.
+  lastSyncAt   DateTime?
+  /// External id of the newest game imported (tie-breaker for cursors).
+  lastSyncExternalId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user   User?  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  games  Game[]
+
+  @@unique([scopeKey, platform, username])
+  @@index([userId])
+  @@index([platform, username])
+}
+
+model User {
+  id        String   @id @default(cuid())
+  username  String?  @unique
+  /// Token generation: a password reset bumps it and ends old sessions.
+  tokenVersion Int   @default(0)
+  /// scrypt$<salt>$<hash> — see src/auth/password.ts.
+  passwordHash String?
+  email     String?  @unique
+  name      String?
+  /// Puzzle trainer rating (win-only Elo against the puzzle's rating).
+  puzzleRating Int   @default(1200)
+  /// IANA timezone for local-day snapshots and local-hour tilt buckets.
+  timezone  String  @default("UTC")
+  /// Authorization role: ADMIN may manage every user through /api/admin.
+  role      UserRole @default(USER)
+  /// Disabled accounts keep their data but cannot sign in or call the API.
+  disabled  Boolean  @default(false)
+  /// The admin's reason for a disable, cleared on re-enable (max 200).
+  disabledReason String? @db.VarChar(200)
+  disabledAt DateTime?
+  /// Archived delete: the row and its data stay, every sign-in is refused,
+  /// the default admin list hides it, and a nightly purge drops it after
+  /// `DELETED_USER_TTL_DAYS`. Restore clears the mark.
+  deletedAt DateTime?
+  /// Set on a successful login (after the 2FA step once that lands).
+  lastLoginAt DateTime?
+  /// AES-256-GCM encrypted TOTP secret; null until enrollment starts.
+  totpSecret String?
+  /// Set by the confirmation code; null while enrollment is pending or off.
+  totpEnabledAt DateTime?
+  /// The last TOTP step accepted, so one code cannot be replayed.
+  totpLastStep Int?
+
+  playerProfiles PlayerProfile[]
+  createdAt DateTime @default(now())
+
+  @@index([deletedAt])
+  updatedAt DateTime @updatedAt
+
+  accounts       PlatformAccount[]
+  recoveries     PasswordRecovery[]
+  analyses       GameAnalysis[]
+  progressSnapshots ProgressSnapshot[]
+  coachingGoals  CoachingGoal[]
+  puzzleAttempts PuzzleAttempt[]
+  puzzleSolveSessions PuzzleSolveSession[]
+  reviewCards    ReviewCard[]
+  repertoireNodes RepertoireNode[]
+  openingDrills OpeningDrill[]
+  totpRecoveryCodes TotpRecoveryCode[]
+  totpChallenges TotpChallenge[]
+  invitesCreated Invite[] @relation("InviteCreator")
+  invitesUsed Invite[] @relation("InviteUsedBy")
+}
+
+/// One hashed, single-use TOTP recovery code. Issuing a new set deletes
+/// the old rows, and redeeming claims one row atomically.
+model TotpRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// One login challenge: five minutes, single use. The row is the jti in
+/// the signed challenge token, claimed with `updateMany` before the code.
+model TotpChallenge {
+  id        String    @id
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// One registration invite. `REGISTRATION_MODE=invite` requires the code
+/// and claims the row atomically before the account is created, so one code
+/// creates one account.
+model Invite {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  note        String?
+  createdById String?
+  usedById    String?
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  createdBy User? @relation("InviteCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  usedBy    User? @relation("InviteUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+
+  @@index([usedAt])
+}
+
+/// Failed sign-ins per submitted username, including unknown ones, so the
+/// lockout itself never reveals which accounts exist. A success removes
+/// the row; a nightly prune drops rows untouched for 30 days.
+model LoginAttempt {
+  username    String    @id
+  failedCount Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
+}
+
+/// One admin mutation. Ids and display names are snapshots, not foreign
+/// keys: deleting an actor or a target must not delete the history.
+model AdminAudit {
+  id             String      @id @default(cuid())
+  actorId        String
+  actorUsername  String?
+  action         AdminAction
+  targetId       String
+  targetUsername String?
+  /// Before/after state of the change, plus the disable reason.
+  details        Json?
+  createdAt      DateTime    @default(now())
+
+  @@index([targetId, createdAt, id])
+  @@index([actorId, createdAt, id])
+  @@index([createdAt, id])
+}
+
+model Game {
+  id            String   @id @default(cuid())
+  accountId     String
+  platform      Platform
+  externalId    String
+  source        GameSource @default(IMPORTED)
+
+  // PGN/FEN data
+  pgn           String
+  finalFen      String?
+
+  // Metadata
+  timeControl   String?
+  timeClass     TimeClass?
+  rated         Boolean?
+  whiteUsername String?
+  blackUsername String?
+  /// Player ratings reported by the platform (or the PGN Elo headers).
+  whiteRating   Int?
+  blackRating   Int?
+  result        GameResult?
+  openingName   String?
+  playedAt      DateTime?
+  endReason     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  account  PlatformAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  analysis GameAnalysis?
+
+  @@unique([accountId, externalId])
+  @@index([accountId, playedAt])
+  @@index([platform, externalId])
+}
+
+model GameAnalysis {
+  id          String   @id @default(cuid())
+  gameId      String   @unique
+  userId      String
+  status      AnalysisStatus @default(PENDING)
+  /// `BOT` runs belong to a bot build over the bot archive: they never
+  /// write the player's progress row or review queue.
+  origin      AnalysisOrigin @default(GAME)
+  depth       Int      @default(18)
+  /// Engine build that produced the run (`id name` from UCI).
+  engineVersion String?
+
+  // Aggregate results
+  accuracyWhite Float?
+  accuracyBlack Float?
+  evalBefore    Float?
+  evalAfter     Float?
+  blunderCount  Int @default(0)
+  mistakeCount  Int @default(0)
+  inaccuracyCount Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  completedAt DateTime?
+
+  game  Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user  User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moves MoveAnalysis[]
+}
+
+model MoveAnalysis {
+  id       String @id @default(cuid())
+  analysisId String
+  ply      Int
+  san      String
+  /// Engine's best move in `fenBefore` (the arrow for this ply), UCI.
+  bestMove String? @map("uci")
+  /// The move actually played at this ply, UCI.
+  playedUci String?
+  /// Principal variation from `fenBefore`, space-separated UCI.
+  pv       String?
+  fenBefore String
+  evalBefore Float
+  evalAfter  Float
+  centipawnLoss Int
+  classification MoveClassification @default(BEST)
+  /// Engine-grounded one-line review note, generated during the run.
+  explanation String?
+
+  analysis GameAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  reviewCards ReviewCard[]
+
+  @@unique([analysisId, ply])
+  @@index([analysisId])
+}
+
+/// One position from the player's own games that they got wrong, scheduled for
+/// spaced review. Deduped per user by position, so the same mistake repeated
+/// across games is one card.
+model ReviewCard {
+  id             String   @id @default(cuid())
+  userId         String
+  /// The analysed move this card came from.
+  moveAnalysisId String?
+  /// The repertoire recommendation this card trains, when it came from one.
+  repertoireNodeId String?
+  /// Position the player must find the move in (FEN before the mistake).
+  fenBefore      String
+  /// Normalized identity of `fenBefore` (board, side, castling, en passant).
+  /// Uniqueness uses this, so a transposition cannot create a second card.
+  positionKey    String
+  /// Engine's move in `fenBefore`, UCI.
+  bestMove       String
+  /// Principal variation in `fenBefore`, space-separated UCI.
+  pv             String?
+  dueAt          DateTime
+  /// Days until the next review.
+  interval       Int      @default(1)
+  /// SM-2 ease factor.
+  ease           Float    @default(2.5)
+  lapses         Int      @default(0)
+  reps           Int      @default(0)
+  /// Highest hint level revealed for the current attempt (0 = none, 1..2).
+  hintLevel      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moveAnalysis   MoveAnalysis?   @relation(fields: [moveAnalysisId], references: [id], onDelete: Cascade)
+  repertoireNode RepertoireNode? @relation(fields: [repertoireNodeId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, positionKey])
+  @@index([userId, dueAt])
+}
+
+/// One position in the player's repertoire, with the move to play there.
+/// Rebuilt from the reply's own games by `POST /api/repertoire/build`.
+model RepertoireNode {
+  id        String            @id @default(cuid())
+  userId    String
+  /// The colour the node is played by ('w' or 'b').
+  color     String
+  /// Position the move is played in.
+  fen       String
+  /// The recommended move in SAN.
+  san       String
+  /// How the recommendation was chosen.
+  source    RepertoireSource
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewCards ReviewCard[]
+
+  @@unique([userId, color, fen])
+  @@index([userId, color])
+}
+
+model ProgressSnapshot {
+  id        String   @id @default(cuid())
+  userId    String
+  date      DateTime @db.Date
+  rating    Int?
+  averageAccuracy Float?
+  blunderRate Float?
+  winRate   Float?
+  gamesPlayed Int @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId])
+}
+
+model CoachingGoal {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  description String?
+  status    GoalStatus @default(ACTIVE)
+  target    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Opening {
+  id      String @id @default(cuid())
+  eco     String?
+  name    String
+  /// Space-separated SAN moves from the start position.
+  moves   String
+  /// FEN after the line, derived with chess.js when imported.
+  fenAfter String?
+  /// `seed` for the hand-written detection lines, `lichess` for the imported
+  /// chess-openings book.
+  source  String @default("seed")
+
+  drills OpeningDrill[]
+
+  /// A repeated eco+name with a different move order is a real transposition,
+  /// so the move list is part of the identity.
+  @@unique([eco, name, moves])
+  @@index([name])
+}
+
+/// Per-user practice over one book opening, trained as either colour.
+/// Only the player's own moves are attempted; the opponent's book replies are
+/// applied by the server.
+model OpeningDrill {
+  id        String   @id @default(cuid())
+  userId    String
+  openingId String
+  /// The player's own moves attempted in this line.
+  attempts  Int      @default(0)
+  correct   Int      @default(0)
+  wrong     Int      @default(0)
+  /// Lines finished through their last book ply.
+  completed Int      @default(0)
+  lastTrainedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  opening Opening @relation(fields: [openingId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, openingId])
+  @@index([userId, lastTrainedAt])
+}
+
+/// A Lichess puzzle. `id` is the Lichess puzzle id.
+model Puzzle {
+  id          String   @id
+  /// Position *before* the opponent's setup move.
+  fen         String
+  /// Full solution as space-separated UCI; index 0 is the setup move.
+  moves       String
+  rating      Int
+  themes      String[]
+  gameUrl     String?
+  openingTags String[]
+  createdAt   DateTime @default(now())
+
+  attempts PuzzleAttempt[]
+  solveSessions PuzzleSolveSession[]
+
+  @@index([rating])
+}
+
+model PuzzleAttempt {
+  id         String   @id @default(cuid())
+  userId     String
+  puzzleId   String
+  /// True only for the attempt that finished the puzzle.
+  solved     Boolean
+  /// Wrong tries in the same attempt window before this row.
+  retries    Int      @default(0)
+  durationMs Int?
+  createdAt  DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  puzzle Puzzle @relation(fields: [puzzleId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([puzzleId])
+}
+
+/// One server-owned solve of one puzzle. Created by `GET /api/puzzles/next`,
+/// advanced by attempts, and terminal exactly once (solved or abandoned).
+model PuzzleSolveSession {
+  id          String   @id @default(cuid())
+  userId      String
+  puzzleId    String
+  status      PuzzleSessionStatus @default(ACTIVE)
+  startedAt   DateTime @default(now())
+  /// Set when the session becomes SOLVED or ABANDONED.
+  completedAt DateTime?
+  /// Index into the stored solution `steps` of the player's next move.
+  step        Int      @default(1)
+  wrongMoves  Int      @default(0)
+  /// Highest hint level revealed (0 = none, 1..3 progressive).
+  hintLevel   Int      @default(0)
+  /// Server-measured duration, set when the session ends.
+  durationMs  Int?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  puzzle Puzzle @relation(fields: [puzzleId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([userId, startedAt])
+  @@index([puzzleId])
+}
+
+/// Cached engine evaluation for a position (FEN + depth + engine build).
+/// Lets re-analysis of overlapping lines skip redundant Stockfish work.
+/// The engine build is part of the key: a Stockfish upgrade must not mix old
+/// and new scores inside one game.
+model EvalCache {
+  id       String   @id @default(cuid())
+  fen      String
+  depth    Int
+  /// Engine identity (`id name` from UCI); "unknown" before a handshake.
+  engineVersion String @default("unknown")
+  cp       Int?
+  mate     Int?
+  bestMove String?
+  pv       String?
+  /// How many MultiPV lines were searched. A one-line row is a cache miss when
+  /// a caller asks for the runner-up.
+  multiPv  Int      @default(1)
+  /// Second-best line, in the same side-to-move form as `cp`/`mate`.
+  secondBest String?
+  secondCp   Int?
+  secondMate Int?
+  createdAt DateTime @default(now())
+
+  @@unique([fen, depth, engineVersion])
+  @@index([fen])
+  @@index([createdAt])
+}
+
+/// A player the user can be matched against, learned from games already in
+/// their archive (their own account, or a rival's public games).
+/// Shared account secret for the recovery flow: a single-use, short-lived
+/// code that resets the password. Only its hash is stored.
+model PasswordRecovery {
+  id        String    @id @default(cuid())
+  userId    String
+  /// SHA-256 hex of the issued code; the code itself is never stored.
+  codeHash  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model PlayerProfile {
+  id        String   @id @default(cuid())
+  /// Owner of the bot; null for a profile every user may play.
+  userId    String?
+  /// Scope key: the owner id, or `shared` for a profile built once for all.
+  scope     String
+  /// Lower-cased username; the catalog id is `profile:<key>`.
+  key       String
+  /// Username as it appears in the games (case preserved for display).
+  username  String
+  /// Average rating from the sampled games, clamped to Stockfish's UCI_Elo.
+  rating    Int
+  gamesUsed Int
+  /// `[{ fen, san, count }]`, the player's first N plies.
+  openingTree Json
+  /// `{ opening: number[], middlegame: number[], endgame: number[] }` (sorted).
+  lossTable  Json
+  generatedAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([scope, key])
+  @@index([userId])
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+/// What an admin change did: a role change, a disable, a re-enable or a
+/// delete. The row is written in the same transaction as the change.
+enum AdminAction {
+  ROLE_CHANGED
+  DISABLED
+  ENABLED
+  /// The row was archived (`User.deletedAt` set) or restored.
+  ARCHIVED
+  RESTORED
+  /// A remove before archiving landed; kept so old rows stay readable.
+  DELETED
+}
+
+/// What a platform account is for: a linked account or a bot archive row.
+enum AccountPurpose {
+  SYNCED
+  BOT
+}
+
+/// What a run is for: the player's own game or a bot build over the archive.
+enum AnalysisOrigin {
+  GAME
+  BOT
+}
+
+enum Platform {
+  CHESS_COM
+  LICHESS
+}
+
+enum GameSource {
+  IMPORTED
+  MANUAL
+  LIVE
+}
+
+enum TimeClass {
+  BULLET
+  BLITZ
+  RAPID
+  CLASSICAL
+  CORRESPONDENCE
+  DAILY
+  ULTRA_BULLET
+  UNKNOWN
+}
+
+enum GameResult {
+  WIN
+  LOSS
+  DRAW
+  ABANDONED
+  TIMEOUT
+  FORFEIT
+  UNKNOWN
+}
+
+enum AnalysisStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  /// Stopped on purpose via the cancel endpoint (not an engine failure).
+  CANCELLED
+}
+
+enum MoveClassification {
+  BEST
+  EXCELLENT
+  GOOD
+  INACCURACY
+  MISTAKE
+  BLUNDER
+  /// The only move that keeps the game, judged from the engine's second line.
+  GREAT
+  BRILLIANT
+  BOOK
+}
+
+enum PuzzleSessionStatus {
+  ACTIVE
+  SOLVED
+  ABANDONED
+}
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  PAUSED
+  ABANDONED
+}
+
+enum RepertoireSource {
+  ENGINE
+  BEST_SCORING
+}

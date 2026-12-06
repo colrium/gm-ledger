@@ -1,8 +1,18 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { EngineController } from './engine.controller';
 import { EngineService } from './engine.service';
-import { EngineGateway } from './engine/engine.gateway';
+import { StockfishService } from './stockfish.service';
+import { EvalCacheMaintenanceService } from './eval-cache-maintenance.service';
 
 @Module({
-  providers: [EngineService, EngineGateway]
+  imports: [AuthModule],
+  controllers: [EngineController],
+  providers: [
+    StockfishService,
+    EngineService,
+    EvalCacheMaintenanceService,
+  ],
+  exports: [EngineService, StockfishService],
 })
 export class EngineModule {}

@@ -32,6 +32,12 @@ export interface MoveExplanationInput {
 	mateBefore?: number;
 	/** Mate distance from the side to move in `fenAfter` (the opponent). */
 	mateAfter?: number;
+	/** Runner-up move in `fenBefore`, UCI (the engine's second choice). */
+	secondBest?: string;
+	/** How much worse the runner-up is for the mover, in centipawns. */
+	secondCostCp?: number;
+	/** Material the mover gave up, in pawns (0 when nothing was given). */
+	materialGiven?: number;
 }
 
 interface ResolvedMove {
@@ -111,9 +117,15 @@ const CLASSIFICATION_LABEL: Record<MoveClassification, string> = {
 	INACCURACY: 'Inaccuracy',
 	MISTAKE: 'Mistake',
 	BLUNDER: 'Blunder',
+	GREAT: 'Great move',
 	BRILLIANT: 'Brilliant move',
 	BOOK: 'Book move',
 };
+
+/** Material in pawns, without a false precision for whole points. */
+function points(pawns: number): string {
+	return Number.isInteger(pawns) ? `${pawns}` : pawns.toFixed(1);
+}
 
 function pluralCentipawns(value: number): string {
 	return `${value} centipawn${value === 1 ? '' : 's'}`;
@@ -160,6 +172,30 @@ export function explainMove(input: MoveExplanationInput): string {
 		return `${label}. ${bestClause} ${input.san} costs ${pluralCentipawns(
 			loss,
 		)} and leaves you ${afterState} at ${signed(afterForMover)}.`;
+	}
+
+	if (input.classification === 'BRILLIANT') {
+		const runner = resolve(input.fenBefore, input.secondBest);
+		const runnerClause = runner
+			? ` The runner-up, ${runner.san}, was ${pluralCentipawns(
+					Math.max(0, input.secondCostCp ?? 0),
+				)} worse.`
+			: '';
+		return `Brilliant move. ${input.san} gives up ${points(
+			Math.max(0, input.materialGiven ?? 0),
+		)} points of material, and the engine still keeps you ${afterState} at ${signed(
+			afterForMover,
+		)}.${runnerClause}`;
+	}
+
+	if (input.classification === 'GREAT') {
+		const second = resolve(input.fenBefore, input.secondBest);
+		const runner = second ? `the next-best ${second.san}` : 'the next-best move';
+		return `Great move. ${input.san} was the only move that kept the game: ${runner} was ${pluralCentipawns(
+			Math.max(0, input.secondCostCp ?? 0),
+		)} worse, and the move keeps you ${afterState} at ${signed(
+			afterForMover,
+		)}.`;
 	}
 
 	if (input.classification === 'BEST' || input.classification === 'EXCELLENT') {

@@ -73,6 +73,63 @@ describe('explainMove', () => {
 		expect(text).toContain('delivers checkmate');
 	});
 
+	it('explains a brilliant sacrifice with the material and the runner-up', () => {
+		const before = position('e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5');
+		const after = position(
+			'e4',
+			'e5',
+			'Nf3',
+			'Nc6',
+			'Bc4',
+			'Bc5',
+			'Bxf7+',
+		);
+
+		const text = explainMove({
+			fenBefore: before,
+			fenAfter: after,
+			san: 'Bxf7+',
+			playedUci: 'c4f7',
+			bestMove: 'c4f7',
+			bestReply: 'e8f7',
+			evalBefore: 0.5,
+			evalAfter: 0.8,
+			centipawnLoss: 0,
+			classification: 'BRILLIANT',
+			secondBest: 'd2d4',
+			secondCostCp: 180,
+			materialGiven: 2,
+		});
+
+		expect(text).toContain('Brilliant move');
+		expect(text).toContain('gives up 2 points of material');
+		expect(text).toContain('d4');
+		expect(text).toContain('180 centipawns worse');
+	});
+
+	it('says why the only move was great', () => {
+		const before = position();
+		const after = position('e4');
+
+		const text = explainMove({
+			fenBefore: before,
+			fenAfter: after,
+			san: 'e4',
+			playedUci: 'e2e4',
+			bestMove: 'e2e4',
+			evalBefore: 0.2,
+			evalAfter: 0.2,
+			centipawnLoss: 0,
+			classification: 'GREAT',
+			secondBest: 'd2d4',
+			secondCostCp: 120,
+		});
+
+		expect(text).toContain('Great move');
+		expect(text).toContain('d4');
+		expect(text).toContain('120 centipawns worse');
+	});
+
 	it('keeps the wording honest when the position was already decided', () => {
 		const before = position('e4');
 		const after = position('e4', 'a6');

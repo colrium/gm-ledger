@@ -17,6 +17,14 @@ export interface EngineEvaluation {
 	pv?: string[]; // principal variation in UCI
 	/** Every MultiPV line, best first. Always present (length 1 for a normal search). */
 	lines?: EngineLine[];
+	/** How many lines this evaluation asked for (default 1). */
+	multiPv?: number;
+	/** Runner-up line's first move, when a two-line search was asked for. */
+	secondBest?: string;
+	/** Runner-up's score, in the same side-to-move form as `cp`. */
+	secondCp?: number;
+	/** Runner-up's mate distance, in the same form as `mate`. */
+	secondMate?: number;
 }
 
 /** One MultiPV line: its score and its first move (the candidate move). */

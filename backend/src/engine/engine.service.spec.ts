@@ -38,6 +38,191 @@ describe('EngineService (helpers, no engine required)', () => {
 		expect(service.classifyMove(300, 0.4, -2.6, 'w')).toBe('BLUNDER');
 	});
 
+	it('promotes a sound sacrifice to brilliant, not an equal trade', () => {
+		const move = { playedUci: 'c1g5', bestMove: 'c1g5' };
+		// A bishop given up, but the mover is still balanced afterwards.
+		expect(
+			service.classifyMove(0, 0.2, -0.1, 'w', {
+				...move,
+				materialDelta: -3,
+			}),
+		).toBe('BRILLIANT');
+		// An equal trade gives up nothing net.
+		expect(
+			service.classifyMove(0, 0.2, 0.1, 'w', {
+				...move,
+				materialDelta: 0,
+			}),
+		).toBe('BEST');
+		// A sacrifice that leaves the mover clearly worse is not sound.
+		expect(
+			service.classifyMove(0, 0.2, -1.2, 'w', {
+				...move,
+				materialDelta: -3,
+			}),
+		).toBe('BEST');
+	});
+
+	it('marks the only move that avoids a 100cp loss as great', () => {
+		const move = { playedUci: 'e2e4', bestMove: 'e2e4' };
+		// The runner-up is 140cp worse for the mover.
+		expect(
+			service.classifyMove(0, 0.2, 0.1, 'w', {
+				...move,
+				second: { cp: -120 },
+			}),
+		).toBe('GREAT');
+		// An 80cp gap is not "the only move".
+		expect(
+			service.classifyMove(0, 0.2, 0.1, 'w', {
+				...move,
+				second: { cp: -60 },
+			}),
+		).toBe('BEST');
+		// A position already decided is not great: nothing was saved.
+		expect(
+			service.classifyMove(0, 9, 9, 'w', {
+				...move,
+				second: { cp: -500 },
+			}),
+		).toBe('BEST');
+		// A move that is not the engine's first choice is never great.
+		expect(
+			service.classifyMove(0, 0.2, 0.1, 'w', {
+				playedUci: 'd2d4',
+				bestMove: 'e2e4',
+				second: { cp: -500 },
+			}),
+		).toBe('BEST');
+	});
+
+	it('reuses a cached row that already has the runner-up', async () => {
+		let searches = 0;
+		const stockfish = {
+			getWorkerCount: () => 1,
+			getEngineName: () => 'test-engine',
+			evaluate: async () => {
+				searches++;
+				return { depth: 10, cp: 0, bestMove: 'e2e4' };
+			},
+		};
+		const prisma = {
+			evalCache: {
+				findUnique: async () => ({
+					cp: 0,
+					mate: null,
+					bestMove: 'e2e4',
+					pv: 'e2e4 e7e5',
+					multiPv: 2,
+					secondBest: 'd2d4',
+					secondCp: -120,
+					secondMate: null,
+				}),
+				upsert: async () => ({}),
+			},
+		};
+		const service = new EngineService(
+			stockfish as never,
+			prisma as never,
+		);
+
+		const result = await service.analyseSanMoves(['e4'], 10);
+
+		expect(searches).toBe(0);
+		expect(result.moves[0].classification).toBe('GREAT');
+	});
+
+	it('re-searches an old one-line cache row when a runner-up is needed', async () => {
+		let searches = 0;
+		const stockfish = {
+			getWorkerCount: () => 1,
+			getEngineName: () => 'test-engine',
+			evaluate: async () => {
+				searches++;
+				return {
+					depth: 10,
+					cp: 20,
+					bestMove: 'e2e4',
+					lines: [
+						{ multipv: 1, cp: 20, move: 'e2e4' },
+						{ multipv: 2, cp: -120, move: 'd2d4' },
+					],
+				};
+			},
+		};
+		const upsert = jest.fn(async () => ({}));
+		const prisma = {
+			evalCache: {
+				findUnique: async () => ({
+					cp: 20,
+					mate: null,
+					bestMove: 'e2e4',
+					pv: 'e2e4 e7e5',
+					multiPv: 1,
+					secondBest: null,
+					secondCp: null,
+					secondMate: null,
+				}),
+				upsert,
+			},
+		};
+		const service = new EngineService(
+			stockfish as never,
+			prisma as never,
+		);
+
+		await service.analyseSanMoves(['e4'], 10);
+
+		expect(searches).toBe(2);
+		expect(upsert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				create: expect.objectContaining({
+					multiPv: 2,
+					secondBest: 'd2d4',
+					secondCp: -120,
+				}),
+			}),
+		);
+	});
+
+	it('keeps a live single-position read at one line', async () => {
+		const requested: number[] = [];
+		const stockfish = {
+			getWorkerCount: () => 1,
+			getEngineName: () => 'test-engine',
+			evaluate: async ({ multiPv }: { multiPv?: number }) => {
+				requested.push(multiPv ?? 1);
+				return {
+					depth: 10,
+					cp: 0,
+					bestMove: 'e2e4',
+					lines: [
+						{ multipv: 1, cp: 0, move: 'e2e4' },
+						{ multipv: 2, cp: -100, move: 'd2d4' },
+					],
+				};
+			},
+		};
+		const prisma = {
+			evalCache: {
+				findUnique: async () => null,
+				upsert: async () => ({}),
+			},
+		};
+		const service = new EngineService(
+			stockfish as never,
+			prisma as never,
+		);
+
+		const result = await service.evaluateFen(
+			'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+			10,
+		);
+
+		expect(requested).toEqual([1]);
+		expect(result.lines).toHaveLength(1);
+	});
+
 	it('converts side-to-move cp to white-centric pawns', () => {
 		expect(
 			service.toWhiteCentiPawns(

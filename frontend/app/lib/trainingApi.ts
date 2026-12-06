@@ -24,6 +24,24 @@ export interface BookOpeningDrill {
 	plies: number;
 }
 
+export interface BookOpeningOption {
+	id: string;
+	eco: string | null;
+	name: string;
+	/** SAN of the drill line, so two lines with one name can be told apart. */
+	moves: string[];
+	/** Plies in the book line this drill uses. */
+	plies: number;
+	/** How many of those plies are yours. */
+	yourMoves: number;
+}
+
+export interface BookOpeningPage {
+	items: BookOpeningOption[];
+	/** True when the search matched more rows than were scanned. */
+	truncated: boolean;
+}
+
 export interface BookOpeningAttempt {
 	correct: boolean;
 	/** The book move, revealed only after a wrong attempt. */
@@ -40,6 +58,8 @@ export interface TrainingLineSummary {
 	id: string;
 	eco: string | null;
 	name: string;
+	/** Plies in the line this drill uses, so the row can re-select it. */
+	plies: number;
 	attempts: number;
 	correct: number;
 	completed: number;
@@ -95,10 +115,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const trainingApi = {
-	next: (color: TrainingColor) =>
-		request<BookOpeningDrill>(
-			`/api/training/book-openings/next?color=${color}`,
-		),
+	next: (color: TrainingColor, openingId?: string) => {
+		const params = new URLSearchParams({ color });
+		if (openingId) params.set("openingId", openingId);
+		return request<BookOpeningDrill>(
+			`/api/training/book-openings/next?${params.toString()}`,
+		);
+	},
+
+	openings: (color: TrainingColor, q?: string) => {
+		const params = new URLSearchParams({ color });
+		if (q?.trim()) params.set("q", q.trim());
+		return request<BookOpeningPage>(
+			`/api/training/book-openings?${params.toString()}`,
+		);
+	},
 
 	attempt: (
 		openingId: string,

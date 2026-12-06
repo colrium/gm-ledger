@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	next: vi.fn(),
 	attempt: vi.fn(),
 	overview: vi.fn(),
+	openings: vi.fn(),
 }));
 
 vi.mock("@/app/lib/trainingApi", () => {
@@ -26,6 +27,7 @@ vi.mock("@/app/lib/trainingApi", () => {
 			next: mocks.next,
 			attempt: mocks.attempt,
 			overview: mocks.overview,
+			openings: mocks.openings,
 		},
 	};
 });
@@ -54,12 +56,43 @@ const OVERVIEW = {
 			id: "o1",
 			eco: "C20",
 			name: "King's Pawn Game",
+			plies: 3,
 			attempts: 4,
 			correct: 3,
 			completed: 1,
 			lastTrainedAt: "2026-12-05T00:00:00.000Z",
 		},
 	],
+};
+
+const OPENINGS = {
+	items: [
+		{
+			id: "o1",
+			eco: "C20",
+			name: "King's Pawn Game",
+			moves: ["e4", "e5", "Nf3"],
+			plies: 3,
+			yourMoves: 2,
+		},
+		{
+			id: "o2",
+			eco: "C60",
+			name: "Ruy Lopez",
+			moves: ["e4", "e5", "Bb5"],
+			plies: 3,
+			yourMoves: 2,
+		},
+		{
+			id: "o4",
+			eco: "C60",
+			name: "Ruy Lopez",
+			moves: ["e4", "e5", "Nf3", "Nc6"],
+			plies: 4,
+			yourMoves: 2,
+		},
+	],
+	truncated: false,
 };
 
 const fens = (moves: string[]) => {
@@ -102,8 +135,10 @@ describe("BookOpeningTrainer", () => {
 		mocks.next.mockReset();
 		mocks.attempt.mockReset();
 		mocks.overview.mockReset();
+		mocks.openings.mockReset();
 		mocks.next.mockResolvedValue(DRILL);
 		mocks.overview.mockResolvedValue(OVERVIEW);
+		mocks.openings.mockResolvedValue(OPENINGS);
 	});
 
 	it("advances through the opponent reply after the correct book move", async () => {
@@ -186,5 +221,113 @@ describe("BookOpeningTrainer", () => {
 			),
 		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+	});
+
+	it("trains the opening you choose from the search", async () => {
+		const user = userEvent.setup();
+		mocks.next.mockResolvedValue({
+			...DRILL,
+			id: "o2",
+			eco: "C60",
+			name: "Ruy Lopez",
+		});
+
+		render(<BookOpeningTrainer />);
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="e2"]')).toBeInTheDocument(),
+		);
+
+		await user.click(screen.getByRole("button", { name: "Choose" }));
+		expect(
+			await screen.findByRole("option", {
+				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",
+			}),
+		).toBeInTheDocument();
+		expect(screen.getByText("1. e4 e5 2. Bb5")).toBeInTheDocument();
+		expect(screen.getByText("1. e4 e5 2. Nf3 Nc6")).toBeInTheDocument();
+		expect(mocks.openings).toHaveBeenCalledWith("w", "");
+
+		await user.click(
+			screen.getByRole("option", {
+				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",
+			}),
+		);
+
+		await waitFor(() =>
+			expect(mocks.next).toHaveBeenLastCalledWith("w", "o2"),
+		);
+		expect(await screen.findByText("C60 Ruy Lopez")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Random" })).toBeInTheDocument();
+	});
+
+	it("trains a practised line again from Your practice", async () => {
+		const user = userEvent.setup();
+		mocks.overview.mockResolvedValue({
+			...OVERVIEW,
+			lines: [
+				{
+					id: "o9",
+					eco: "C60",
+					name: "Ruy Lopez",
+					plies: 5,
+					attempts: 2,
+					correct: 1,
+					completed: 0,
+					lastTrainedAt: null,
+				},
+			],
+		});
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+
+		await user.click(
+			screen.getByRole("button", { name: "Train Ruy Lopez again" }),
+		);
+
+		await waitFor(() =>
+			expect(mocks.next).toHaveBeenLastCalledWith("w", "o9"),
+		);
+		expect(await screen.findByText("C60 Ruy Lopez")).toBeInTheDocument();
+	});
+
+	it("searches the picker by name", async () => {
+		const user = userEvent.setup();
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+
+		await user.click(screen.getByRole("button", { name: "Choose" }));
+		await screen.findAllByRole("option", { name: /C60 Ruy Lopez/ });
+
+		await user.type(screen.getByLabelText("Search book openings"), "ruy");
+
+		await waitFor(() =>
+			expect(mocks.openings).toHaveBeenLastCalledWith("w", "ruy"),
+		);
+	});
+
+	it("clears a chosen opening back to a random line", async () => {
+		const user = userEvent.setup();
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+
+		await user.click(screen.getByRole("button", { name: "Choose" }));
+		await user.click(
+			await screen.findByRole("option", {
+				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",
+			}),
+		);
+		await waitFor(() =>
+			expect(mocks.next).toHaveBeenLastCalledWith("w", "o2"),
+		);
+
+		await user.click(screen.getByRole("button", { name: "Random" }));
+
+		await waitFor(() =>
+			expect(mocks.next).toHaveBeenLastCalledWith("w", undefined),
+		);
+		expect(screen.getByText("Any opening (random)")).toBeInTheDocument();
 	});
 });

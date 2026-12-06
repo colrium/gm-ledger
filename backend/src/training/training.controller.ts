@@ -9,6 +9,7 @@ import { Throttle } from '@nestjs/throttler';
 import { TrainingService } from './training.service';
 import {
   BookOpeningAttemptDto,
+  BookOpeningListQueryDto,
   BookOpeningNextQueryDto,
 } from './dto/training.dto';
 import type { AuthenticatedRequest } from '../auth/auth.guard';
@@ -20,18 +21,33 @@ import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 export class TrainingController {
   constructor(private readonly training: TrainingService) {}
 
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get('book-openings')
+  @ApiOperation({
+    summary: 'Book openings you can choose from',
+    description:
+      'Lines with a move for the colour, filtered by a name or ECO search. ' +
+      'Defaults to the first 20.',
+  })
+  @ApiResponse({ status: 200, description: '{ items, truncated }' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  openings(@Query() query: BookOpeningListQueryDto) {
+    return this.training.openings(query.color ?? 'w', query.q, query.limit);
+  }
+
   @Get('book-openings/next')
   @ApiOperation({
     summary: 'The next book opening to train',
     description:
       'Stops before your first move, so the move you must find is not in ' +
-      'the payload. The opponent replies are applied by the attempt.',
+      'the payload. Pass openingId to drill a chosen line, or omit it for a ' +
+      'random one. The opponent replies are applied by the attempt.',
   })
   @ApiResponse({ status: 200, description: 'Line, your colour, FEN' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 404, description: 'No book line for that colour', type: ErrorEnvelopeDto })
   next(@Query() query: BookOpeningNextQueryDto, @Req() req: AuthenticatedRequest) {
-    return this.training.next(req.user!.id, query.color ?? 'w');
+    return this.training.next(req.user!.id, query.color ?? 'w', query.openingId);
   }
 
   @Throttle({ default: { limit: 120, ttl: 60_000 } })

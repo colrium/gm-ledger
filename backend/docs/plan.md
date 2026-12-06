@@ -749,6 +749,17 @@ and blunder rate without scaling guesses.
   new weakness spec. No live DB was available in this pass, so the migration was
   not applied here; run `npx prisma migrate deploy` before starting the API.
 
+**Follow-up status** (2026-12-06): **still open**, deliberately not started in
+this handoff.
+- No per-move clock is stored (`MoveAnalysis` has no clock column), so
+  `isLossOnTime` still reads the termination reason and the time-trouble
+  weakness cannot measure remaining seconds. The data exists in chess.com PGNs
+  as `{[%clk 0:04:31]}` comments; Lichess imports rebuild PGNs without them.
+- The goal-outcome read does not exist. Next step: add a nullable
+  `MoveAnalysis.clockMs` filled while analysing from the stored PGN, then
+  `GET /api/goals/:id/outcome` comparing the goal's weakness metric before and
+after `createdAt`; frontend M8's "weakness improved" read consumes it.
+
 ---
 
 ## Milestone 10 — Live analysis control & move notes
@@ -2224,6 +2235,97 @@ to `BOT`, and deletes the review cards those games queued.
 
 ---
 
+## Milestone 32: Great and brilliant move classification (prerequisite for frontend M29d)
+
+Stored analysis can only say `BEST`/`EXCELLENT`/`GOOD`/`INACCURACY`/`MISTAKE`/
+`BLUNDER` even though the enum already has `BRILLIANT`. The review board can
+therefore never mark the two verdicts players expect beside them. A brilliant
+move is a sound sacrifice, and a great move is the only move that keeps the
+game: both are engine findings, so they belong on the server where the search
+runs, never inferred in the UI from centipawn loss or material alone.
+
+**Approach**: a whole-game run asks Stockfish for two lines (`multiPv: 2`; the
+single-position `evaluateFen` path stays at one line, so clicking around the
+review does not double every search). The runner-up answers "was there another
+move that kept the game?". `MoveClassification` gains `GREAT` (the database
+enum already has `BRILLIANT`), `EvalCache` gains `multiPv`, `secondBest`,
+`secondCp` and `secondMate`, and `evaluateCached` records them. A cached row
+with `multiPv < 2` is a miss when the caller asks for two lines, so it is
+re-searched and upgraded; a one-line caller still accepts any row. That keeps
+cached positions classifiable the same way on a later run, including a position
+with only one legal move (`multiPv` marks the two-line search even when
+`secondBest` is null).
+
+`classifyMove` keeps the centipawn buckets and the decided-position cap, then
+promotes only a best move:
+- `BRILLIANT`: the played move is the engine's first choice, the mover gives
+  up at least a minor piece (net material from `fenBefore` to `fenAfter`,
+  including captures and promotions, is at least 2 points against the mover),
+  and the mover is not losing after it (mover's `evalAfter` >= -0.5).
+- `GREAT`: the played move is the engine's first choice, the position is not
+  already decided (the mover's `evalBefore` is within ±4 pawns), and the
+  runner-up is at least 100cp worse for the mover: the only move that keeps
+  the game.
+
+Both lines are converted to the mover's perspective with the same sign rule
+as `evalAfter`, and mate scores are clamped to ±2000cp before comparison. A
+move that is already `MISTAKE` or `BLUNDER` is never promoted. `explainMove`
+gains a label and a sentence for both verdicts, so a stored `BRILLIANT` says
+why the sacrifice works, not just "Brilliant move".
+
+- [x] Prisma: add `GREAT` to `MoveClassification`; add `EvalCache.multiPv`
+      (default 1), `secondBest`, `secondCp`, `secondMate`; migration
+      `..._great_brilliant_moves`.
+- [x] `StockfishService.evaluate` already accepts `multiPv`; `evaluatePositions`
+      passes `multiPv: 2`; `evaluateCached(fen, depth, skipCache, multiPv)`
+      stores and returns the runner-up; a row with `multiPv < 2` is a cache
+      miss for a two-line request; `evaluateFen` stays at one line.
+- [x] `classifyMove(centipawnLoss, evalBefore, evalAfter, mover, evidence)`
+      with `evidence.second` and material delta; the `BRILLIANT` and `GREAT`
+      rules above; `MoveEval` keeps the second line only for the explanation.
+- [x] `move-explanation.ts`: labels for `GREAT`/`BRILLIANT` and a sacrifice
+      sentence grounded in the material given and the runner-up's cost.
+- [x] Specs: sound sacrifice is `BRILLIANT`; equal trade is not; only move
+      that avoids a 100cp loss is `GREAT`; already decided position is not
+      `GREAT`; a cached row with a runner-up is reused; an old one-line row
+      is re-searched; `evaluateFen` still asks for one line; explanation
+      says why.
+- [x] Checks: `npx prisma migrate dev`, `npm run build`, `npm run lint`,
+      `npm test`.
+
+**Acceptance**: analysing a game with a sound sacrifice stores a
+`BRILLIANT` move and explaining it names the sacrifice, a position where
+only one move avoids a 100cp loss stores `GREAT`, both survive the eval
+cache and a second run, and a plain best move stays `BEST`.
+
+**Notes** (2026-12-05, planning):
+
+- The two lines are only requested for whole-game runs. A live single-position
+  review has no runner-up, so it keeps the six classic classes; the board
+  only shows a verdict that is stored, never a live one.
+- Old completed runs keep their stored classes: no migration runs the engine
+  over the library. A re-run over the same game upgrades them.
+- Cost: a two-line search is slower than a one-line search, but game analysis
+  is already a background queue, and every distinct position is searched once
+  and cached.
+
+**Notes** (2026-12-05, implementation):
+
+- Migration `20261205153016_great_brilliant_moves` adds the enum value and the
+  four `EvalCache` columns. Existing rows default to `multiPv = 1`, so the next
+  whole-game run upgrades only the positions it touches.
+- `move-explanation.ts` prints the runner-up's SAN and measured cost, so a
+  stored verdict says why it was great or brilliant without a new search.
+- `engine.service.ts` computes the material delta from the two FENs with a fixed
+  piece table (king 0, pawn 1, minor 3, rook 5, queen 9) and includes captures
+  and promotions.
+- Checks: `npm run build`, `npm run lint` (one pre-existing `any` warning in
+  `auth.controller.spec.ts`), and `npx jest src/engine` (33/33). The
+  classification and explanation paths are covered by specs; no live game was
+  re-analysed in this pass.
+
+---
+
 ## Milestone 33: Book openings dataset
 
 Training starts with book openings, but the product has 53 hand-written
@@ -2348,3 +2450,13 @@ board, and the overview accuracy matches the stored attempts.
 **Notes** (2026-12-06): the live probe above exercised exactly this
 acceptance (both colours, nine misses, one advance, overview arithmetic).
 The frontend that consumes these routes is frontend M30.
+
+**Notes** (2026-12-06, choose your opening): `GET /api/training/book-openings`
+lists up to 20 drillable lines (`color`, `q`, `limit`) from a 400-row scan,
+skipping lines with no move for the colour, and `next` accepts `openingId` to
+drill a chosen line (400 when that colour has no move, 404 when the id is
+unknown). Specs cover the colour filter, the name/ECO search and both refusal
+paths; `nest build` 0, eslint 0, `npx jest src/training` 14/14. `overview` also
+returns `plies` per recent line so the client can re-select it without another
+lookup. Each picker option also returns its drill SAN line (`moves`), since
+`eco` and `name` alone repeat across transpositions.

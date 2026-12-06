@@ -8,8 +8,12 @@ import { PrismaService } from '../prisma/prisma.service';
 
 /** Longest drill line. Six moves each is enough for a book drill. */
 export const MAX_DRILL_PLIES = 12;
+/** Default page of openings offered by the picker. */
+export const OPENING_PICK_LIMIT = 20;
 const OVERVIEW_LINES = 8;
 const PICK_TRIES = 8;
+/** Rows scanned for one search before filtering by colour and taking a page. */
+const LIST_SCAN = 400;
 
 export type TrainingColor = 'w' | 'b';
 
@@ -43,6 +47,24 @@ export interface BookOpeningAttemptResult {
   plies: number;
 }
 
+export interface BookOpeningOption {
+  id: string;
+  eco: string | null;
+  name: string;
+  /** SAN of the drill line, so two lines with one name can be told apart. */
+  moves: string[];
+  /** Plies in the book line this drill uses. */
+  plies: number;
+  /** How many of those plies are yours. */
+  yourMoves: number;
+}
+
+export interface BookOpeningPage {
+  items: BookOpeningOption[];
+  /** True when the search matched more rows than were scanned. */
+  truncated: boolean;
+}
+
 export interface TrainingOverview {
   attempts: number;
   correct: number;
@@ -55,6 +77,8 @@ export interface TrainingOverview {
     id: string;
     eco: string | null;
     name: string;
+    /** Plies in the line this drill uses, so the client can re-select it. */
+    plies: number;
     attempts: number;
     correct: number;
     completed: number;
@@ -82,10 +106,29 @@ export class TrainingService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Pick a random book line and stop before your first move, so the client
-   * never receives the move it is about to be asked for.
+   * Stop a book line before your first move, so the client never receives the
+   * move it is about to be asked for. A chosen opening is used as asked; with
+   * none, a random line that has a move for the colour is picked.
    */
-  async next(userId: string, color: TrainingColor): Promise<BookOpeningDrill> {
+  async next(
+    userId: string,
+    color: TrainingColor,
+    openingId?: string,
+  ): Promise<BookOpeningDrill> {
+    if (openingId) {
+      const row = await this.prisma.opening.findUnique({
+        where: { id: openingId },
+      });
+      if (!row) throw new NotFoundException(`Opening ${openingId} not found`);
+      const drill = this.buildDrill(row, color);
+      if (!drill) {
+        throw new BadRequestException(
+          `That book line has no move for ${color === 'w' ? 'White' : 'Black'}`,
+        );
+      }
+      return drill;
+    }
+
     const total = await this.prisma.opening.count();
     if (total === 0) {
       throw new NotFoundException('No book openings are stored yet');
@@ -104,6 +147,40 @@ export class TrainingService {
     throw new NotFoundException(
       `No book line with a move for ${color === 'w' ? 'White' : 'Black'} was found`,
     );
+  }
+
+  /**
+   * Search the book for lines the picker can offer. Only lines with a move for
+   * the colour are listed, so a chosen drill always has something to find.
+   */
+  async openings(
+    color: TrainingColor,
+    search?: string,
+    limit: number = OPENING_PICK_LIMIT,
+  ): Promise<BookOpeningPage> {
+    const q = search?.trim();
+    const rows = await this.prisma.opening.findMany({
+      where: q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { eco: { startsWith: q.toUpperCase() } },
+            ],
+          }
+        : {},
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: LIST_SCAN,
+      select: { id: true, eco: true, name: true, moves: true },
+    });
+
+    const items: BookOpeningOption[] = [];
+    for (const row of rows) {
+      const option = this.buildOption(row, color);
+      if (!option) continue;
+      items.push(option);
+      if (items.length >= limit) break;
+    }
+    return { items, truncated: rows.length === LIST_SCAN };
   }
 
   /**
@@ -206,7 +283,11 @@ export class TrainingService {
         where,
         orderBy: [{ lastTrainedAt: 'desc' }, { id: 'asc' }],
         take: OVERVIEW_LINES,
-        include: { opening: { select: { id: true, eco: true, name: true } } },
+        include: {
+          opening: {
+            select: { id: true, eco: true, name: true, moves: true },
+          },
+        },
       }),
     ]);
 
@@ -224,12 +305,36 @@ export class TrainingService {
         id: row.opening.id,
         eco: row.opening.eco,
         name: row.opening.name,
+        plies: Math.min(
+          openingMoves(row.opening.moves).length,
+          MAX_DRILL_PLIES,
+        ),
         attempts: row.attempts,
         correct: row.correct,
         completed: row.completed,
         lastTrainedAt: row.lastTrainedAt,
       })),
     };
+  }
+
+  private buildOption(
+    row: { id: string; eco: string | null; name: string; moves: string },
+    color: TrainingColor,
+  ): BookOpeningOption | null {
+    const line = openingMoves(row.moves);
+    const plies = Math.min(line.length, MAX_DRILL_PLIES);
+    for (let i = 0; i < plies; i++) {
+      if (!isYourPly(i, color)) continue;
+      return {
+        id: row.id,
+        eco: row.eco,
+        name: row.name,
+        moves: line.slice(0, plies),
+        plies,
+        yourMoves: this.yourMoves(plies, color),
+      };
+    }
+    return null;
   }
 
   private buildDrill(

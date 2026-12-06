@@ -476,6 +476,13 @@ model EvalCache {
   mate     Int?
   bestMove String?
   pv       String?
+  /// How many MultiPV lines were searched. A one-line row is a cache miss when
+  /// a caller asks for the runner-up.
+  multiPv  Int      @default(1)
+  /// Second-best line, in the same side-to-move form as `cp`/`mate`.
+  secondBest String?
+  secondCp   Int?
+  secondMate Int?
   createdAt DateTime @default(now())
 
   @@unique([fen, depth, engineVersion])
@@ -604,6 +611,8 @@ enum MoveClassification {
   INACCURACY
   MISTAKE
   BLUNDER
+  /// The only move that keeps the game, judged from the engine's second line.
+  GREAT
   BRILLIANT
   BOOK
 }

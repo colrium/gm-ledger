@@ -8,6 +8,7 @@ import { mdiRefresh } from "@mdi/js";
 import {
 	Badge,
 	Button,
+	Input,
 	Message,
 	Panel,
 	PanelBody,
@@ -18,6 +19,8 @@ import {
 	TrainingApiError,
 	trainingApi,
 	type BookOpeningDrill,
+	type BookOpeningOption,
+	type BookOpeningPage,
 	type TrainingColor,
 	type TrainingOverview,
 } from "@/app/lib/trainingApi";
@@ -49,6 +52,22 @@ export function squaresForSan(fen: string, san: string): string[] {
 	}
 }
 
+/** "1. e4 e5 2. Nf3" for a SAN line, with move numbers kept honest. */
+function formatLine(moves: string[]): string {
+	const parts: string[] = [];
+	moves.forEach((san, ply) => {
+		if (ply % 2 === 0) parts.push(`${ply / 2 + 1}.`);
+		parts.push(san);
+	});
+	return parts.join(" ");
+}
+
+/** The fields a chosen line needs to show its label and survive a side switch. */
+type ChosenOpening = Pick<
+	BookOpeningOption,
+	"id" | "eco" | "name" | "plies"
+>;
+
 /** How many of the line's plies are yours. */
 function yourMovesPlayed(line: string[], color: TrainingColor): number {
 	return line.filter((_, i) => (i % 2 === 0) === (color === "w")).length;
@@ -76,6 +95,15 @@ export function BookOpeningTrainer() {
 	const [hintSquares, setHintSquares] = useState<string[]>([]);
 	const [wrongSquare, setWrongSquare] = useState<string | null>(null);
 	const [overview, setOverview] = useState<TrainingOverview | null>(null);
+	/** The line the user picked; null trains a random one. */
+	const [selected, setSelected] = useState<ChosenOpening | null>(null);
+	const [pickerOpen, setPickerOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	/** Null until the picker's search answers. */
+	const [optionsPage, setOptionsPage] = useState<BookOpeningPage | null>(null);
+	const [optionsLoading, setOptionsLoading] = useState(false);
+	const openingId = selected?.id ?? null;
+	const options = optionsPage?.items ?? [];
 	const wrongTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/** Drops replies for a line that is no longer on screen. */
 	const loadToken = useRef(0);
@@ -90,8 +118,7 @@ export function BookOpeningTrainer() {
 	}, []);
 
 	const load = useCallback(
-		(nextColor: TrainingColor) => {
-			let cancelled = false;
+		(nextColor: TrainingColor, nextOpeningId: string | null = null) => {
 			const token = ++loadToken.current;
 			setLoading(true);
 			setError(null);
@@ -104,15 +131,15 @@ export function BookOpeningTrainer() {
 			setWrongSquare(null);
 
 			trainingApi
-				.next(nextColor)
+				.next(nextColor, nextOpeningId ?? undefined)
 				.then((next) => {
-					if (cancelled || token !== loadToken.current) return;
+					if (token !== loadToken.current) return;
 					setDrill(next);
 					setLine(next.line);
 					setFen(next.fen);
 				})
 				.catch((err) => {
-					if (cancelled || token !== loadToken.current) return;
+					if (token !== loadToken.current) return;
 					setError(
 						err instanceof TrainingApiError
 							? err.message
@@ -120,18 +147,43 @@ export function BookOpeningTrainer() {
 					);
 				})
 				.finally(() => {
-					if (!cancelled) setLoading(false);
+					if (token === loadToken.current) setLoading(false);
 				});
 			refreshOverview();
-
-			return () => {
-				cancelled = true;
-			};
 		},
 		[refreshOverview],
 	);
 
-	useEffect(() => load(color), [color, load]);
+	useEffect(() => {
+		// load's token makes any older reply a no-op, so no cleanup is needed.
+		load(color, openingId);
+	}, [color, openingId, load]);
+
+	// Search the book for the picker, debounced so typing stays cheap.
+	useEffect(() => {
+		if (!pickerOpen) return;
+		let cancelled = false;
+		const timer = setTimeout(() => {
+			setOptionsLoading(true);
+			trainingApi
+				.openings(color, query)
+				.then((page) => {
+					if (cancelled) return;
+					setOptionsPage(page);
+				})
+				.catch(() => {
+					if (cancelled) return;
+					setOptionsPage(null);
+				})
+				.finally(() => {
+					if (!cancelled) setOptionsLoading(false);
+				});
+		}, 200);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	}, [pickerOpen, color, query]);
 
 	useEffect(
 		() => () => {
@@ -139,6 +191,17 @@ export function BookOpeningTrainer() {
 		},
 		[],
 	);
+
+	const chooseOpening = (option: BookOpeningOption) => {
+		setSelected(option);
+		setPickerOpen(false);
+	};
+
+	const chooseColor = (side: TrainingColor) => {
+		// A one-ply line has no move for Black, so do not carry it over.
+		if (side === "b" && selected && selected.plies < 2) setSelected(null);
+		setColor(side);
+	};
 
 	const flashWrong = (square: string) => {
 		setWrongSquare(square);
@@ -254,7 +317,7 @@ export function BookOpeningTrainer() {
 
 				<div className="flex flex-wrap items-center gap-2">
 					<Button
-						onClick={() => load(color)}
+						onClick={() => load(color, openingId)}
 						size="sm"
 						variant="secondary"
 						disabled={loading}
@@ -271,7 +334,7 @@ export function BookOpeningTrainer() {
 				{error && (
 					<div className="flex flex-wrap items-center gap-2">
 						<Message kind="err">{error}</Message>
-						<Button size="sm" onClick={() => load(color)}>
+						<Button size="sm" onClick={() => load(color, openingId)}>
 							Retry
 						</Button>
 					</div>
@@ -288,6 +351,104 @@ export function BookOpeningTrainer() {
 						Book openings
 					</PanelHeader>
 					<PanelBody className="flex flex-col gap-3">
+						<div className="flex flex-col gap-2">
+							<div className="flex items-center justify-between gap-2">
+								<div className="min-w-0">
+									<p className="text-[11px] font-medium text-dim">Opening</p>
+									<p className="truncate text-sm text-ink">
+										{selected
+											? `${selected.eco ? `${selected.eco} ` : ""}${selected.name}`
+											: "Any opening (random)"}
+									</p>
+								</div>
+								<div className="flex shrink-0 gap-1.5">
+									{selected && (
+										<Button
+											size="sm"
+											variant="ghost"
+											onClick={() => setSelected(null)}
+										>
+											Random
+										</Button>
+									)}
+									<Button
+										size="sm"
+										variant="secondary"
+										aria-expanded={pickerOpen}
+										aria-controls="opening-picker"
+										onClick={() => setPickerOpen((open) => !open)}
+									>
+										{pickerOpen ? "Close" : "Choose"}
+									</Button>
+								</div>
+							</div>
+							{pickerOpen && (
+								<div id="opening-picker" className="flex flex-col gap-2">
+									<Input
+										type="search"
+										value={query}
+										onChange={(event) => setQuery(event.target.value)}
+										placeholder="Search by name or ECO"
+										aria-label="Search book openings"
+										autoComplete="off"
+										className="h-8 text-xs"
+									/>
+									<ul
+										role="listbox"
+										aria-label="Book openings"
+										className="max-h-48 overflow-y-auto rounded-[3px] border border-seam"
+									>
+										{optionsLoading ? (
+											<li className="px-2.5 py-2 text-xs text-dim">
+												Searching…
+											</li>
+										) : options.length === 0 ? (
+											<li className="px-2.5 py-2 text-xs text-dim">
+												No opening matches that search.
+											</li>
+										) : (
+											options.map((option) => {
+												const active = openingId === option.id;
+												const line = formatLine(option.moves);
+												return (
+													<li key={option.id} role="none">
+														<button
+															type="button"
+															role="option"
+															aria-selected={active}
+															aria-label={`${option.eco ? `${option.eco} ` : ""}${option.name}: ${line}`}
+															onClick={() => chooseOpening(option)}
+															className={`flex w-full items-center justify-between gap-3 px-2.5 py-2 text-left text-xs transition-colors ${
+																active
+																	? "bg-raised text-ink"
+																	: "text-muted hover:bg-raised hover:text-ink"
+															}`}
+														>
+															<span className="min-w-0 flex-1">
+																<span className="block truncate">{option.name}</span>
+																<span className="mt-0.5 block break-words font-mono text-[11px] leading-relaxed text-dim">
+																	{line}
+																</span>
+															</span>
+															<span className="shrink-0 font-mono text-[11px] text-dim">
+																{option.yourMoves} of your moves
+															</span>
+														</button>
+													</li>
+												);
+											})
+										)}
+									</ul>
+									{optionsPage?.truncated && (
+										<p className="text-[11px] text-dim">
+											Showing the first matches. Type more of the name to narrow
+											it.
+										</p>
+									)}
+								</div>
+							)}
+						</div>
+
 						<div className="flex flex-wrap items-center gap-2">
 							<span className="text-[11px] font-medium text-dim">
 								Train as
@@ -303,7 +464,7 @@ export function BookOpeningTrainer() {
 										size="sm"
 										variant={color === side ? "primary" : "secondary"}
 										aria-pressed={color === side}
-										onClick={() => setColor(side)}
+										onClick={() => chooseColor(side)}
 									>
 										{colourName(side)}
 									</Button>
@@ -371,6 +532,11 @@ export function BookOpeningTrainer() {
 										</dd>
 									</div>
 								</dl>
+								{overview.lines.length > 0 && (
+									<p className="text-[11px] text-dim">
+										Pick a line to train it again.
+									</p>
+								)}
 								<ul className="divide-y divide-seam border-t border-seam">
 									{overview.lines.length === 0 ? (
 										<li className="py-3 text-xs text-dim">
@@ -378,16 +544,20 @@ export function BookOpeningTrainer() {
 										</li>
 									) : (
 										overview.lines.slice(0, 5).map((row) => (
-											<li
-												key={row.id}
-												className="flex items-center justify-between gap-3 py-2"
-											>
-												<span className="min-w-0 truncate text-xs text-ink">
-													{row.name}
-												</span>
-												<span className="shrink-0 font-mono text-[11px] text-dim">
-													{row.correct}/{row.attempts}
-												</span>
+											<li key={row.id}>
+												<button
+													type="button"
+													onClick={() => setSelected(row)}
+													aria-label={`Train ${row.name} again`}
+													className="flex w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none"
+												>
+													<span className="min-w-0 truncate text-xs text-ink">
+														{row.name}
+													</span>
+													<span className="shrink-0 font-mono text-[11px] text-dim">
+														{row.correct}/{row.attempts}
+													</span>
+												</button>
 											</li>
 										))
 									)}

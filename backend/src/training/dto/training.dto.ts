@@ -1,11 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 
 export class BookOpeningNextQueryDto {
@@ -17,6 +21,40 @@ export class BookOpeningNextQueryDto {
   @IsOptional()
   @IsIn(['w', 'b'])
   color?: 'w' | 'b';
+
+  @ApiPropertyOptional({
+    description:
+      'The opening to drill. Omit for a random line that has a move for the colour.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  openingId?: string;
+}
+
+export class BookOpeningListQueryDto {
+  @ApiPropertyOptional({
+    description: 'Only list lines with a move for this colour',
+    enum: ['w', 'b'],
+    default: 'w',
+  })
+  @IsOptional()
+  @IsIn(['w', 'b'])
+  color?: 'w' | 'b';
+
+  @ApiPropertyOptional({ description: 'Name or ECO prefix to search for' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  q?: string;
+
+  @ApiPropertyOptional({ description: 'Rows to return, 1 to 50', default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
 }
 
 export class BookOpeningAttemptDto {

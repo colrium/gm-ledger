@@ -16,6 +16,7 @@ function makeService(
     opening?: typeof OPENING | null;
     total?: number;
     drills?: Record<string, unknown>[];
+    openings?: Record<string, unknown>[];
   } = {},
 ) {
   const upsert = jest.fn().mockResolvedValue(undefined);
@@ -25,7 +26,8 @@ function makeService(
       findMany: jest
         .fn()
         .mockResolvedValue(
-          options.opening === null ? [] : [options.opening ?? OPENING],
+          options.openings ??
+            (options.opening === null ? [] : [options.opening ?? OPENING]),
         ),
       findUnique: jest
         .fn()
@@ -79,6 +81,79 @@ describe('TrainingService.next', () => {
     await expect(service.next('u1', 'b')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+});
+
+describe('TrainingService.next with a chosen opening', () => {
+  it('serves the picked line instead of a random one', async () => {
+    const { service, prisma } = makeService({
+      opening: {
+        ...OPENING,
+        id: 'picked',
+        name: 'Ruy Lopez',
+        moves: 'e4 e5 Nf3 Nc6 Bb5',
+      },
+    });
+    const drill = await service.next('u1', 'w', 'picked');
+
+    expect(prisma.opening.findUnique).toHaveBeenCalledWith({
+      where: { id: 'picked' },
+    });
+    expect(prisma.opening.findMany).not.toHaveBeenCalled();
+    expect(drill).toMatchObject({ id: 'picked', name: 'Ruy Lopez', line: [] });
+  });
+
+  it('refuses a line with no move for the chosen colour', async () => {
+    const { service } = makeService({ opening: { ...OPENING, moves: 'e4' } });
+    await expect(service.next('u1', 'b', 'o1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('reports an unknown opening', async () => {
+    const { service } = makeService({ opening: null });
+    await expect(service.next('u1', 'w', 'nope')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+});
+
+describe('TrainingService.openings', () => {
+  it('lists drillable lines for the colour and skips short ones', async () => {
+    const { service } = makeService({
+      openings: [
+        { ...OPENING, id: 'w1', name: 'One move only', moves: 'e4' },
+        { ...OPENING, id: 'w2', name: 'Two moves', moves: 'e4 e5' },
+      ],
+    });
+    const page = await service.openings('b');
+
+    expect(page.items.map((item) => item.id)).toEqual(['w2']);
+    expect(page.items[0]).toMatchObject({
+      plies: 2,
+      moves: ['e4', 'e5'],
+      yourMoves: 1,
+    });
+    expect(page.truncated).toBe(false);
+  });
+
+  it('searches names and ECO prefixes', async () => {
+    const { service, prisma } = makeService({ openings: [OPENING] });
+    const page = await service.openings('w', '  ruy  ', 10);
+
+    expect(prisma.opening.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [
+            { name: { contains: 'ruy', mode: 'insensitive' } },
+            { eco: { startsWith: 'RUY' } },
+          ],
+        },
+        take: 400,
+      }),
+    );
+    expect(page.items).toHaveLength(1);
+    expect(page.truncated).toBe(false);
   });
 });
 
@@ -173,7 +248,12 @@ describe('TrainingService.overview', () => {
           correct: 3,
           completed: 1,
           lastTrainedAt: new Date('2026-12-05T00:00:00.000Z'),
-          opening: { id: 'o1', eco: 'C20', name: "King's Pawn Game" },
+          opening: {
+            id: 'o1',
+            eco: 'C20',
+            name: "King's Pawn Game",
+            moves: 'e4 e5 Nf3',
+          },
         },
       ],
     });
@@ -190,6 +270,7 @@ describe('TrainingService.overview', () => {
     expect(overview.lines[0]).toMatchObject({
       id: 'o1',
       name: "King's Pawn Game",
+      plies: 3,
       attempts: 4,
     });
   });

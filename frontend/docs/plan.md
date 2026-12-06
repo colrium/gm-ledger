@@ -589,6 +589,11 @@ empty state still renders). Covered by a `coaching.test.ts` case that keeps the
 info hint and drops the matching weakness suggestion. Checks: `tsc` 0,
 eslint 0, vitest green for the touched files and the full suite.
 
+**Follow-up status** (2026-12-06): the "weakness improved" read is still open
+and waits on the goal-outcome endpoint listed in backend M9's follow-up. Until
+that lands, the goals list shows ACTIVE goals with the suggestion detail and no
+before/after comparison, so nothing on screen claims a goal worked.
+
 ---
 
 ## Next actions: 2026-11-28 (post-M5 review)
@@ -1747,6 +1752,13 @@ success; a detail row shows last login, counts and the audit trail.
 - Checks: `tsc` 0, `vitest` 16/16 across the admin page, drawer and
   account panel tests, and eslint 0 on the touched files.
 
+**Notes** (2026-12-06, browser check attempt): the admin page loaded as `admin`
+with the user table and stats, but the automation pass could not keep the delete
+dialog open long enough to type both handles (clicks on this production build
+intermittently navigate instead of opening the modal), so the item above stays
+unchecked. No user was deleted. The gating remains covered by the page and
+drawer tests.
+
 ---
 
 ## Milestone 27: Two-factor enrollment in Account (priority 9 of 12)
@@ -2044,3 +2056,15 @@ the attempts and accuracy the server stored.
   timeout, `next build` green.
 - Not checked: no completed Black line was played to its end in the browser;
   completion is covered by the component test.
+
+**Notes** (2026-12-06, choose your opening): the panel has an Opening row with
+Choose (a name/ECO search over colour-filtered lines) and Random (clears the
+choice). Picking a line loads it through `next?openingId=`, switching sides
+keeps it so the same opening can be drilled as Black, and a one-ply line is
+dropped when you switch to Black. Each row in "Your practice" is also a
+button that re-selects that opening and reloads it, so repeating a line needs
+no search. Picker rows also show the SAN line with move numbers ("1. e4 e5
+2. Bb5"), so two lines that share a name and ECO are distinguishable on screen
+and in their accessible name. Component tests 8/8 cover selecting from the
+picker, searching, clearing and re-training a practised line; `tsc` 0 and
+eslint 0.

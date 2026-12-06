@@ -1,7 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Chess } from 'chess.js';
 import type { PieceSymbol } from 'chess.js';
-import { StockfishService, type EngineEvaluation } from './stockfish.service';
+import {
+	StockfishService,
+	type EngineEvaluation,
+	type EngineLine,
+} from './stockfish.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AnalysisCancelledError } from '../common/analysis-cancelled.error';
 import { explainMove } from './move-explanation';
@@ -24,6 +28,16 @@ export interface MoveEval {
 	classification: MoveClassification;
 	/** Stored, engine-grounded note shown in the review panel. */
 	explanation: string;
+}
+
+/** Extra evidence used to promote a best move to GREAT or BRILLIANT. */
+export interface MoveEvidence {
+	/** The engine's runner-up line in `fenBefore`, side-to-move values. */
+	second?: { move?: string; cp?: number; mate?: number };
+	/** Net material change for the mover, in pawns (negative = gave up). */
+	materialDelta?: number;
+	playedUci?: string;
+	bestMove?: string;
 }
 
 export interface PgnAnalysisResult {
@@ -60,7 +74,17 @@ export class EngineService {
 
 	/** Evaluate a single FEN position from the side-to-move's perspective. */
 	async evaluateFen(fen: string, depth = 18): Promise<EngineEvaluation> {
-		return this.evaluateCached(fen, depth);
+		const result = await this.evaluateCached(fen, depth, false, 1);
+		// A live single-position read has no runner-up: always answer one line,
+		// even if the cache row was upgraded by a whole-game two-line search.
+		return {
+			depth: result.depth,
+			cp: result.cp,
+			mate: result.mate,
+			bestMove: result.bestMove,
+			pv: result.pv,
+			lines: result.lines?.slice(0, 1),
+		};
 	}
 
 	/**
@@ -124,6 +148,7 @@ export class EngineService {
 			options.skipCache,
 			options.signal,
 			(done) => options.onProgress?.(done, sanMoves.length),
+			2,
 		);
 
 		const moves: MoveEval[] = [];
@@ -137,12 +162,35 @@ export class EngineService {
 			const sign = mover === 'w' ? 1 : -1;
 			const lossRaw = (evalBefore - evalAfter) * sign * 100;
 			const centipawnLoss = Math.max(0, Math.round(lossRaw));
+			const materialDelta = this.materialDelta(
+				fenBefore,
+				fens[ply + 1],
+				mover,
+			);
+			const second =
+				before.secondCp !== undefined || before.secondMate !== undefined
+					? {
+							...(before.secondBest ? { move: before.secondBest } : {}),
+							...(before.secondCp !== undefined
+								? { cp: before.secondCp }
+								: {}),
+							...(before.secondMate !== undefined
+								? { mate: before.secondMate }
+								: {}),
+						}
+					: undefined;
 
 			const classification = this.classifyMove(
 				centipawnLoss,
 				evalBefore,
 				evalAfter,
 				mover,
+				{
+					second,
+					materialDelta,
+					playedUci: played[ply] ?? '',
+					bestMove: before.bestMove,
+				},
 			);
 
 			moves.push({
@@ -171,6 +219,13 @@ export class EngineService {
 					classification,
 					mateBefore: before.mate,
 					mateAfter: after.mate,
+					secondBest: before.secondBest,
+					secondCostCp: this.runnerUpCost(
+						{ cp: before.secondCp, mate: before.secondMate },
+						evalBefore,
+						mover,
+					),
+					materialGiven: Math.max(0, -materialDelta),
 				}),
 			});
 		}
@@ -214,6 +269,7 @@ export class EngineService {
 		evalBefore: number,
 		evalAfter: number,
 		mover: 'w' | 'b',
+		evidence: MoveEvidence = {},
 	): MoveClassification {
 		const sign = mover === 'w' ? 1 : -1;
 		const before = evalBefore * sign;
@@ -227,9 +283,83 @@ export class EngineService {
 			((before >= DECIDED && after >= DECIDED) ||
 				(before <= -DECIDED && after <= -DECIDED));
 		const severity = this.lossSeverity(centipawnLoss);
-		return stillDecided
+		const capped = stillDecided
 			? this.minSeverity(severity, 'INACCURACY')
 			: severity;
+		// Only the engine's own first choice can be brilliant or great: a move
+		// that lost centipawns is already judged by the buckets above.
+		if (capped !== 'BEST') return capped;
+		const playedBest =
+			!!evidence.playedUci &&
+			!!evidence.bestMove &&
+			evidence.playedUci === evidence.bestMove;
+		if (!playedBest) return capped;
+
+		// A sound sacrifice: material given up, and still not worse afterwards.
+		const materialGiven = -(evidence.materialDelta ?? 0);
+		if (materialGiven >= 2 && after >= -0.5) return 'BRILLIANT';
+
+		// The only move that keeps the game: the runner-up is at least a pawn
+		// worse, and the position was not already decided before the move.
+		const runnerUp = this.runnerUpCost(evidence.second, evalBefore, mover);
+		if (Math.abs(before) <= DECIDED && runnerUp >= 100) return 'GREAT';
+
+		return capped;
+	}
+
+	/**
+	 * How much worse the engine's runner-up line is for the mover, in
+	 * centipawns. Mate scores are clamped to ±2000 so they compare with cp.
+	 */
+	private runnerUpCost(
+		second: { cp?: number; mate?: number } | undefined,
+		evalBefore: number,
+		mover: 'w' | 'b',
+	): number {
+		if (!second || (second.cp === undefined && second.mate === undefined)) {
+			return 0;
+		}
+		const sign = mover === 'w' ? 1 : -1;
+		const best = Math.round(evalBefore * sign * 100);
+		const runnerUp =
+			second.mate !== undefined
+				? second.mate > 0
+					? 2000
+					: -2000
+				: (second.cp ?? 0);
+		return Math.max(0, best - runnerUp);
+	}
+
+	/**
+	 * Net material change for the mover, in pawns, from the board before and
+	 * after the move. Captures and promotions are included, so a sacrifice is a
+	 * negative number. The FEN gives all the evidence; no extra board read.
+	 */
+	private materialDelta(
+		fenBefore: string,
+		fenAfter: string,
+		mover: 'w' | 'b',
+	): number {
+		const value: Record<string, number> = {
+			p: 1,
+			n: 3,
+			b: 3,
+			r: 5,
+			q: 9,
+			k: 0,
+		};
+		const whiteScore = (fen: string): number => {
+			let total = 0;
+			for (const piece of fen.split(' ')[0]) {
+				const lower = piece.toLowerCase();
+				const points = value[lower];
+				if (!points) continue;
+				total += piece === lower ? -points : points;
+			}
+			return total;
+		};
+		const delta = whiteScore(fenAfter) - whiteScore(fenBefore);
+		return mover === 'w' ? delta : -delta;
 	}
 
 	/** Plain centipawn-loss buckets, before any position context. */
@@ -249,6 +379,8 @@ export class EngineService {
 	): MoveClassification {
 		const order: MoveClassification[] = [
 			'BEST',
+			'GREAT',
+			'BRILLIANT',
 			'EXCELLENT',
 			'GOOD',
 			'INACCURACY',
@@ -304,6 +436,7 @@ export class EngineService {
 		skipCache = false,
 		signal?: AbortSignal,
 		onProgress?: (done: number) => void,
+		multiPv = 1,
 	): Promise<Map<string, EngineEvaluation & { fromCache?: boolean }>> {
 		// Key by the position, not the full FEN: a repetition has the same board,
 		// side, castling and en-passant state but a different move counter. The
@@ -322,7 +455,7 @@ export class EngineService {
 			const batch = unique.slice(start, start + parallelism);
 			const results = await Promise.all(
 				batch.map(([, fen]) =>
-					this.evaluateCached(fen, depth, skipCache),
+					this.evaluateCached(fen, depth, skipCache, multiPv),
 				),
 			);
 			batch.forEach(([key], i) => evaluations.set(key, results[i]));
@@ -384,11 +517,17 @@ export class EngineService {
 	 * Evaluate with EvalCache lookup. Cached rows store side-to-move cp/mate
 	 * exactly as Stockfish reported them, keyed by engine build so an upgrade
 	 * cannot serve an old build's score inside a new run.
+	 *
+	 * `multiPv` is part of the request: a row searched with one line cannot
+	 * answer "what was the runner-up?", so a two-line request re-searches and
+	 * upgrades it. A one-line request accepts any row, including an upgraded
+	 * one, and simply ignores the extra line.
 	 */
 	private async evaluateCached(
 		fen: string,
 		depth: number,
 		skipCache = false,
+		multiPv = 1,
 	): Promise<EngineEvaluation & { fromCache?: boolean }> {
 		const engineVersion = this.engineVersion();
 		if (!skipCache) {
@@ -398,13 +537,45 @@ export class EngineService {
 						fen_depth_engineVersion: { fen, depth, engineVersion },
 					},
 				});
-				if (cached) {
+				if (cached && cached.multiPv >= multiPv) {
+					const lines: EngineLine[] = [
+						{
+							multipv: 1,
+							...(cached.cp !== null ? { cp: cached.cp } : {}),
+							...(cached.mate !== null ? { mate: cached.mate } : {}),
+							...(cached.bestMove
+								? { move: cached.bestMove }
+								: {}),
+							...(cached.pv
+								? { pv: cached.pv.split(' ') }
+								: {}),
+						},
+					];
+					if (cached.secondCp !== null || cached.secondMate !== null) {
+						lines.push({
+							multipv: 2,
+							...(cached.secondCp !== null
+								? { cp: cached.secondCp }
+								: {}),
+							...(cached.secondMate !== null
+								? { mate: cached.secondMate }
+								: {}),
+							...(cached.secondBest
+								? { move: cached.secondBest }
+								: {}),
+						});
+					}
 					return {
 						depth,
 						cp: cached.cp ?? undefined,
 						mate: cached.mate ?? undefined,
 						bestMove: cached.bestMove ?? undefined,
 						pv: cached.pv ? cached.pv.split(' ') : undefined,
+						lines,
+						multiPv: cached.multiPv,
+						secondBest: cached.secondBest ?? undefined,
+						secondCp: cached.secondCp ?? undefined,
+						secondMate: cached.secondMate ?? undefined,
 						fromCache: true,
 					};
 				}
@@ -416,7 +587,8 @@ export class EngineService {
 			}
 		}
 
-		const fresh = await this.stockfish.evaluate({ fen, depth });
+		const fresh = await this.stockfish.evaluate({ fen, depth, multiPv });
+		const second = fresh.lines?.find((line) => line.multipv === 2);
 
 		try {
 			await this.prisma.evalCache.upsert({
@@ -431,12 +603,20 @@ export class EngineService {
 					mate: fresh.mate,
 					bestMove: fresh.bestMove,
 					pv: fresh.pv?.join(' '),
+					multiPv,
+					secondBest: second?.move,
+					secondCp: second?.cp,
+					secondMate: second?.mate,
 				},
 				update: {
 					cp: fresh.cp,
 					mate: fresh.mate,
 					bestMove: fresh.bestMove,
 					pv: fresh.pv?.join(' '),
+					multiPv,
+					secondBest: second?.move,
+					secondCp: second?.cp,
+					secondMate: second?.mate,
 				},
 			});
 		} catch (err) {
@@ -444,7 +624,13 @@ export class EngineService {
 				`EvalCache store failed: ${(err as Error).message}`,
 			);
 		}
-		return fresh;
+		return {
+			...fresh,
+			multiPv,
+			secondBest: second?.move,
+			secondCp: second?.cp,
+			secondMate: second?.mate,
+		};
 	}
 
 	/** Extract SAN move list from a PGN string. */

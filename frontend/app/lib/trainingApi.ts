@@ -42,6 +42,16 @@ export interface BookOpeningPage {
 	truncated: boolean;
 }
 
+export type OpeningGroupBy = "family" | "eco";
+
+export interface BookOpeningFamily {
+	/** Family name, or ECO code when grouping by ECO. */
+	key: string;
+	name: string;
+	/** Drillable lines in this group for the colour asked for. */
+	count: number;
+}
+
 export interface BookOpeningAttempt {
 	correct: boolean;
 	/** The book move, revealed only after a wrong attempt. */
@@ -128,6 +138,13 @@ export const trainingApi = {
 		if (q?.trim()) params.set("q", q.trim());
 		return request<BookOpeningPage>(
 			`/api/training/book-openings?${params.toString()}`,
+		);
+	},
+
+	families: (color: TrainingColor, by: OpeningGroupBy = "family") => {
+		const params = new URLSearchParams({ color, by });
+		return request<BookOpeningFamily[]>(
+			`/api/training/book-openings/families?${params.toString()}`,
 		);
 	},
 

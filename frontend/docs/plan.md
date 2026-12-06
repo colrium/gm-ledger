@@ -2065,6 +2065,9 @@ dropped when you switch to Black. Each row in "Your practice" is also a
 button that re-selects that opening and reloads it, so repeating a line needs
 no search. Picker rows also show the SAN line with move numbers ("1. e4 e5
 2. Bb5"), so two lines that share a name and ECO are distinguishable on screen
-and in their accessible name. Component tests 8/8 cover selecting from the
-picker, searching, clearing and re-training a practised line; `tsc` 0 and
-eslint 0.
+and in their accessible name. With the search empty the picker browses
+families grouped by name prefix or by ECO code, each with a line count for
+the current colour; opening a family lists its lines, and a Families button
+returns to the list. Typing still searches the whole book. Component tests
+9/9 cover browsing, ECO grouping, selecting from the picker, searching,
+clearing and re-training a practised line; `tsc` 0 and eslint 0.

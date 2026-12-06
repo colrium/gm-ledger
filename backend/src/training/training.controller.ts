@@ -9,6 +9,7 @@ import { Throttle } from '@nestjs/throttler';
 import { TrainingService } from './training.service';
 import {
   BookOpeningAttemptDto,
+  BookOpeningFamilyQueryDto,
   BookOpeningListQueryDto,
   BookOpeningNextQueryDto,
 } from './dto/training.dto';
@@ -33,6 +34,20 @@ export class TrainingController {
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   openings(@Query() query: BookOpeningListQueryDto) {
     return this.training.openings(query.color ?? 'w', query.q, query.limit);
+  }
+
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get('book-openings/families')
+  @ApiOperation({
+    summary: 'Opening families with line counts',
+    description:
+      'Groups the book by the name before the colon, or by ECO code. ' +
+      'Counts only include lines that have a move for the colour.',
+  })
+  @ApiResponse({ status: 200, description: 'Family name/code with a count' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  families(@Query() query: BookOpeningFamilyQueryDto) {
+    return this.training.families(query.color ?? 'w', query.by);
   }
 
   @Get('book-openings/next')

@@ -57,6 +57,26 @@ export class BookOpeningListQueryDto {
   limit?: number;
 }
 
+export class BookOpeningFamilyQueryDto {
+  @ApiPropertyOptional({
+    description: 'Only count lines with a move for this colour',
+    enum: ['w', 'b'],
+    default: 'w',
+  })
+  @IsOptional()
+  @IsIn(['w', 'b'])
+  color?: 'w' | 'b';
+
+  @ApiPropertyOptional({
+    description: 'Group by name family or by ECO code',
+    enum: ['family', 'eco'],
+    default: 'family',
+  })
+  @IsOptional()
+  @IsIn(['family', 'eco'])
+  by?: 'family' | 'eco';
+}
+
 export class BookOpeningAttemptDto {
   @ApiProperty({ description: 'The colour you are training', enum: ['w', 'b'] })
   @IsIn(['w', 'b'])

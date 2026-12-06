@@ -157,6 +157,59 @@ describe('TrainingService.openings', () => {
   });
 });
 
+describe('TrainingService.families', () => {
+  it('groups by the name before the colon for the colour asked for', async () => {
+    const { service } = makeService({
+      openings: [
+        {
+          ...OPENING,
+          id: 'a',
+          eco: 'B20',
+          name: 'Sicilian Defense: A',
+          moves: 'e4 c5',
+        },
+        {
+          ...OPENING,
+          id: 'b',
+          eco: 'B21',
+          name: 'Sicilian Defense: B',
+          moves: 'e4 c5 d4',
+        },
+        { ...OPENING, id: 'c', name: "King's Pawn Game", moves: 'e4' },
+      ],
+    });
+
+    const families = await service.families('b');
+
+    expect(families).toEqual([
+      { key: 'Sicilian Defense', name: 'Sicilian Defense', count: 2 },
+    ]);
+  });
+
+  it('groups by ECO code when asked', async () => {
+    const { service } = makeService({
+      openings: [
+        { ...OPENING, id: 'a', eco: 'C60', name: 'Ruy Lopez', moves: 'e4 e5' },
+        {
+          ...OPENING,
+          id: 'b',
+          eco: 'C60',
+          name: 'Ruy Lopez: Alapin',
+          moves: 'e4 e5 Nf3',
+        },
+        { ...OPENING, id: 'c', eco: 'C20', name: 'King\'s Pawn', moves: 'e4 e5' },
+      ],
+    });
+
+    const families = await service.families('w', 'eco');
+
+    expect(families).toEqual([
+      { key: 'C60', name: 'C60', count: 2 },
+      { key: 'C20', name: 'C20', count: 1 },
+    ]);
+  });
+});
+
 describe('TrainingService.attempt', () => {
   it('advances through the opponent reply after the correct move', async () => {
     const { service, upsert } = makeService();

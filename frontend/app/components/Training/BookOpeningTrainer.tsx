@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess, type Square } from "chess.js";
 import { Chessboard } from "../Chessboard/Chessboard";
 import Icon from "@mdi/react";
-import { mdiRefresh } from "@mdi/js";
+import { mdiChevronLeft, mdiRefresh } from "@mdi/js";
 import {
 	Badge,
 	Button,
@@ -19,6 +19,7 @@ import {
 	TrainingApiError,
 	trainingApi,
 	type BookOpeningDrill,
+	type BookOpeningFamily,
 	type BookOpeningOption,
 	type BookOpeningPage,
 	type TrainingColor,
@@ -101,7 +102,11 @@ export function BookOpeningTrainer() {
 	const [query, setQuery] = useState("");
 	/** Null until the picker's search answers. */
 	const [optionsPage, setOptionsPage] = useState<BookOpeningPage | null>(null);
-	const [optionsLoading, setOptionsLoading] = useState(false);
+	/** Families shown while the search is empty and no family is open. */
+	const [families, setFamilies] = useState<BookOpeningFamily[]>([]);
+	const [browseBy, setBrowseBy] = useState<"family" | "eco">("family");
+	const [family, setFamily] = useState<BookOpeningFamily | null>(null);
+	const [listLoading, setListLoading] = useState(false);
 	const openingId = selected?.id ?? null;
 	const options = optionsPage?.items ?? [];
 	const wrongTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -159,14 +164,35 @@ export function BookOpeningTrainer() {
 		load(color, openingId);
 	}, [color, openingId, load]);
 
-	// Search the book for the picker, debounced so typing stays cheap.
+	// With nothing typed the picker browses families; a search or an open
+	// family lists lines. The search stays debounced so typing is cheap.
 	useEffect(() => {
 		if (!pickerOpen) return;
 		let cancelled = false;
-		const timer = setTimeout(() => {
-			setOptionsLoading(true);
+		const q = query.trim() || family?.key;
+
+		if (!q) {
+			setListLoading(true);
 			trainingApi
-				.openings(color, query)
+				.families(color, browseBy)
+				.then((items) => {
+					if (!cancelled) setFamilies(items);
+				})
+				.catch(() => {
+					if (!cancelled) setFamilies([]);
+				})
+				.finally(() => {
+					if (!cancelled) setListLoading(false);
+				});
+			return () => {
+				cancelled = true;
+			};
+		}
+
+		const timer = setTimeout(() => {
+			setListLoading(true);
+			trainingApi
+				.openings(color, q)
 				.then((page) => {
 					if (cancelled) return;
 					setOptionsPage(page);
@@ -176,14 +202,14 @@ export function BookOpeningTrainer() {
 					setOptionsPage(null);
 				})
 				.finally(() => {
-					if (!cancelled) setOptionsLoading(false);
+					if (!cancelled) setListLoading(false);
 				});
 		}, 200);
 		return () => {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [pickerOpen, color, query]);
+	}, [pickerOpen, color, query, family, browseBy]);
 
 	useEffect(
 		() => () => {
@@ -200,6 +226,8 @@ export function BookOpeningTrainer() {
 	const chooseColor = (side: TrainingColor) => {
 		// A one-ply line has no move for Black, so do not carry it over.
 		if (side === "b" && selected && selected.plies < 2) setSelected(null);
+		// Family counts are per colour, so start again at the family list.
+		setFamily(null);
 		setColor(side);
 	};
 
@@ -387,18 +415,106 @@ export function BookOpeningTrainer() {
 									<Input
 										type="search"
 										value={query}
-										onChange={(event) => setQuery(event.target.value)}
+										onChange={(event) => {
+											setQuery(event.target.value);
+											setFamily(null);
+										}}
 										placeholder="Search by name or ECO"
 										aria-label="Search book openings"
 										autoComplete="off"
 										className="h-8 text-xs"
 									/>
-									<ul
-										role="listbox"
-										aria-label="Book openings"
-										className="max-h-48 overflow-y-auto rounded-[3px] border border-seam"
-									>
-										{optionsLoading ? (
+									{query.trim() === "" && !family ? (
+										<>
+											<div className="flex items-center justify-between gap-2">
+												<span className="text-[11px] font-medium text-dim">
+													Browse
+												</span>
+												<div
+													role="group"
+													aria-label="Group openings by"
+													className="flex gap-1"
+												>
+													{(["family", "eco"] as const).map((axis) => (
+														<Button
+															key={axis}
+															size="sm"
+															variant={browseBy === axis ? "primary" : "secondary"}
+															aria-pressed={browseBy === axis}
+															onClick={() => {
+																setBrowseBy(axis);
+																setFamily(null);
+															}}
+														>
+															{axis === "family" ? "Name" : "ECO"}
+														</Button>
+													))}
+												</div>
+											</div>
+											<ul
+												aria-label="Opening families"
+												className="max-h-48 overflow-y-auto rounded-[3px] border border-seam"
+											>
+												{listLoading ? (
+													<li className="px-2.5 py-2 text-xs text-dim">
+														Loading families…
+													</li>
+												) : families.length === 0 ? (
+													<li className="px-2.5 py-2 text-xs text-dim">
+														No opening families found.
+													</li>
+												) : (
+													families.map((item) => (
+														<li
+															key={item.key}
+															className="border-b border-seam last:border-b-0"
+														>
+															<button
+																type="button"
+																onClick={() => setFamily(item)}
+																aria-label={`${item.name}, ${item.count} ${item.count === 1 ? "line" : "lines"}`}
+																className="flex w-full items-center justify-between gap-3 px-2.5 py-2 text-left text-xs text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:bg-raised focus-visible:text-ink focus-visible:outline-none"
+															>
+																<span className="min-w-0 truncate">
+																	{item.name}
+																</span>
+																<span className="shrink-0 font-mono text-[11px] text-dim">
+																	{item.count}
+																</span>
+															</button>
+														</li>
+													))
+												)}
+											</ul>
+										</>
+									) : (
+										<>
+											{family && (
+												<div className="flex items-center justify-between gap-2">
+													<Button
+														size="sm"
+														variant="ghost"
+														onClick={() => setFamily(null)}
+													>
+														<Icon
+															path={mdiChevronLeft}
+															size="0.875rem"
+															className="shrink-0"
+														/>
+														Families
+													</Button>
+													<span className="min-w-0 truncate text-[11px] text-dim">
+														{family.name}, {family.count}{" "}
+														{family.count === 1 ? "line" : "lines"}
+													</span>
+												</div>
+											)}
+											<ul
+												role="listbox"
+												aria-label="Book openings"
+												className="max-h-48 overflow-y-auto rounded-[3px] border border-seam"
+											>
+										{listLoading ? (
 											<li className="px-2.5 py-2 text-xs text-dim">
 												Searching…
 											</li>
@@ -438,12 +554,15 @@ export function BookOpeningTrainer() {
 												);
 											})
 										)}
-									</ul>
-									{optionsPage?.truncated && (
-										<p className="text-[11px] text-dim">
-											Showing the first matches. Type more of the name to narrow
-											it.
-										</p>
+																			</ul>
+										{optionsPage?.truncated && (
+											<p className="text-[11px] text-dim">
+												{family
+													? "Showing the first lines in this family."
+													: "Showing the first matches. Type more of the name to narrow it."}
+											</p>
+										)}
+										</>
 									)}
 								</div>
 							)}

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 	attempt: vi.fn(),
 	overview: vi.fn(),
 	openings: vi.fn(),
+	families: vi.fn(),
 }));
 
 vi.mock("@/app/lib/trainingApi", () => {
@@ -23,12 +24,13 @@ vi.mock("@/app/lib/trainingApi", () => {
 	}
 	return {
 		TrainingApiError,
-		trainingApi: {
-			next: mocks.next,
-			attempt: mocks.attempt,
-			overview: mocks.overview,
-			openings: mocks.openings,
-		},
+					trainingApi: {
+				next: mocks.next,
+				attempt: mocks.attempt,
+				overview: mocks.overview,
+				openings: mocks.openings,
+				families: mocks.families,
+			},
 	};
 });
 
@@ -64,6 +66,11 @@ const OVERVIEW = {
 		},
 	],
 };
+
+const FAMILIES = [
+	{ key: "Ruy Lopez", name: "Ruy Lopez", count: 2 },
+	{ key: "Sicilian Defense", name: "Sicilian Defense", count: 1 },
+];
 
 const OPENINGS = {
 	items: [
@@ -136,9 +143,11 @@ describe("BookOpeningTrainer", () => {
 		mocks.attempt.mockReset();
 		mocks.overview.mockReset();
 		mocks.openings.mockReset();
+		mocks.families.mockReset();
 		mocks.next.mockResolvedValue(DRILL);
 		mocks.overview.mockResolvedValue(OVERVIEW);
 		mocks.openings.mockResolvedValue(OPENINGS);
+		mocks.families.mockResolvedValue(FAMILIES);
 	});
 
 	it("advances through the opponent reply after the correct book move", async () => {
@@ -223,7 +232,7 @@ describe("BookOpeningTrainer", () => {
 		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 	});
 
-	it("trains the opening you choose from the search", async () => {
+	it("trains the opening you choose from a family", async () => {
 		const user = userEvent.setup();
 		mocks.next.mockResolvedValue({
 			...DRILL,
@@ -238,6 +247,9 @@ describe("BookOpeningTrainer", () => {
 		);
 
 		await user.click(screen.getByRole("button", { name: "Choose" }));
+		await user.click(
+			await screen.findByRole("button", { name: "Ruy Lopez, 2 lines" }),
+		);
 		expect(
 			await screen.findByRole("option", {
 				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",
@@ -245,7 +257,7 @@ describe("BookOpeningTrainer", () => {
 		).toBeInTheDocument();
 		expect(screen.getByText("1. e4 e5 2. Bb5")).toBeInTheDocument();
 		expect(screen.getByText("1. e4 e5 2. Nf3 Nc6")).toBeInTheDocument();
-		expect(mocks.openings).toHaveBeenCalledWith("w", "");
+		expect(mocks.openings).toHaveBeenCalledWith("w", "Ruy Lopez");
 
 		await user.click(
 			screen.getByRole("option", {
@@ -291,6 +303,33 @@ describe("BookOpeningTrainer", () => {
 		expect(await screen.findByText("C60 Ruy Lopez")).toBeInTheDocument();
 	});
 
+	it("browses opening families and switches to ECO grouping", async () => {
+		const user = userEvent.setup();
+		mocks.families.mockImplementation((_color: string, by: string) =>
+			Promise.resolve(
+				by === "eco" ? [{ key: "C60", name: "C60", count: 2 }] : FAMILIES,
+			),
+		);
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+
+		await user.click(screen.getByRole("button", { name: "Choose" }));
+
+		expect(
+			await screen.findByRole("button", { name: "Sicilian Defense, 1 line" }),
+		).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "ECO" }));
+
+		await waitFor(() =>
+			expect(mocks.families).toHaveBeenLastCalledWith("w", "eco"),
+		);
+		expect(
+			await screen.findByRole("button", { name: "C60, 2 lines" }),
+		).toBeInTheDocument();
+	});
+
 	it("searches the picker by name", async () => {
 		const user = userEvent.setup();
 
@@ -298,7 +337,7 @@ describe("BookOpeningTrainer", () => {
 		await screen.findAllByText("King's Pawn Game");
 
 		await user.click(screen.getByRole("button", { name: "Choose" }));
-		await screen.findAllByRole("option", { name: /C60 Ruy Lopez/ });
+		await screen.findByRole("button", { name: /Ruy Lopez, 2 lines/ });
 
 		await user.type(screen.getByLabelText("Search book openings"), "ruy");
 
@@ -314,6 +353,9 @@ describe("BookOpeningTrainer", () => {
 		await screen.findAllByText("King's Pawn Game");
 
 		await user.click(screen.getByRole("button", { name: "Choose" }));
+		await user.click(
+			await screen.findByRole("button", { name: "Ruy Lopez, 2 lines" }),
+		);
 		await user.click(
 			await screen.findByRole("option", {
 				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",

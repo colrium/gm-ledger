@@ -65,6 +65,16 @@ export interface BookOpeningPage {
   truncated: boolean;
 }
 
+export type OpeningGroupBy = 'family' | 'eco';
+
+export interface BookOpeningFamily {
+  /** Family name, or ECO code when grouping by ECO. */
+  key: string;
+  name: string;
+  /** Drillable lines in this group for the colour asked for. */
+  count: number;
+}
+
 export interface TrainingOverview {
   attempts: number;
   correct: number;
@@ -100,6 +110,12 @@ export function fenForLine(line: string[]): string {
 
 const isYourPly = (ply: number, color: TrainingColor) =>
   (ply % 2 === 0) === (color === 'w');
+
+/** "Sicilian Defense: Najdorf" belongs to the "Sicilian Defense" family. */
+function openingFamily(name: string): string {
+  const colon = name.indexOf(':');
+  return (colon === -1 ? name : name.slice(0, colon)).trim();
+}
 
 @Injectable()
 export class TrainingService {
@@ -181,6 +197,29 @@ export class TrainingService {
       if (items.length >= limit) break;
     }
     return { items, truncated: rows.length === LIST_SCAN };
+  }
+
+  /**
+   * Group the book by name family or ECO code, so the picker can be browsed
+   * without a search. Counts only include lines with a move for the colour.
+   */
+  async families(
+    color: TrainingColor,
+    by: OpeningGroupBy = 'family',
+  ): Promise<BookOpeningFamily[]> {
+    const rows = await this.prisma.opening.findMany({
+      select: { id: true, eco: true, name: true, moves: true },
+    });
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (!this.buildOption(row, color)) continue;
+      const key = by === 'eco' ? row.eco : openingFamily(row.name);
+      if (!key) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([key, count]) => ({ key, name: key, count }))
+      .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
   }
 
   /**

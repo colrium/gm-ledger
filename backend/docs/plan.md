@@ -2460,3 +2460,10 @@ paths; `nest build` 0, eslint 0, `npx jest src/training` 14/14. `overview` also
 returns `plies` per recent line so the client can re-select it without another
 lookup. Each picker option also returns its drill SAN line (`moves`), since
 `eco` and `name` alone repeat across transpositions.
+
+**Notes** (2026-12-06, browse by family): `GET
+/api/training/book-openings/families?color=&by=family|eco` groups the book
+by the name before the colon or by ECO code, with per-group counts. Counts
+include only lines that have a move for the colour, so the picker never opens
+a group that is empty for it. The scanner reads every opening row (3,891),
+which is fine for a picker; specs cover both groupings and the colour filter.

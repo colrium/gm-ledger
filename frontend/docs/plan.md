@@ -2224,3 +2224,29 @@ page, not the archive: the library pages through a server stream and does not
 load 100+ games to draw a chart, so the label says "this page". Fewer than two
 analysed games with your accuracy renders nothing (a single point is not a
 trend, and an empty strip would be noise).
+
+---
+
+## Milestone 36 — Route transitions show a progress bar
+
+- [x] A 2px accent bar at the top of the shell fills while an internal link
+      navigation is in flight and completes on the pathname change
+- [x] Back/forward keys are covered, and a navigation that never lands clears
+      itself after 8s instead of leaving the bar stuck
+- [x] Decorative only (`aria-hidden`, `pointer-events-none`); the global
+      reduced-motion rule collapses the transition
+- [x] Test: fills from an internal link and clears on arrival
+- [x] Checks: `npx tsc --noEmit`, eslint, targeted vitest, `next build`
+
+**Acceptance**: moving between pages shows a thin bar at the top of the app, and
+it disappears when the new page is up.
+
+**Notes** (2026-12-07): `RouteProgress` listens for an unmodified left click on
+an in-app anchor (skipping `_blank`, `download` and same-path/search links) and
+for `popstate`, then watches `usePathname` to finish. The click starts the bar
+at 15% and steps it to 45/70/85% on timers, so a fast route still shows a
+visible fill rather than a flash. The completion runs from a 0 ms timer rather
+than directly in the effect: the repo's `react-hooks` lint rejects a synchronous
+setState inside an effect. Known limit, on purpose: a programmatic
+`router.push` (e.g. the library row) raises no anchor click, so it does not show
+the bar; wrapping that in a router event would mean patching `history`.

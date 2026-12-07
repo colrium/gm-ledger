@@ -27,6 +27,7 @@ import { getCurrentUserId } from "@/app/lib/auth";
 import { recordPathname } from "@/app/lib/routeTracking";
 import { syncTimezoneOnce } from "@/app/lib/timezone";
 import { useAccountStore } from "@/app/store/accountStore";
+import { RouteProgress } from "./RouteProgress";
 
 const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
 	{ href: "/", label: "Dashboard", icon: mdiViewDashboard },
@@ -97,6 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 	return (
 		<div className="flex min-h-dvh flex-col bg-canvas md:flex-row">
+			<RouteProgress />
 			{/* Nav rail on desktop. The product lives or dies on the board, so the
 			    rail is a fixed 216px column and never competes for that width. It
 			    sticks so the nav stays reachable however far the content scrolls. */}

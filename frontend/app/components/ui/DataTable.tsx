@@ -84,6 +84,11 @@ export interface DataTableProps<TData> {
 	pagination?: DataTablePagination;
 	/** Short note under the toolbar, e.g. the sample-data banner. */
 	notice?: React.ReactNode;
+	/**
+	 * Makes every row open its record. The row is focusable and answers Enter /
+	 * Space; links, buttons and checkboxes inside a row keep their own click.
+	 */
+	onRowClick?: (row: TData) => void;
 }
 
 function isManual(
@@ -117,6 +122,7 @@ export function DataTable<TData>({
 	getRowId,
 	pagination,
 	notice,
+	onRowClick,
 }: DataTableProps<TData>) {
 	const manualPagination = isManual(pagination) ? pagination : null;
 	const manual = manualPagination !== null;
@@ -336,7 +342,42 @@ export function DataTable<TData>({
 							rows.map((row) => (
 								<tr
 									key={row.id}
-									className="transition-colors hover:bg-raised/60"
+									tabIndex={onRowClick ? 0 : undefined}
+									onClick={
+										onRowClick
+											? (event) => {
+												// A control inside the row owns its own click.
+												const target = event.target as HTMLElement;
+												if (
+													target.closest(
+														"a,button,input,select,textarea,label",
+													)
+												)
+													return;
+												onRowClick(row.original);
+											}
+											: undefined
+									}
+									onKeyDown={
+										onRowClick
+											? (event) => {
+												// A key pressed on a control inside the row is that
+												// control's, not the row's (Enter on Open must not
+												// also open the row).
+												if (event.target !== event.currentTarget) return;
+												if (
+													event.key !== "Enter" &&
+													event.key !== " "
+												)
+													return;
+												event.preventDefault();
+												onRowClick(row.original);
+											}
+											: undefined
+									}
+									className={`transition-colors hover:bg-raised/60 ${
+										onRowClick ? "cursor-pointer" : ""
+									}`}
 								>
 									{enableSelection && (
 										<td className="w-8 px-3 py-2">

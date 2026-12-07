@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	overview: vi.fn(),
 	openings: vi.fn(),
 	families: vi.fn(),
+	walkthrough: vi.fn(),
 }));
 
 vi.mock("@/app/lib/trainingApi", () => {
@@ -30,6 +31,7 @@ vi.mock("@/app/lib/trainingApi", () => {
 				overview: mocks.overview,
 				openings: mocks.openings,
 				families: mocks.families,
+				walkthrough: mocks.walkthrough,
 			},
 	};
 });
@@ -100,6 +102,7 @@ const OPENINGS = {
 		},
 	],
 	truncated: false,
+	approximate: false,
 };
 
 const fens = (moves: string[]) => {
@@ -144,10 +147,14 @@ describe("BookOpeningTrainer", () => {
 		mocks.overview.mockReset();
 		mocks.openings.mockReset();
 		mocks.families.mockReset();
+		mocks.walkthrough.mockReset();
 		mocks.next.mockResolvedValue(DRILL);
 		mocks.overview.mockResolvedValue(OVERVIEW);
 		mocks.openings.mockResolvedValue(OPENINGS);
 		mocks.families.mockResolvedValue(FAMILIES);
+		mocks.walkthrough.mockResolvedValue([
+			{ ...OPENINGS.items[1], selected: true },
+		]);
 	});
 
 	it("advances through the opponent reply after the correct book move", async () => {
@@ -265,6 +272,15 @@ describe("BookOpeningTrainer", () => {
 			}),
 		);
 
+		expect(
+			await screen.findByText("Opening walkthrough"),
+		).toBeInTheDocument();
+		expect(mocks.walkthrough).toHaveBeenCalledWith("o2", "w");
+
+		await user.click(
+			screen.getByRole("button", { name: "Practise this line" }),
+		);
+
 		await waitFor(() =>
 			expect(mocks.next).toHaveBeenLastCalledWith("w", "o2"),
 		);
@@ -346,6 +362,29 @@ describe("BookOpeningTrainer", () => {
 		);
 	});
 
+	it("says when a search only found close names", async () => {
+		const user = userEvent.setup();
+		mocks.openings.mockResolvedValue({
+			...OPENINGS,
+			approximate: true,
+		});
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+
+		await user.click(screen.getByRole("button", { name: "Choose" }));
+		await user.type(screen.getByLabelText("Search book openings"), "sisilian");
+
+		expect(
+			await screen.findByText(/No exact name match/),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("option", {
+				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",
+			}),
+		).toBeInTheDocument();
+	});
+
 	it("clears a chosen opening back to a random line", async () => {
 		const user = userEvent.setup();
 
@@ -361,6 +400,9 @@ describe("BookOpeningTrainer", () => {
 				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",
 			}),
 		);
+		await user.click(
+			await screen.findByRole("button", { name: "Practise this line" }),
+		);
 		await waitFor(() =>
 			expect(mocks.next).toHaveBeenLastCalledWith("w", "o2"),
 		);
@@ -372,4 +414,6 @@ describe("BookOpeningTrainer", () => {
 		);
 		expect(screen.getByText("Any opening (random)")).toBeInTheDocument();
 	});
-});
+	// A search, a family, a walkthrough and a drill in one test: the parallel
+	// full-suite run needs more than vitest's 5s default.
+}, 15000);

@@ -35,7 +35,7 @@ export function Button({
 	return (
 		<button
 			type={type}
-			className={`inline-flex shrink-0 items-center justify-center rounded-[3px] font-medium transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-45 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+			className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[3px] font-medium transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-45 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
 			{...rest}
 		/>
 	);

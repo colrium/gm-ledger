@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Chess } from "chess.js";
+import { signInAs } from "./session";
 
 /**
  * Stored-analysis end-to-end test: seed → run → reload → hydrated graph.
@@ -107,6 +108,7 @@ test("a stored analysis hydrates on reload without running the engine again", as
 }) => {
 	const state = { ran: false, runs: 0 };
 	await mockBackend(page, state);
+	await signInAs(page);
 
 	await page.goto(`/analyze?gameId=${GAME_ID}`);
 

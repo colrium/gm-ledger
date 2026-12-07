@@ -232,6 +232,36 @@ export interface CreateGoalInput {
 	target?: string;
 }
 
+/** One measured window on either side of a goal's adoption. */
+export interface GoalOutcomeWindow {
+	games: number;
+	value: number | null;
+}
+
+/**
+ * `GET /api/goals/:id/outcome`: the goal's weakness before and after it was
+ * adopted. `value` is null when a window has no analysed games with the
+ * metric, so the client never turns missing evidence into a zero.
+ */
+export interface GoalOutcome {
+	goalId: string;
+	target: string | null;
+	metric:
+		| "accuracy"
+		| "blunder-square"
+		| "phase"
+		| "opening"
+		| "time-trouble"
+		| null;
+	label: string;
+	unit: "percent" | "centipawns" | "per-game" | null;
+	basis: "clock" | "result" | null;
+	before: GoalOutcomeWindow;
+	after: GoalOutcomeWindow;
+	delta: number | null;
+	improved: boolean | null;
+}
+
 /** Unlike `get()`, goal mutations surface the backend's reason on failure. */
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(`${BASE}${path}`, {
@@ -277,6 +307,11 @@ export const goalsApi = {
 		send<{ deleted: boolean }>(
 			`/api/goals/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`,
 			{ method: "DELETE" },
+		),
+
+	outcome: (userId: string, id: string) =>
+		send<GoalOutcome>(
+			`/api/goals/${encodeURIComponent(id)}/outcome?userId=${encodeURIComponent(userId)}`,
 		),
 };
 

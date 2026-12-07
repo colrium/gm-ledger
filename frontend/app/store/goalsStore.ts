@@ -5,6 +5,7 @@ import { getCurrentUserId } from "@/app/lib/auth";
 import {
 	goalsApi,
 	type CoachingGoal,
+	type GoalOutcome,
 	type GoalStatus,
 } from "@/app/lib/progressApi";
 
@@ -24,7 +25,10 @@ interface GoalsState {
 	error: string | null;
 	/** User the current list was loaded for (null = signed out). */
 	loadedFor: string | null;
+	/** Outcome read per goal id; absent until it has been fetched. */
+	outcomes: Record<string, GoalOutcome | null>;
 	load: (opts?: { force?: boolean }) => Promise<void>;
+	loadOutcomes: (goals?: CoachingGoalItem[]) => Promise<void>;
 	addGoal: (input: {
 		title: string;
 		detail?: string;
@@ -55,18 +59,21 @@ export const useGoalsStore = create<GoalsState>()((set, get) => ({
 	loading: false,
 	error: null,
 	loadedFor: null,
+	outcomes: {},
 
 	load: async (opts) => {
 		const userId = getCurrentUserId();
 		if (!userId) {
-			set({ goals: [], loadedFor: null, loading: false, error: null });
+			set({ goals: [], loadedFor: null, loading: false, error: null, outcomes: {} });
 			return;
 		}
 		if (!opts?.force && get().loadedFor === userId) return;
 		set({ loading: true, error: null });
 		try {
 			const goals = await goalsApi.list(userId);
-			set({ goals: goals.map(toItem), loadedFor: userId, loading: false });
+			const items = goals.map(toItem);
+			set({ goals: items, loadedFor: userId, loading: false });
+			void get().loadOutcomes(items);
 		} catch (err) {
 			// Keep whatever is already on screen; an offline backend should not
 			// wipe the list, only say it could not be refreshed.
@@ -75,6 +82,35 @@ export const useGoalsStore = create<GoalsState>()((set, get) => ({
 				error: `Could not load goals: ${(err as Error).message}`,
 			});
 		}
+	},
+
+	/**
+	 * Read every goal's before/after window. Only goals adopted from a
+	 * suggestion carry a `target`, and a failure leaves that goal without an
+	 * outcome rather than failing the list.
+	 */
+	loadOutcomes: async (goals) => {
+		const userId = getCurrentUserId();
+		if (!userId) return;
+		const list = goals ?? get().goals;
+		const tracked = list.filter((goal) => goal.suggestionId);
+		if (tracked.length === 0) {
+			set({ outcomes: {} });
+			return;
+		}
+		const results = await Promise.all(
+			tracked.map(async (goal) => {
+				try {
+					return [goal.id, await goalsApi.outcome(userId, goal.id)] as const;
+				} catch {
+					return [goal.id, null] as const;
+				}
+			}),
+		);
+		// A sign-out or account switch while the reads were in flight must not
+		// attach one user's outcome to another user's list.
+		if (getCurrentUserId() !== userId) return;
+		set({ outcomes: Object.fromEntries(results) });
 	},
 
 	addGoal: async ({ title, detail, suggestionId }) => {
@@ -132,5 +168,12 @@ export const useGoalsStore = create<GoalsState>()((set, get) => ({
 		}
 	},
 
-	reset: () => set({ goals: [], loadedFor: null, error: null, loading: false }),
+	reset: () =>
+		set({
+			goals: [],
+			loadedFor: null,
+			error: null,
+			loading: false,
+			outcomes: {},
+		}),
 }));

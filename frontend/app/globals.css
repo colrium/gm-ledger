@@ -379,6 +379,18 @@
     -moz-osx-font-smoothing: grayscale;
 }
 
-button {
+/* Anything that behaves like a press looks like one. Disabled controls keep
+   the not-allowed cursor instead of inviting a click. */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+summary,
+select:not(:disabled),
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
     cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+    cursor: not-allowed;
 }

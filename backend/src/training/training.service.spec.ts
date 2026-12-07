@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { TrainingService } from './training.service';
+import { TrainingService, fuzzyScore } from './training.service';
 import type { PrismaService } from '../prisma/prisma.service';
 
 const OPENING = {
@@ -154,6 +154,96 @@ describe('TrainingService.openings', () => {
     );
     expect(page.items).toHaveLength(1);
     expect(page.truncated).toBe(false);
+    expect(page.approximate).toBe(false);
+  });
+});
+
+describe('TrainingService.openings with a typo', () => {
+  it('finds near names when the query is misspelled', async () => {
+    const { service, prisma } = makeService({ openings: [] });
+    (prisma.opening.findMany as jest.Mock)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          ...OPENING,
+          id: 's1',
+          name: 'Sicilian Defense: Najdorf',
+          moves: 'e4 c5 Nf3 d6',
+        },
+        {
+          ...OPENING,
+          id: 's2',
+          name: 'French Defense',
+          moves: 'e4 e6 d4',
+        },
+      ]);
+
+    const page = await service.openings('w', 'sicilan');
+
+    expect(page.items.map((item) => item.name)).toEqual([
+      'Sicilian Defense: Najdorf',
+    ]);
+    expect(page.approximate).toBe(true);
+  });
+
+  it('keeps exact matches ahead of close ones', async () => {
+    const { service, prisma } = makeService({ openings: [] });
+    const exact = {
+      ...OPENING,
+      id: 'r1',
+      name: 'Ruy Lopez',
+      moves: 'e4 e5 Nf3 Nc6 Bb5',
+    };
+    (prisma.opening.findMany as jest.Mock)
+      .mockResolvedValueOnce([exact])
+      .mockResolvedValueOnce([
+        {
+          ...OPENING,
+          id: 'r2',
+          name: 'Ruy Lopez: Berlin',
+          moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6',
+        },
+        {
+          ...OPENING,
+          id: 'x',
+          name: 'Italian Game',
+          moves: 'e4 e5 Nf3 Nc6 Bc4',
+        },
+      ]);
+
+    const page = await service.openings('w', 'ruy lopez');
+
+    expect(page.items.map((item) => item.id)).toEqual(['r1', 'r2']);
+    expect(page.approximate).toBe(true);
+  });
+
+  it('invents nothing when no name is close', async () => {
+    const { service, prisma } = makeService({ openings: [] });
+    (prisma.opening.findMany as jest.Mock)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([OPENING]);
+
+    const page = await service.openings('w', 'qwxzz');
+
+    expect(page.items).toEqual([]);
+    expect(page.approximate).toBe(false);
+  });
+});
+
+describe('fuzzyScore', () => {
+  it('tolerates one typo inside a word', () => {
+    expect(fuzzyScore('sicilan', 'Sicilian Defense')).toBeGreaterThan(0.8);
+    expect(fuzzyScore('ruy lopes', 'Ruy Lopez')).toBeGreaterThan(0.7);
+  });
+
+  it('does not match an unrelated name', () => {
+    expect(fuzzyScore('sicilian', 'French Defense')).toBeLessThan(0.7);
+  });
+
+  it('ranks a name that opens with the word above one that mentions it', () => {
+    expect(fuzzyScore('sicilan', 'Sicilian Defense')).toBeGreaterThan(
+      fuzzyScore('sicilan', 'Benoni Defense: Franco-Sicilian Hybrid'),
+    );
   });
 });
 
@@ -207,6 +297,106 @@ describe('TrainingService.families', () => {
       { key: 'C60', name: 'C60', count: 2 },
       { key: 'C20', name: 'C20', count: 1 },
     ]);
+  });
+});
+
+describe('TrainingService.walkthrough', () => {
+  const SELECTED = {
+    ...OPENING,
+    id: 'sel',
+    eco: 'C70',
+    name: 'Ruy Lopez: Morphy',
+    moves: 'e4 e5 Nf3 Nc6 Bb5 a6',
+  };
+
+  it('shows the selected line then one line per divergence', async () => {
+    const { service, prisma } = makeService({
+      opening: SELECTED,
+      openings: [
+        SELECTED,
+        {
+          ...OPENING,
+          id: 'berlin',
+          name: 'Ruy Lopez: Berlin',
+          moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6',
+        },
+        {
+          ...OPENING,
+          id: 'berlin2',
+          name: 'Ruy Lopez: Berlin, Rio',
+          moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6 d3',
+        },
+        {
+          ...OPENING,
+          id: 'exchange',
+          name: 'Ruy Lopez: Exchange',
+          moves: 'e4 e5 Nf3 Nc6 Bb5 a6 Bxc6',
+        },
+        {
+          ...OPENING,
+          id: 'prefix',
+          name: 'Ruy Lopez',
+          moves: 'e4 e5 Nf3',
+        },
+      ],
+    });
+
+    const variations = await service.walkthrough('sel', 'w');
+
+    expect(prisma.opening.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { name: { startsWith: 'Ruy Lopez' } },
+      }),
+    );
+    expect(variations.map((item) => [item.name, item.selected])).toEqual([
+      ['Ruy Lopez: Morphy', true],
+      ['Ruy Lopez: Berlin', false],
+      ['Ruy Lopez: Exchange', false],
+    ]);
+    expect(variations[0].moves).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+    // The client names the branch on the board at that ply, so the divergence
+    // point travels with the line; the selected line has none.
+    expect(variations.map((item) => item.divergesAtPly)).toEqual([-1, 5, 6]);
+    expect(variations.map((item) => item.divergesWith)).toEqual([
+      null,
+      'Nf6',
+      'Bxc6',
+    ]);
+  });
+
+  it('drops family lines without a move for the colour', async () => {
+    const { service } = makeService({
+      opening: SELECTED,
+      openings: [
+        SELECTED,
+        {
+          ...OPENING,
+          id: 'white-only',
+          name: 'Ruy Lopez: Early',
+          moves: 'e4',
+        },
+      ],
+    });
+
+    const variations = await service.walkthrough('sel', 'b');
+
+    expect(variations.map((item) => item.id)).toEqual(['sel']);
+  });
+
+  it('reports an unknown opening', async () => {
+    const { service } = makeService({ opening: null });
+    await expect(service.walkthrough('nope', 'w')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('refuses a line with no move for the colour', async () => {
+    const { service } = makeService({
+      opening: { ...SELECTED, moves: 'e4' },
+    });
+    await expect(service.walkthrough('sel', 'b')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
   });
 });
 

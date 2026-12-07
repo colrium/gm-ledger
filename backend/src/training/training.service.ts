@@ -14,6 +14,14 @@ const OVERVIEW_LINES = 8;
 const PICK_TRIES = 8;
 /** Rows scanned for one search before filtering by colour and taking a page. */
 const LIST_SCAN = 400;
+/** Alternatives shown after the selected line in a walkthrough. */
+const WALKTHROUGH_ALTERNATIVES = 4;
+/** Family rows read for a walkthrough before picking alternatives. */
+const FAMILY_SCAN = 600;
+/** Rows scored when an exact search finds little, for the typo pass. */
+const FUZZY_SCAN = 4000;
+/** Least word similarity kept by the typo pass (1 - edits / longest word). */
+const FUZZY_MIN_SCORE = 0.7;
 
 export type TrainingColor = 'w' | 'b';
 
@@ -63,6 +71,8 @@ export interface BookOpeningPage {
   items: BookOpeningOption[];
   /** True when the search matched more rows than were scanned. */
   truncated: boolean;
+  /** True when some items are close names rather than exact matches. */
+  approximate: boolean;
 }
 
 export type OpeningGroupBy = 'family' | 'eco';
@@ -73,6 +83,18 @@ export interface BookOpeningFamily {
   name: string;
   /** Drillable lines in this group for the colour asked for. */
   count: number;
+}
+
+export interface BookOpeningVariation extends BookOpeningOption {
+  /** True for the line the picker selected. */
+  selected: boolean;
+  /**
+   * 0-based ply where this line leaves the selected line, so the client can
+   * name it on the board at that move. -1 for the selected line itself.
+   */
+  divergesAtPly: number;
+  /** The move played at that ply: the branch the variation takes. */
+  divergesWith: string | null;
 }
 
 export interface TrainingOverview {
@@ -115,6 +137,70 @@ const isYourPly = (ply: number, color: TrainingColor) =>
 function openingFamily(name: string): string {
   const colon = name.indexOf(':');
   return (colon === -1 ? name : name.slice(0, colon)).trim();
+}
+
+/** Lowercase words only, so "Ruy López" and "ruy-lopez" compare alike. */
+export function searchWords(value: string): string[] {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+}
+
+/** Levenshtein distance: how many edits turn one word into the other. */
+export function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/**
+ * 0..1 similarity of a typed query to an opening name, word by word: the
+ * weakest query word decides, so "ruy lopes" still finds Ruy Lopez while a
+ * single well-spelled word cannot carry a query whose other word is absent.
+ */
+export function fuzzyScore(query: string, name: string): number {
+  const wanted = searchWords(query);
+  const words = searchWords(name);
+  if (wanted.length === 0 || words.length === 0) return 0;
+  let weakest = 1;
+  for (const token of wanted) {
+    let best = 0;
+    for (let index = 0; index < words.length; index++) {
+      const word = words[index];
+      const similarity =
+        word === token || word.startsWith(token)
+          ? 1
+          : 1 - editDistance(token, word) / Math.max(token.length, word.length);
+      // A name that opens with the word beats one that merely mentions it:
+      // "Sicilian Defense" before "Benoni: Franco-Sicilian Hybrid".
+      const score = Math.max(0, similarity - index * 0.04);
+      if (score > best) best = score;
+    }
+    if (best < weakest) weakest = best;
+  }
+  return weakest;
+}
+
+/** Plies two SAN lines share before they diverge. */
+function commonPlies(a: string[], b: string[]): number {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return i;
 }
 
 @Injectable()
@@ -190,13 +276,43 @@ export class TrainingService {
     });
 
     const items: BookOpeningOption[] = [];
+    const exact = new Set<string>();
     for (const row of rows) {
       const option = this.buildOption(row, color);
       if (!option) continue;
       items.push(option);
+      exact.add(option.id);
       if (items.length >= limit) break;
     }
-    return { items, truncated: rows.length === LIST_SCAN };
+    const truncated = rows.length === LIST_SCAN;
+    if (!q || items.length >= limit) {
+      return { items, truncated, approximate: false };
+    }
+
+    // Typo pass: a thin exact result usually means a misspelling, so score the
+    // book by word similarity and append the closest names after the exact hits.
+    const candidates = await this.prisma.opening.findMany({
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: FUZZY_SCAN,
+      select: { id: true, eco: true, name: true, moves: true },
+    });
+    const near: { option: BookOpeningOption; score: number }[] = [];
+    for (const row of candidates) {
+      if (exact.has(row.id)) continue;
+      const option = this.buildOption(row, color);
+      if (!option) continue;
+      const score = fuzzyScore(q, option.name);
+      if (score < FUZZY_MIN_SCORE) continue;
+      near.push({ option, score });
+    }
+    near.sort(
+      (a, b) => b.score - a.score || a.option.name.localeCompare(b.option.name),
+    );
+    for (const { option } of near) {
+      items.push(option);
+      if (items.length >= limit) break;
+    }
+    return { items, truncated, approximate: items.length > exact.size };
   }
 
   /**
@@ -220,6 +336,61 @@ export class TrainingService {
     return [...counts.entries()]
       .map(([key, count]) => ({ key, name: key, count }))
       .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+  }
+
+  /**
+   * The selected line plus one alternative per distinct divergence in its
+   * family, ordered by how early they leave it, so the client can walk through
+   * the opening before practising a line.
+   */
+  async walkthrough(
+    openingId: string,
+    color: TrainingColor,
+  ): Promise<BookOpeningVariation[]> {
+    const row = await this.prisma.opening.findUnique({
+      where: { id: openingId },
+    });
+    if (!row) throw new NotFoundException(`Opening ${openingId} not found`);
+    const opening = this.buildOption(row, color);
+    if (!opening) {
+      throw new BadRequestException('That line has no move for this colour');
+    }
+
+    const rows = await this.prisma.opening.findMany({
+      where: { name: { startsWith: openingFamily(row.name) } },
+      orderBy: { name: 'asc' },
+      take: FAMILY_SCAN,
+    });
+    const seen = new Set<string>();
+    const alternatives: { option: BookOpeningOption; shared: number }[] = [];
+    for (const candidate of rows) {
+      if (candidate.id === row.id) continue;
+      const option = this.buildOption(candidate, color);
+      if (!option) continue;
+      const shared = commonPlies(opening.moves, option.moves);
+      // A line that is a prefix of the selection has no branch to show.
+      if (shared >= option.moves.length) continue;
+      const key = `${shared}:${option.moves[shared]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      alternatives.push({ option, shared });
+    }
+    alternatives.sort(
+      (a, b) =>
+        a.shared - b.shared || a.option.name.localeCompare(b.option.name),
+    );
+
+    return [
+      { ...opening, selected: true, divergesAtPly: -1, divergesWith: null },
+      ...alternatives
+        .slice(0, WALKTHROUGH_ALTERNATIVES)
+        .map(({ option, shared }) => ({
+          ...option,
+          selected: false,
+          divergesAtPly: shared,
+          divergesWith: option.moves[shared] ?? null,
+        })),
+    ];
   }
 
   /**

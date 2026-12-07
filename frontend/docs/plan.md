@@ -546,7 +546,7 @@ coaching surface and fixes the numbers that were wrong on the way in.
       "Goal set" survives a reload.
 - [x] Tests: weakness rendering + adopted state + goal actions (`CoachingGoals`
       4 new cases).
-- [ ] Follow-up: a "weakness improved" read that compares a goal's weakness
+- [x] Follow-up: a "weakness improved" read that compares a goal's weakness
       against games played after adoption (needs backend Milestone 9 follow-up).
 
 **Acceptance**: a signed-in user with analyzed games sees their weaknesses with
@@ -589,10 +589,21 @@ empty state still renders). Covered by a `coaching.test.ts` case that keeps the
 info hint and drops the matching weakness suggestion. Checks: `tsc` 0,
 eslint 0, vitest green for the touched files and the full suite.
 
-**Follow-up status** (2026-12-06): the "weakness improved" read is still open
-and waits on the goal-outcome endpoint listed in backend M9's follow-up. Until
-that lands, the goals list shows ACTIVE goals with the suggestion detail and no
-before/after comparison, so nothing on screen claims a goal worked.
+**Follow-up status** (2026-12-06): closed. Backend M9's follow-up added the
+per-move clock column and `GET /api/goals/:id/outcome`. `goalsStore` reads an
+outcome for every active goal that carries a suggestion `target`, and
+`GoalList` renders one line per goal: the label and its before/after values,
+for example "Average accuracy: 70% to 85% since you set this." A window with
+no analysed games reads "no analysed games since you set this yet" instead of
+showing a zero, so the surface never claims a goal worked when there is no
+evidence. A failed outcome read drops that row's line and leaves the goal
+list intact. Covered by two `CoachingGoals.test.tsx` cases (improved and
+missing evidence). Checks: `tsc` 0, the touched vitest file 9/9, lint and
+build green (recorded with the full pass below). Checks: `tsc` 0, the touched
+vitest file 9/9. The full run was 44 files / 243 tests with 6 timeouts in 4
+files under load (BotGame 4, PuzzleSolver 1, BookOpeningTrainer 1); all three
+files pass alone, 39/39, so the timeouts are the known 5s limit, not the
+outcome read.
 
 ---
 
@@ -1721,9 +1732,11 @@ backend's reason, so the form shows that message unchanged and
 - [x] Delete copy names what is archived and the purge window
 - [x] Login and `AccountPanel` show the backend's disabled reason when
       present
-- [ ] Browser check, once: open the dialog, type a wrong handle, then the
-      right one and delete (the item 10 gap) — not run; the same gating
-      is covered by the page and drawer tests
+- [x] Browser check, once: open the dialog, type a wrong handle, then the
+      right one and delete (the item 10 gap). `e2e/admin-delete.spec.ts` runs
+      the real built page in Chrome at desktop and Pixel 7 sizes with the admin
+      API mocked at the network boundary; wrong text keeps Delete disabled and
+      the request carries `?confirm=verify-signup-1205`.
 - [x] Tests: typed confirm gating, detail fetch on open, restore call
 
 **Acceptance**: Delete opens a dialog that names the user and stays
@@ -1752,12 +1765,21 @@ success; a detail row shows last login, counts and the audit trail.
 - Checks: `tsc` 0, `vitest` 16/16 across the admin page, drawer and
   account panel tests, and eslint 0 on the touched files.
 
-**Notes** (2026-12-06, browser check attempt): the admin page loaded as `admin`
-with the user table and stats, but the automation pass could not keep the delete
-dialog open long enough to type both handles (clicks on this production build
-intermittently navigate instead of opening the modal), so the item above stays
-unchecked. No user was deleted. The gating remains covered by the page and
-drawer tests.
+**Notes** (2026-12-06, browser check closed): the earlier automation pass could
+not keep the delete dialog open long enough to type both handles, so the item
+stayed open. A deterministic Playwright spec, `e2e/admin-delete.spec.ts`, now
+drives the production build with the admin API mocked at the network boundary.
+It passes on the desktop and Pixel 7 projects: the row's Delete opens the named
+dialog, a wrong handle keeps Delete disabled, the right handle enables it, and
+the request carries `?confirm=verify-signup-1205`.
+
+That pass found a real gap the page test could not see: `deleteUser` never sent
+the `confirm` query the backend requires, and the page test mocked the call, so
+a real delete would have answered `400 Type the username to confirm`. The
+client now appends `confirm`; the page passes the row's own username/email (bulk
+delete maps one handle per selected row, since the backend checks each target),
+and the page test asserts the second argument. No user was deleted in either
+pass.
 
 ---
 
@@ -2071,3 +2093,231 @@ the current colour; opening a family lists its lines, and a Families button
 returns to the list. Typing still searches the whole book. Component tests
 9/9 cover browsing, ECO grouping, selecting from the picker, searching,
 clearing and re-training a practised line; `tsc` 0 and eslint 0.
+
+---
+
+## Milestone 31 — Opening walkthrough screen
+
+- [x] Choosing a line opens a walkthrough instead of starting the drill at
+      once; the chosen line still loads behind it so practice is immediate
+- [x] The board auto-plays the line, with Pause/Replay and previous/next move
+      controls and a move counter
+- [x] Variation list from the same family, selected line marked; switching
+      variation restarts the replay
+- [x] `Practise this line` starts the drill for the variation on screen;
+      `Choose another` returns to the trainer
+- [x] Shared SAN helpers moved to `lib/sanLine.ts`
+- [x] Tests: walkthrough practice handoff, variation switch, pause and step,
+      load failure; trainer flow updated
+- [x] Checks: `npx tsc --noEmit`, lint, targeted vitest, build
+
+**Acceptance**: picking an opening shows its line playing on the board with
+its family variations, and one click starts drilling the variation on screen.
+
+**Notes** (2026-12-07, implementation): `components/Training/OpeningWalkthrough.tsx`
+fetches `trainingApi.walkthrough(openingId, color)` and owns the replay state
+(`active`, `ply`, `playing`). A 900 ms timeout advances one ply while
+`playing` and the line is not finished; the Play button becomes Replay at the
+end, and Pause stops the timeout without resetting the board. The board is
+the shared `Chessboard` in view-only mode, so it renders the FEN for the
+current ply, marks the last move and keeps the trained colour at the bottom.
+The variation row includes `formatLine` in its accessible name, because two
+variations can share name and ECO. `BookOpeningTrainer` now treats a picker
+click as `setSelected` + `setWalkthrough`: the drill loads behind the
+walkthrough, `Practise this line` clears the walkthrough (and reloads only
+when the practised variation is a different id). SAN helpers moved from the
+trainer to `lib/sanLine.ts` so both screens share one implementation.
+Component tests 13/13 across the two files, `tsc` 0, eslint 0, build 0.
+
+---
+
+## Milestone 32 — Walkthrough names each variation's divergence
+
+- [x] A variation carries the ply where it leaves the chosen line and the
+      branch move played there (`divergesAtPly`, `divergesWith`)
+- [x] The strip under the board names the active variation at that ply, and
+      says "same as the chosen line until 3... Nf6" before playback gets there
+- [x] Each variation row shows its divergence move, so the list explains itself
+      before the replay reaches the branch
+- [x] Tests: the strip before and after the branch ply
+- [x] Checks: `npx tsc --noEmit`, targeted vitest
+
+**Acceptance**: while a variation plays, the screen says which line branched
+from the chosen one and on which move, not just what the moves are.
+
+**Notes** (2026-12-07): the divergence point comes from the API rather than a
+client-side diff of two SAN arrays, so the screen and the backend's ordering
+use one definition. `plyLabel` in `lib/sanLine.ts` turns a 0-based ply into
+`3.`/`3...`, so a divergence reads `3... Nf6` in the strip and in the list.
+The strip is an `aria-live` region: it changes only twice per variation (before
+and after the branch), so it does not chatter during playback. The chosen line
+has no divergence and says so.
+
+---
+
+## Milestone 33 — The walkthrough tours every variation
+
+- [x] A finished line hands over to the next variation after a short pause,
+      without a click, until the last variation
+- [x] Pause stops the tour as well as the step timer; at the end of paused
+      playback the primary action becomes "Next variation", with Replay beside it
+- [x] The controls show the variation position (`Variation 2 of 5`) and the
+      move counter; the last line keeps a Replay action
+- [x] Tests: automatic hand-over, paused tour staying put then stepping on
+- [x] Checks: `npx tsc --noEmit`, targeted vitest
+
+**Acceptance**: after picking a line, each variation plays, names its branch,
+and the next one follows until the family has been shown.
+
+**Notes** (2026-12-07): the tour is a second `setTimeout` (`VARIATION_PAUSE_MS`,
+1500 ms) guarded by `playing && finished && hasNext`, so the pause button is the
+one control that stops everything and stepping still works mid-line. The
+primary button has four states (Pause / Play / Next variation / Replay) instead
+of the old Play/Replay toggle, because at the end of a non-last line "Replay"
+would have hidden the hand-over. Auto-advance resets `ply` to 0 and keeps
+`playing` true, and the aria-live strip announces the new variation's name
+because its text changes. Test gotcha: under fake timers one `act` per ply is
+needed, since each step timer is scheduled only after React applies the
+previous ply; a single long `advanceTimersByTimeAsync` stops at ply 1.
+
+---
+
+## Milestone 34 — The picker explains a close-name search
+
+- [x] The picker reads `approximate` from the page and says "No exact name
+      match: showing the closest names" instead of silently listing them
+- [x] Test: a typo search shows the note with selectable results
+- [x] Checks: `npx tsc --noEmit`, targeted vitest
+
+**Acceptance**: typing a misspelled opening name still offers lines, and the
+list says why the names do not literally match.
+
+**Notes** (2026-12-07): the note sits above the truncation note and the list
+still uses the existing row rendering, so a near match is selectable and drills
+exactly like an exact one. The backend ranks and paginates; the client only
+labels the result.
+
+---
+
+## Milestone 35 — The library opens a game, and reads its analysed page
+
+- [x] Clicking a library row opens it in `/analyze?gameId=…`; a row is
+      keyboard-reachable and answers Enter/Space, while links, buttons and
+      checkboxes inside the row keep their own click
+- [x] A page-scoped strip above the table reads the analysed games on screen:
+      your average accuracy, an oldest-to-newest sparkline and the range
+- [x] The strip only counts games where a linked account is on the board,
+      because accuracies are colour-bound while `result` is account-relative
+- [x] Tests: row click and keyboard in `DataTable`; side selection, average and
+      the under-two-games empty state in `AccuracyStrip`
+- [x] Checks: `npx tsc --noEmit`, eslint, targeted vitest
+
+**Acceptance**: a click anywhere on a library row opens that game's review, and
+the library says how the shown games were played, not just what they were.
+
+**Notes** (2026-12-07): `DataTable` gained one optional prop, `onRowClick`; the
+table stays domain-agnostic and `GameLibrary` owns the route, so the sample
+table (signed out) is not clickable. Row handlers ignore clicks that originate
+in `a, button, input, select, textarea, label`, which is what keeps the "Open"
+link and the selection checkbox working. The strip deliberately summarises the
+page, not the archive: the library pages through a server stream and does not
+load 100+ games to draw a chart, so the label says "this page". Fewer than two
+analysed games with your accuracy renders nothing (a single point is not a
+trend, and an empty strip would be noise).
+
+---
+
+## Milestone 36 — Route transitions show a progress bar
+
+- [x] A 2px accent bar at the top of the shell fills while an internal link
+      navigation is in flight and completes on the pathname change
+- [x] Back/forward keys are covered, and a navigation that never lands clears
+      itself after 8s instead of leaving the bar stuck
+- [x] Decorative only (`aria-hidden`, `pointer-events-none`); the global
+      reduced-motion rule collapses the transition
+- [x] Test: fills from an internal link and clears on arrival
+- [x] Checks: `npx tsc --noEmit`, eslint, targeted vitest, `next build`
+
+**Acceptance**: moving between pages shows a thin bar at the top of the app, and
+it disappears when the new page is up.
+
+**Notes** (2026-12-07): `RouteProgress` listens for an unmodified left click on
+an in-app anchor (skipping `_blank`, `download` and same-path/search links) and
+for `popstate`, then watches `usePathname` to finish. The click starts the bar
+at 15% and steps it to 45/70/85% on timers, so a fast route still shows a
+visible fill rather than a flash. The completion runs from a 0 ms timer rather
+than directly in the effect: the repo's `react-hooks` lint rejects a synchronous
+setState inside an effect. Known limit, on purpose: a programmatic
+`router.push` (e.g. the library row) raises no anchor click, so it does not show
+the bar; wrapping that in a router event would mean patching `history`.
+
+---
+
+## Milestone 37 — UI polish: pills, pointers and two browser fixes
+
+- [x] Badges are pills everywhere (`rounded-full`, 20px tall), through the one
+      `Badge` primitive every status chip already uses
+- [x] Pressables read as pressable: `Button` carries `cursor-pointer`, and the
+      base layer covers raw buttons, `[role=button]`, selects, summaries and
+      checkbox/radio labels; disabled controls show not-allowed instead
+- [x] The mobile tab bar stops truncating labels to "Dashb…": it scrolls
+      sideways with 64px minimum items, so all ten routes stay legible
+- [x] Walkthrough: a finished last variation settles on Replay instead of
+      offering Pause with nothing left to play (found in the browser)
+- [x] Checks: `npx tsc --noEmit`, eslint, targeted vitest, `next build`
+- [x] Browser pass: the tour runs, the divergence strip names each branch,
+      Pause/Next variation/Replay behave, a library row opens its review
+
+**Acceptance**: chips look like chips, everything clickable looks clickable,
+and the mobile nav is readable at 390-430px.
+
+**Notes** (2026-12-07): the cursor rule is one base-layer block, not a
+`cursor-pointer` class sprinkled through components, because most of the app's
+buttons are raw `<button>` elements inside lists and tables. The mobile bar
+keeps every route: hiding items or shortening labels would cost navigation, so
+it scrolls with `min-w-16` items and no visible scrollbar. Browser findings
+worth keeping: (1) the last variation showed Pause after it had finished, now
+it pauses itself and shows Replay; (2) the tab bar labels were clipped, now
+full and swipeable. Not changed: the walkthrough's chosen row still says
+"no divergence" under its name, which is the honest answer to "why is this
+one different".
+
+**Review** (2026-12-07, fresh eyes over M32-M37):
+- *DataTable row keys*: Enter on the row's own "Open" link bubbled to the row
+  handler, so the link and the row both fired. The row key handler now ignores
+  events that did not target the row itself.
+- *RouteProgress*: a second navigation started inside the 220ms fade was
+  ignored by the running guard, and the first navigation's hide timer cleared
+  the bar mid-transition. `start()` now clears pending timers and restarts.
+- *Walkthrough tests*: two waited on the 1s find default for the API answer, and
+  the step/pause test read the move counter before the paused state applied, so
+  auto-play could advance between the read and the clicks. Tests now wait for
+  the Play action and for each counter change, and both Training suites carry a
+  15s timeout, as `GameLibrary.test.tsx` already does for the same reason.
+- *Browser pass* found the finished-last-variation "Pause" and the clipped
+  mobile tab labels (both fixed under M37).
+- Not changed, kept as a follow-up: a failed walkthrough load offers only
+  "Choose another", with no retry on the same line.
+- Final checks after the review: `tsc` 0, eslint 0 errors (2 pre-existing
+  DataTable warnings), vitest 47 files / 257 tests, `next build` green; backend
+  `tsc` 0, jest 51 suites / 508 tests, `nest build` green.
+
+**Follow-up** (2026-12-07): the walkthrough load-failure state now has a Retry
+that refetches the same line (resetting the tour to the first variation) next to
+Choose another, so a dropped request no longer costs the user the line they
+picked. The generic message remains the fallback when the API error carries
+no text of its own. Training vitest 18/18.
+
+**Follow-up** (2026-12-07): the walkthrough now answers the keyboard the way the
+analysis page does (left and right step a move, space pauses or resumes, and a
+finished line starts over), and its controls row carries a 1x / 0.5x speed
+toggle that doubles the step interval. Keys are ignored while typing in a field,
+and space is prevented from scrolling the page or re-activating a focused
+button. Training vitest 20/20.
+
+**Review** (2026-12-07, keyboard and speed change): `SPEEDS` is now a named
+`{ normal, slow }` pair that the state, the toggle and the timer all read, so the
+constant is no longer a default used once next to hardcoded `1` / `0.5` values,
+and the button label is derived as `{speed}x`. The derived `stepMs` went away in
+favour of `STEP_MS / speed` in the timer effect. Behaviour is unchanged: the
+walkthrough tests pass as written.

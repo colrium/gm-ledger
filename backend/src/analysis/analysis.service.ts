@@ -9,6 +9,7 @@ import { AnalysisOrigin } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { withoutAccountSecret } from '../common/public-account';
 import { EngineService } from '../engine/engine.service';
+import { clocksByFen } from './clocks';
 import { AnalysisEventsService } from './analysis-events.service';
 import { GamesService } from '../games/games.service';
 import { AnalysisQueueService } from './analysis-queue.service';
@@ -212,6 +213,7 @@ export class AnalysisService {
         signal,
         onProgress: (done, total) =>
           this.events.emitProgress(gameId, done, total),
+        clockByFen: clocksByFen(game.pgn),
       });
 
       const completed = await this.prisma.$transaction(async (tx) => {
@@ -230,6 +232,7 @@ export class AnalysisService {
             centipawnLoss: m.centipawnLoss,
             classification: m.classification,
             explanation: m.explanation || null,
+            clockMs: m.clockMs ?? null,
 	          })),
         });
 

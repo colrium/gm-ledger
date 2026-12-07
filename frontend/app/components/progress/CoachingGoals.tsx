@@ -6,14 +6,22 @@ import {
 	mdiBookOpenVariant,
 	mdiChartLine,
 	mdiCheck,
+	mdiCheckCircle,
 	mdiChessKnight,
 	mdiClockOutline,
 	mdiMagnify,
 	mdiTarget,
 	mdiTrashCanOutline,
+	mdiTrendingDown,
+	mdiTrendingUp,
 } from "@mdi/js";
 import { Badge, Button, EmptyState, Panel, PanelBody, PanelHeader } from "@/app/components/ui";
-import type { PatternCard, Suggestion, Weakness } from "@/app/lib/progressApi";
+import type {
+	GoalOutcome,
+	PatternCard,
+	Suggestion,
+	Weakness,
+} from "@/app/lib/progressApi";
 import { PATTERN_IMPACT, SEVERITY_VAR } from "@/app/lib/severity";
 import { puzzleThemeLabel } from "@/app/lib/puzzleTheme";
 
@@ -259,15 +267,52 @@ export function SuggestionFeed({
 	);
 }
 
+/** One-line reading of a goal's before/after windows, or null when untracked. */
+function outcomeReading(outcome: GoalOutcome): {
+	text: string;
+	tone: "good" | "flat" | "muted";
+} | null {
+	if (!outcome.metric) return null;
+	if (outcome.delta === null) {
+		return {
+			text:
+				outcome.after.games === 0
+					? `${outcome.label}: no analysed games since you set this yet.`
+					: `${outcome.label}: not enough comparable games yet.`,
+			tone: "muted",
+		};
+	}
+	const unit =
+		outcome.unit === "percent" ? "%" : outcome.unit === "centipawns" ? " cp" : "";
+	const before = `${outcome.before.value}${unit}`;
+	const after = `${outcome.after.value}${unit}`;
+	if (outcome.improved) {
+		return {
+			text: `${outcome.label}: ${before} to ${after} since you set this.`,
+			tone: "good",
+		};
+	}
+	if (outcome.delta === 0) {
+		return { text: `${outcome.label}: holding at ${after}.`, tone: "flat" };
+	}
+	return {
+		text: `${outcome.label}: ${before} to ${after}, no improvement yet.`,
+		tone: "flat",
+	};
+}
+
 /** Active goals. Complete and remove are the only actions on a row. */
 export function GoalList({
 	goals,
 	onRemove,
 	onComplete,
+	outcomes,
 }: {
 	goals: { id: string; title: string; detail?: string }[];
 	onRemove: (id: string) => void;
 	onComplete: (id: string) => void;
+	/** Before/after reading keyed by goal id; absent while it loads. */
+	outcomes?: Record<string, GoalOutcome | null>;
 }) {
 	if (goals.length === 0) {
 		return (
@@ -283,39 +328,67 @@ export function GoalList({
 			<PanelHeader>Active goals</PanelHeader>
 			<PanelBody className="px-0 py-0">
 				<ul className="divide-y divide-seam">
-					{goals.map((g) => (
-						<li
-							key={g.id}
-							className="flex items-center justify-between gap-3 px-4 py-2.5"
-						>
-							<div className="min-w-0">
-								<span className="text-sm text-ink">{g.title}</span>
-								{g.detail && (
-									<p className="mt-0.5 text-xs text-muted">{g.detail}</p>
-								)}
-							</div>
-							<div className="flex shrink-0 items-center gap-1">
-								<Button
-									size="sm"
-									variant="ghost"
-									onClick={() => onComplete(g.id)}
-									aria-label={`Mark goal complete: ${g.title}`}
-									className="shrink-0 text-dim hover:text-best"
-								>
-									<Icon path={mdiCheck} size="0.875rem" className="shrink-0" />
-								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									onClick={() => onRemove(g.id)}
-									aria-label={`Remove goal: ${g.title}`}
-									className="shrink-0 text-dim hover:text-danger"
-								>
-									<Icon path={mdiTrashCanOutline} size="0.875rem" className="shrink-0" />
-								</Button>
-							</div>
-						</li>
-					))}
+					{goals.map((g) => {
+						const outcome = outcomes?.[g.id];
+						const reading = outcome ? outcomeReading(outcome) : null;
+						const icon =
+							reading?.tone === "good"
+								? mdiCheckCircle
+								: outcome?.delta === 0
+									? mdiChartLine
+									: outcome && outcome.delta !== null
+										? outcome.delta > 0
+											? mdiTrendingUp
+											: mdiTrendingDown
+										: mdiChartLine;
+						return (
+							<li
+								key={g.id}
+								className="flex items-center justify-between gap-3 px-4 py-2.5"
+							>
+								<div className="min-w-0">
+									<span className="text-sm text-ink">{g.title}</span>
+									{g.detail && (
+										<p className="mt-0.5 text-xs text-muted">{g.detail}</p>
+									)}
+									{reading && (
+										<p
+											className={`mt-0.5 flex items-center gap-1 text-xs ${
+												reading.tone === "good"
+													? "text-best"
+													: reading.tone === "muted"
+														? "text-dim"
+														: "text-muted"
+											}`}
+										>
+											<Icon path={icon} size="0.75rem" className="shrink-0" />
+											<span>{reading.text}</span>
+										</p>
+									)}
+								</div>
+								<div className="flex shrink-0 items-center gap-1">
+									<Button
+										size="sm"
+										variant="ghost"
+										onClick={() => onComplete(g.id)}
+										aria-label={`Mark goal complete: ${g.title}`}
+										className="shrink-0 text-dim hover:text-best"
+									>
+										<Icon path={mdiCheck} size="0.875rem" className="shrink-0" />
+									</Button>
+									<Button
+										size="sm"
+										variant="ghost"
+										onClick={() => onRemove(g.id)}
+										aria-label={`Remove goal: ${g.title}`}
+										className="shrink-0 text-dim hover:text-danger"
+									>
+										<Icon path={mdiTrashCanOutline} size="0.875rem" className="shrink-0" />
+									</Button>
+								</div>
+							</li>
+						);
+					})}
 				</ul>
 			</PanelBody>
 		</Panel>

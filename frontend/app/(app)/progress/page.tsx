@@ -35,6 +35,7 @@ import { SAMPLE_PATTERNS } from "@/app/lib/sampleData";
  */
 export default function ProgressPage() {
 	const goals = useGoalsStore((s) => s.goals);
+	const outcomes = useGoalsStore((s) => s.outcomes);
 	const loadGoals = useGoalsStore((s) => s.load);
 	const goalsLoading = useGoalsStore((s) => s.loading);
 	const goalsError = useGoalsStore((s) => s.error);
@@ -231,6 +232,7 @@ export default function ProgressPage() {
 				goals={goals}
 				onRemove={removeGoal}
 				onComplete={completeGoal}
+				outcomes={outcomes}
 			/>
 		</div>
 	);

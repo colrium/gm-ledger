@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PaginationState, SortingState } from "@tanstack/react-table";
 import Icon from "@mdi/react";
@@ -29,6 +30,7 @@ import {
 	SampleNotice,
 	Skeleton,
 } from "@/app/components/ui";
+import { AccuracyStrip } from "./AccuracyStrip";
 import { gameColumns } from "./gameColumns";
 
 type SpeedFilter = "all" | "BULLET" | "BLITZ" | "RAPID" | "CLASSICAL";
@@ -125,6 +127,7 @@ const SAMPLE_ROWS: GameSummary[] = SAMPLE_LIBRARY.map((game) => ({
  * failed, filtered to nothing, or a page of games.
  */
 export function GameLibrary() {
+	const router = useRouter();
 	const accounts = useLinkedAccounts();
 	const { userId, setAccounts } = useAccountStore();
 	const [hydrating, setHydrating] = useState(false);
@@ -515,10 +518,18 @@ export function GameLibrary() {
 							))}
 						</div>
 					) : (
+						<>
+						<AccuracyStrip
+							games={page?.data ?? []}
+							usernames={accounts.map((account) => account.username)}
+						/>
 						<DataTable
 							columns={gameColumns}
 							data={page?.data ?? []}
 							label="Game library"
+							onRowClick={(game) =>
+								router.push(`/analyze?gameId=${game.id}`)
+							}
 							loading={loading}
 							search={{
 								value: query,
@@ -615,6 +626,7 @@ export function GameLibrary() {
 								</span>
 							}
 						/>
+						</>
 					)}
 				</PanelBody>
 			</Panel>

@@ -226,6 +226,7 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/progress/backfill`  | Rebuild daily snapshots from game dates  |
 | GET    | `/api/goals`              | List coaching goals (`status` filter, `take` max 100) |
 | POST   | `/api/goals`              | Create a coaching goal                   |
+| GET    | `/api/goals/:id/outcome`  | Goal weakness before/after adoption (null where evidence is missing) |
 | PATCH  | `/api/goals/:id`          | Update a coaching goal                   |
 | DELETE | `/api/goals/:id`          | Delete a coaching goal                   |
 | GET    | `/api/platforms`          | List linked accounts (`hasToken`, game counts, `take` max 50) |
@@ -238,6 +239,11 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/puzzles/:id/attempt` | Judge a move in a solve session (`sessionId` required) |
 | POST   | `/api/puzzles/:id/hint`   | Reveal the next hint level (1-3) for the current solve |
 | GET    | `/api/puzzles/stats`      | Solved/streak/rating, session counts, timing, themes |
+| GET    | `/api/training/book-openings` | Book opening drills (`color`, name/ECO `q`, `limit`) |
+| GET    | `/api/training/book-openings/families` | Book lines grouped by name family or ECO (`color`, `by`) |
+| GET    | `/api/training/book-openings/next` | Next book line to train for a colour |
+| POST   | `/api/training/book-openings/:id/attempt` | Judge the clicked SAN move and store the attempt |
+| GET    | `/api/training/book-openings/overview` | Stored attempts, accuracy and completed lines |
 | GET    | `/api/bots`               | Static bots, then the caller's and the shared `profile:<username>` bots |
 | POST   | `/api/bots/move`          | Bot reply to a FEN, with `source` for profile bots (60 req/min) |
 | POST   | `/api/bots/profile/:username` | Start a profile build job (`202`, 5 req/min) |

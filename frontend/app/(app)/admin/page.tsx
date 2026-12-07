@@ -41,6 +41,8 @@ type PendingDelete = {
 	ids: string[];
 	/** The typed handle: one username, or "3 users". */
 	expected: string;
+	/** Per-row handle the backend checks: username, email, then id. */
+	confirms: Record<string, string>;
 	title: string;
 	description: string;
 };
@@ -198,7 +200,7 @@ export default function AdminPage() {
 
 	const confirmDelete = useCallback(async () => {
 		if (!pendingDelete) return;
-		const { ids } = pendingDelete;
+		const { ids, confirms } = pendingDelete;
 		setPendingDelete(null);
 		setBulkBusy(true);
 		setError(null);
@@ -207,7 +209,7 @@ export default function AdminPage() {
 		let firstError: string | null = null;
 		for (const id of ids) {
 			try {
-				await deleteUser(id);
+				await deleteUser(id, confirms[id] ?? pendingDelete.expected);
 				removed.add(id);
 			} catch (err) {
 				failed += 1;
@@ -250,6 +252,7 @@ export default function AdminPage() {
 		setPendingDelete({
 			ids: [user.id],
 			expected: name,
+			confirms: { [user.id]: name },
 			title: `Delete ${name}?`,
 			description:
 				"The account is archived, with every game, analysis and card " +
@@ -261,9 +264,15 @@ export default function AdminPage() {
 	const removeSelected = () => {
 		const ids = [...selected];
 		const label = `${ids.length} ${ids.length === 1 ? "user" : "users"}`;
+		const confirms = Object.fromEntries(
+			users
+				.filter((row) => selected.has(row.id))
+				.map((row) => [row.id, row.username ?? row.email ?? row.id]),
+		);
 		setPendingDelete({
 			ids,
 			expected: label,
+			confirms,
 			title: `Delete ${label}?`,
 			description:
 				`${label} will be archived, with every game, analysis and ` +

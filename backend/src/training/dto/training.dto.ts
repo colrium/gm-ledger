@@ -5,6 +5,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Max,
@@ -75,6 +76,23 @@ export class BookOpeningFamilyQueryDto {
   @IsOptional()
   @IsIn(['family', 'eco'])
   by?: 'family' | 'eco';
+}
+
+export class BookOpeningWalkthroughQueryDto {
+  @ApiProperty({ description: 'The book line to walk through' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  openingId!: string;
+
+  @ApiPropertyOptional({
+    description: 'The colour you will practise',
+    enum: ['w', 'b'],
+    default: 'w',
+  })
+  @IsOptional()
+  @IsIn(['w', 'b'])
+  color?: 'w' | 'b';
 }
 
 export class BookOpeningAttemptDto {

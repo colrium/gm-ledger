@@ -256,6 +256,10 @@ model MoveAnalysis {
   classification MoveClassification @default(BEST)
   /// Engine-grounded one-line review note, generated during the run.
   explanation String?
+  /// The mover's remaining clock after this move, in milliseconds, when the
+  /// source PGN carried `[%clk]` annotations (chess.com does, Lichess imports
+  /// usually do not).
+  clockMs   Int?
 
   analysis GameAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
   reviewCards ReviewCard[]

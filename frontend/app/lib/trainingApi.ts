@@ -40,6 +40,8 @@ export interface BookOpeningPage {
 	items: BookOpeningOption[];
 	/** True when the search matched more rows than were scanned. */
 	truncated: boolean;
+	/** True when some items are close names rather than exact matches. */
+	approximate: boolean;
 }
 
 export type OpeningGroupBy = "family" | "eco";
@@ -50,6 +52,15 @@ export interface BookOpeningFamily {
 	name: string;
 	/** Drillable lines in this group for the colour asked for. */
 	count: number;
+}
+
+export interface BookOpeningVariation extends BookOpeningOption {
+	/** True for the line the picker selected. */
+	selected: boolean;
+	/** 0-based ply where this line leaves the chosen line; -1 for the chosen one. */
+	divergesAtPly: number;
+	/** The branch move at that ply, null for the chosen line. */
+	divergesWith: string | null;
 }
 
 export interface BookOpeningAttempt {
@@ -145,6 +156,13 @@ export const trainingApi = {
 		const params = new URLSearchParams({ color, by });
 		return request<BookOpeningFamily[]>(
 			`/api/training/book-openings/families?${params.toString()}`,
+		);
+	},
+
+	walkthrough: (openingId: string, color: TrainingColor) => {
+		const params = new URLSearchParams({ openingId, color });
+		return request<BookOpeningVariation[]>(
+			`/api/training/book-openings/walkthrough?${params.toString()}`,
 		);
 	},
 

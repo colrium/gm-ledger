@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Chess } from "chess.js";
+import { signInAs } from "./session";
 
 /**
  * End-to-end smoke: every route renders, and the play flow supports real
@@ -27,11 +28,12 @@ const FOOLS_MATE = ["f3", "e5", "g4", "Qh4#"];
  */
 async function playLine(page: Page, sans: string[]) {
 	const chess = new Chess();
+	const board = page.locator(".chessboard");
 	for (const san of sans) {
 		const move = chess.move(san);
 		if (!move) throw new Error(`illegal move in test line: ${san}`);
-		await page.getByRole("button", { name: move.from }).click();
-		await page.getByRole("button", { name: move.to }).click();
+		await board.locator(`[data-square="${move.from}"]`).click();
+		await board.locator(`[data-square="${move.to}"]`).click();
 		if (move.promotion) return;
 	}
 }
@@ -56,6 +58,7 @@ for (const path of ROUTES) {
 
 test.describe("play flow", () => {
 	test("board supports click-to-move", async ({ page }) => {
+		await signInAs(page);
 		await page.goto("/play");
 
 		await expect(page.locator(".chessboard")).toBeVisible();
@@ -70,6 +73,7 @@ test.describe("play flow", () => {
 	});
 
 	test("promotion dialog appears and applies the chosen piece", async ({ page }) => {
+		await signInAs(page);
 		await page.goto("/play");
 		await playLine(page, PROMOTION_LINE);
 
@@ -90,6 +94,7 @@ test.describe("play flow", () => {
 	});
 
 	test("detects game over on checkmate", async ({ page }) => {
+		await signInAs(page);
 		await page.goto("/play");
 		await playLine(page, FOOLS_MATE);
 
@@ -98,6 +103,7 @@ test.describe("play flow", () => {
 });
 
 test("board never overflows the viewport horizontally", async ({ page }) => {
+	await signInAs(page);
 	await page.goto("/play");
 	const box = await page.locator(".chessboard").boundingBox();
 	expect(box).not.toBeNull();

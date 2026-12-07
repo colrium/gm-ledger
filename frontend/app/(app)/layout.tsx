@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { AppShell } from "@/app/components/shell/AppShell";
 import { useSession } from "@/app/hooks/useSession";
+import { getStoredSession } from "@/app/lib/auth";
 
 /**
  * Every page in this group needs a session. The session lives only in
@@ -22,9 +23,17 @@ export default function AppLayout({
 	const session = useSession();
 
 	useEffect(() => {
-		if (!session) {
-			router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-		}
+		if (session) return;
+		// `useSession` reports the null server snapshot until the store
+		// subscribes, so a signed-in visitor must be read from storage here
+		// rather than bounced through `/login`. Keep the query string too, or
+		// a shared `/analyze?gameId=...` link comes back without its game.
+		if (getStoredSession()) return;
+		const target =
+			typeof window === "undefined"
+				? pathname
+				: `${pathname}${window.location.search}`;
+		router.replace(`/login?next=${encodeURIComponent(target)}`);
 	}, [session, pathname, router]);
 
 	if (!session) {

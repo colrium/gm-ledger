@@ -8,7 +8,7 @@ import { HttpErrorFilter } from './common/http-error.filter';
 import type { AppConfig } from './config/app.config';
 
 /** Socket.IO ignores `app.enableCors`; give the gateway the same allow-list. */
-class CorsIoAdapter extends IoAdapter {
+/* class CorsIoAdapter extends IoAdapter {
   constructor(
     app: INestApplicationContext,
     private readonly origins: string[],
@@ -22,6 +22,12 @@ class CorsIoAdapter extends IoAdapter {
       cors: { origin: this.origins },
     });
   }
+}
+*/
+class CorsIoAdapter extends IoAdapter {
+    createIOServer(port: number, options?: Record<string, unknown>) {
+      return super.createIOServer(port, { ...options, cors: { origin: '*' } });
+    }
 }
 
 async function bootstrap() {
@@ -39,12 +45,13 @@ async function bootstrap() {
 
   const config = app.get(ConfigService);
   const appConfig = config.get<AppConfig>('app', { infer: true });
-  const corsOrigins = appConfig?.corsOrigins ?? [
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-  ];
-  app.enableCors({ origin: corsOrigins, credentials: true });
-  app.useWebSocketAdapter(new CorsIoAdapter(app, corsOrigins));
+//   const corsOrigins = appConfig?.corsOrigins ?? [
+//     'http://localhost:3000',
+//     'http://127.0.0.1:3000',
+//   ];
+  // app.enableCors({ origin: corsOrigins, credentials: true });
+  app.enableCors();
+  app.useWebSocketAdapter(new CorsIoAdapter(app));
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('GML API')

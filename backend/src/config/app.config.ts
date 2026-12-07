@@ -67,7 +67,7 @@ export const appConfig = registerAs('app', (): AppConfig => {
 		port: parseNumber(process.env.PORT, 3001),
 		corsOrigins: (
 			process.env.CORS_ORIGIN ??
-			'http://localhost:3000,http://127.0.0.1:3000'
+			'*'
 		)
 			.split(',')
 			.map((o) => o.trim())

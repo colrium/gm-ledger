@@ -361,6 +361,10 @@ export function DataTable<TData>({
 									onKeyDown={
 										onRowClick
 											? (event) => {
+												// A key pressed on a control inside the row is that
+												// control's, not the row's (Enter on Open must not
+												// also open the row).
+												if (event.target !== event.currentTarget) return;
 												if (
 													event.key !== "Enter" &&
 													event.key !== " "

@@ -70,6 +70,16 @@ function setup(overrides: Record<string, unknown> = {}) {
 	return { onPractise, onCancel };
 }
 
+/** The API answer renders the panel; give it more than the 1s default under a
+ *  full-suite run. */
+function loaded() {
+	return screen.findByRole(
+		"button",
+		{ name: "Practise this line" },
+		{ timeout: 5000 },
+	);
+}
+
 describe("OpeningWalkthrough", () => {
 	beforeEach(() => {
 		mocks.walkthrough.mockReset();
@@ -80,9 +90,7 @@ describe("OpeningWalkthrough", () => {
 		const user = userEvent.setup();
 		const { onPractise } = setup();
 
-		await user.click(
-			await screen.findByRole("button", { name: "Practise this line" }),
-		);
+		await user.click(await loaded());
 
 		expect(mocks.walkthrough).toHaveBeenCalledWith("morphy", "w");
 		expect(
@@ -96,7 +104,7 @@ describe("OpeningWalkthrough", () => {
 	it("switches to another variation and practises that one", async () => {
 		const user = userEvent.setup();
 		const { onPractise } = setup();
-		await screen.findByRole("button", { name: "Practise this line" });
+		await loaded();
 
 		await user.click(
 			screen.getByRole("button", { name: /C65 Ruy Lopez: Berlin/ }),
@@ -116,12 +124,14 @@ describe("OpeningWalkthrough", () => {
 	it("names the variation at the move where it leaves the chosen line", async () => {
 		const user = userEvent.setup();
 		setup();
-		await screen.findByRole("button", { name: "Practise this line" });
+		await loaded();
 
 		await user.click(
 			screen.getByRole("button", { name: /C65 Ruy Lopez: Berlin/ }),
 		);
 		await user.click(screen.getByRole("button", { name: "Pause" }));
+		// Only read the board once pausing has actually stopped the clock.
+		await screen.findByRole("button", { name: "Play" });
 
 		expect(
 			screen.getByText(/Same as the chosen line until/),
@@ -141,9 +151,11 @@ describe("OpeningWalkthrough", () => {
 		const user = userEvent.setup();
 		setup();
 
-		await user.click(
-			await screen.findByRole("button", { name: "Pause" }),
-		);
+		await user.click(await screen.findByRole("button", { name: "Pause" }));
+		// The clock only stops once React applies the paused state, so wait for
+		// the Play action before reading the counter: otherwise a step can land
+		// between the read and the click under load.
+		await screen.findByRole("button", { name: "Play" });
 		const moveBefore = screen.getByText(/^Move \d of 6$/).textContent;
 
 		await user.click(screen.getByRole("button", { name: "Next move" }));
@@ -154,7 +166,9 @@ describe("OpeningWalkthrough", () => {
 			),
 		);
 		await user.click(screen.getByRole("button", { name: "Previous move" }));
-		expect(screen.getByText(/^Move \d of 6$/).textContent).toBe(moveBefore);
+		await waitFor(() =>
+			expect(screen.getByText(/^Move \d of 6$/).textContent).toBe(moveBefore),
+		);
 	});
 
 	it("moves on to the next variation when a line finishes", async () => {
@@ -232,4 +246,6 @@ describe("OpeningWalkthrough", () => {
 		await user.click(screen.getByRole("button", { name: "Choose another" }));
 		expect(onCancel).toHaveBeenCalled();
 	});
-});
+	// The suite runs files in parallel and the jsdom environment is the slow
+	// part on this machine; a multi-click walkthrough needs more than 5s.
+}, 15000);

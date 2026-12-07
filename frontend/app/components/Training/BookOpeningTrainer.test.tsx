@@ -414,4 +414,6 @@ describe("BookOpeningTrainer", () => {
 		);
 		expect(screen.getByText("Any opening (random)")).toBeInTheDocument();
 	});
-});
+	// A search, a family, a walkthrough and a drill in one test: the parallel
+	// full-suite run needs more than vitest's 5s default.
+}, 15000);

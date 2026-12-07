@@ -2552,3 +2552,9 @@ leading matches win ties. The typo pass reads `FUZZY_SCAN` (4,000) rows: the
 book is 3,891 lines, so it is one scan, and it only runs when the exact search
 is thin. Threshold `FUZZY_MIN_SCORE` 0.7 accepts one typo in a word of 4+ and
 two in a word of 7+ (`najdrof` → Najdorf) while rejecting unrelated names.
+
+**Review** (2026-12-07): the typo pass now orders its candidate scan by name and
+id. With 3,891 lines the scan reads the whole book, but without an order a book
+larger than `FUZZY_SCAN` would return an arbitrary subset and the same typo
+could surface different names on different calls. Full suite: 51 suites / 508
+tests, `nest build` green.

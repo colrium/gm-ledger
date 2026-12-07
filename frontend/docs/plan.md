@@ -2281,3 +2281,23 @@ it pauses itself and shows Replay; (2) the tab bar labels were clipped, now
 full and swipeable. Not changed: the walkthrough's chosen row still says
 "no divergence" under its name, which is the honest answer to "why is this
 one different".
+
+**Review** (2026-12-07, fresh eyes over M32-M37):
+- *DataTable row keys*: Enter on the row's own "Open" link bubbled to the row
+  handler, so the link and the row both fired. The row key handler now ignores
+  events that did not target the row itself.
+- *RouteProgress*: a second navigation started inside the 220ms fade was
+  ignored by the running guard, and the first navigation's hide timer cleared
+  the bar mid-transition. `start()` now clears pending timers and restarts.
+- *Walkthrough tests*: two waited on the 1s find default for the API answer, and
+  the step/pause test read the move counter before the paused state applied, so
+  auto-play could advance between the read and the clicks. Tests now wait for
+  the Play action and for each counter change, and both Training suites carry a
+  15s timeout, as `GameLibrary.test.tsx` already does for the same reason.
+- *Browser pass* found the finished-last-variation "Pause" and the clipped
+  mobile tab labels (both fixed under M37).
+- Not changed, kept as a follow-up: a failed walkthrough load offers only
+  "Choose another", with no retry on the same line.
+- Final checks after the review: `tsc` 0, eslint 0 errors (2 pre-existing
+  DataTable warnings), vitest 47 files / 257 tests, `next build` green; backend
+  `tsc` 0, jest 51 suites / 508 tests, `nest build` green.

@@ -292,6 +292,7 @@ export class TrainingService {
     // Typo pass: a thin exact result usually means a misspelling, so score the
     // book by word similarity and append the closest names after the exact hits.
     const candidates = await this.prisma.opening.findMany({
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: FUZZY_SCAN,
       select: { id: true, eco: true, name: true, moves: true },
     });

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 	overview: vi.fn(),
 	openings: vi.fn(),
 	families: vi.fn(),
+	walkthrough: vi.fn(),
 }));
 
 vi.mock("@/app/lib/trainingApi", () => {
@@ -30,6 +31,7 @@ vi.mock("@/app/lib/trainingApi", () => {
 				overview: mocks.overview,
 				openings: mocks.openings,
 				families: mocks.families,
+				walkthrough: mocks.walkthrough,
 			},
 	};
 });
@@ -144,10 +146,14 @@ describe("BookOpeningTrainer", () => {
 		mocks.overview.mockReset();
 		mocks.openings.mockReset();
 		mocks.families.mockReset();
+		mocks.walkthrough.mockReset();
 		mocks.next.mockResolvedValue(DRILL);
 		mocks.overview.mockResolvedValue(OVERVIEW);
 		mocks.openings.mockResolvedValue(OPENINGS);
 		mocks.families.mockResolvedValue(FAMILIES);
+		mocks.walkthrough.mockResolvedValue([
+			{ ...OPENINGS.items[1], selected: true },
+		]);
 	});
 
 	it("advances through the opponent reply after the correct book move", async () => {
@@ -265,6 +271,15 @@ describe("BookOpeningTrainer", () => {
 			}),
 		);
 
+		expect(
+			await screen.findByText("Opening walkthrough"),
+		).toBeInTheDocument();
+		expect(mocks.walkthrough).toHaveBeenCalledWith("o2", "w");
+
+		await user.click(
+			screen.getByRole("button", { name: "Practise this line" }),
+		);
+
 		await waitFor(() =>
 			expect(mocks.next).toHaveBeenLastCalledWith("w", "o2"),
 		);
@@ -360,6 +375,9 @@ describe("BookOpeningTrainer", () => {
 			await screen.findByRole("option", {
 				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",
 			}),
+		);
+		await user.click(
+			await screen.findByRole("button", { name: "Practise this line" }),
 		);
 		await waitFor(() =>
 			expect(mocks.next).toHaveBeenLastCalledWith("w", "o2"),

@@ -12,6 +12,7 @@ import {
   BookOpeningFamilyQueryDto,
   BookOpeningListQueryDto,
   BookOpeningNextQueryDto,
+  BookOpeningWalkthroughQueryDto,
 } from './dto/training.dto';
 import type { AuthenticatedRequest } from '../auth/auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
@@ -63,6 +64,22 @@ export class TrainingController {
   @ApiResponse({ status: 404, description: 'No book line for that colour', type: ErrorEnvelopeDto })
   next(@Query() query: BookOpeningNextQueryDto, @Req() req: AuthenticatedRequest) {
     return this.training.next(req.user!.id, query.color ?? 'w', query.openingId);
+  }
+
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get('book-openings/walkthrough')
+  @ApiOperation({
+    summary: 'The variations to walk through before drilling',
+    description:
+      'The selected line first, then up to four lines from the same family, ' +
+      'one per distinct divergence and ordered by how early they diverge.',
+  })
+  @ApiResponse({ status: 200, description: 'Selected line and variations' })
+  @ApiResponse({ status: 400, description: 'No move for that colour', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'Opening not found', type: ErrorEnvelopeDto })
+  walkthrough(@Query() query: BookOpeningWalkthroughQueryDto) {
+    return this.training.walkthrough(query.openingId, query.color ?? 'w');
   }
 
   @Throttle({ default: { limit: 120, ttl: 60_000 } })

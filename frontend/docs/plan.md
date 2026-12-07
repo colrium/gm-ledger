@@ -2093,3 +2093,38 @@ the current colour; opening a family lists its lines, and a Families button
 returns to the list. Typing still searches the whole book. Component tests
 9/9 cover browsing, ECO grouping, selecting from the picker, searching,
 clearing and re-training a practised line; `tsc` 0 and eslint 0.
+
+---
+
+## Milestone 31 — Opening walkthrough screen
+
+- [x] Choosing a line opens a walkthrough instead of starting the drill at
+      once; the chosen line still loads behind it so practice is immediate
+- [x] The board auto-plays the line, with Pause/Replay and previous/next move
+      controls and a move counter
+- [x] Variation list from the same family, selected line marked; switching
+      variation restarts the replay
+- [x] `Practise this line` starts the drill for the variation on screen;
+      `Choose another` returns to the trainer
+- [x] Shared SAN helpers moved to `lib/sanLine.ts`
+- [x] Tests: walkthrough practice handoff, variation switch, pause and step,
+      load failure; trainer flow updated
+- [x] Checks: `npx tsc --noEmit`, lint, targeted vitest, build
+
+**Acceptance**: picking an opening shows its line playing on the board with
+its family variations, and one click starts drilling the variation on screen.
+
+**Notes** (2026-12-07, implementation): `components/Training/OpeningWalkthrough.tsx`
+fetches `trainingApi.walkthrough(openingId, color)` and owns the replay state
+(`active`, `ply`, `playing`). A 900 ms timeout advances one ply while
+`playing` and the line is not finished; the Play button becomes Replay at the
+end, and Pause stops the timeout without resetting the board. The board is
+the shared `Chessboard` in view-only mode, so it renders the FEN for the
+current ply, marks the last move and keeps the trained colour at the bottom.
+The variation row includes `formatLine` in its accessible name, because two
+variations can share name and ECO. `BookOpeningTrainer` now treats a picker
+click as `setSelected` + `setWalkthrough`: the drill loads behind the
+walkthrough, `Practise this line` clears the walkthrough (and reloads only
+when the practised variation is a different id). SAN helpers moved from the
+trainer to `lib/sanLine.ts` so both screens share one implementation.
+Component tests 13/13 across the two files, `tsc` 0, eslint 0, build 0.

@@ -14,6 +14,10 @@ const OVERVIEW_LINES = 8;
 const PICK_TRIES = 8;
 /** Rows scanned for one search before filtering by colour and taking a page. */
 const LIST_SCAN = 400;
+/** Alternatives shown after the selected line in a walkthrough. */
+const WALKTHROUGH_ALTERNATIVES = 4;
+/** Family rows read for a walkthrough before picking alternatives. */
+const FAMILY_SCAN = 600;
 
 export type TrainingColor = 'w' | 'b';
 
@@ -75,6 +79,11 @@ export interface BookOpeningFamily {
   count: number;
 }
 
+export interface BookOpeningVariation extends BookOpeningOption {
+  /** True for the line the picker selected. */
+  selected: boolean;
+}
+
 export interface TrainingOverview {
   attempts: number;
   correct: number;
@@ -115,6 +124,13 @@ const isYourPly = (ply: number, color: TrainingColor) =>
 function openingFamily(name: string): string {
   const colon = name.indexOf(':');
   return (colon === -1 ? name : name.slice(0, colon)).trim();
+}
+
+/** Plies two SAN lines share before they diverge. */
+function commonPlies(a: string[], b: string[]): number {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return i;
 }
 
 @Injectable()
@@ -220,6 +236,56 @@ export class TrainingService {
     return [...counts.entries()]
       .map(([key, count]) => ({ key, name: key, count }))
       .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+  }
+
+  /**
+   * The selected line plus one alternative per distinct divergence in its
+   * family, ordered by how early they leave it, so the client can walk through
+   * the opening before practising a line.
+   */
+  async walkthrough(
+    openingId: string,
+    color: TrainingColor,
+  ): Promise<BookOpeningVariation[]> {
+    const row = await this.prisma.opening.findUnique({
+      where: { id: openingId },
+    });
+    if (!row) throw new NotFoundException(`Opening ${openingId} not found`);
+    const opening = this.buildOption(row, color);
+    if (!opening) {
+      throw new BadRequestException('That line has no move for this colour');
+    }
+
+    const rows = await this.prisma.opening.findMany({
+      where: { name: { startsWith: openingFamily(row.name) } },
+      orderBy: { name: 'asc' },
+      take: FAMILY_SCAN,
+    });
+    const seen = new Set<string>();
+    const alternatives: { option: BookOpeningOption; shared: number }[] = [];
+    for (const candidate of rows) {
+      if (candidate.id === row.id) continue;
+      const option = this.buildOption(candidate, color);
+      if (!option) continue;
+      const shared = commonPlies(opening.moves, option.moves);
+      // A line that is a prefix of the selection has no branch to show.
+      if (shared >= option.moves.length) continue;
+      const key = `${shared}:${option.moves[shared]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      alternatives.push({ option, shared });
+    }
+    alternatives.sort(
+      (a, b) =>
+        a.shared - b.shared || a.option.name.localeCompare(b.option.name),
+    );
+
+    return [
+      { ...opening, selected: true },
+      ...alternatives
+        .slice(0, WALKTHROUGH_ALTERNATIVES)
+        .map(({ option }) => ({ ...option, selected: false })),
+    ];
   }
 
   /**

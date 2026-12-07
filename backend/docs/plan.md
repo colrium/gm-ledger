@@ -2474,3 +2474,33 @@ by the name before the colon or by ECO code, with per-group counts. Counts
 include only lines that have a move for the colour, so the picker never opens
 a group that is empty for it. The scanner reads every opening row (3,891),
 which is fine for a picker; specs cover both groupings and the colour filter.
+
+---
+
+## Milestone 35 — Opening walkthrough API
+
+- [x] `GET /api/training/book-openings/walkthrough?openingId=&color=`:
+      the selected line first, then up to four alternatives from the same
+      name family
+- [x] One alternative per distinct divergence, ordered by how early it leaves
+      the selected line; every line stays colour-filtered and capped at the
+      drill length
+- [x] DTO (`openingId`, `color`) with Swagger, auth required
+- [x] Specs: order and dedupe, prefix lines dropped, colour filter, 404, 400
+- [x] Checks: build, lint, `npx jest src/training`
+
+**Acceptance**: picking a book line yields that line plus its nearest family
+variations, and never a line the chosen colour cannot drill.
+
+**Notes** (2026-12-07, implementation): `walkthrough` reads the selected
+`Opening`, reuses `buildOption` so the SAN lines match `next`, then scans up
+to `FAMILY_SCAN` (600) rows whose name starts with the selected line's family
+(name before the colon). A candidate's divergence is
+`commonPlies(selected, candidate)` plus the candidate's move at that index;
+the first line per `shared:branch` is kept, so transpositions of the same
+branch do not repeat, and prefixes of the selected line are dropped because
+they have no branch to show. Alternatives are sorted by divergence index
+(early deviations first, then name) and capped at
+`WALKTHROUGH_ALTERNATIVES` (4). Response is the selected variation flagged
+`selected: true` followed by the alternatives. Specs 20/20, `nest build` 0,
+eslint 0.

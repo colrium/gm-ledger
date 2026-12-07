@@ -52,6 +52,11 @@ export interface BookOpeningFamily {
 	count: number;
 }
 
+export interface BookOpeningVariation extends BookOpeningOption {
+	/** True for the line the picker selected. */
+	selected: boolean;
+}
+
 export interface BookOpeningAttempt {
 	correct: boolean;
 	/** The book move, revealed only after a wrong attempt. */
@@ -145,6 +150,13 @@ export const trainingApi = {
 		const params = new URLSearchParams({ color, by });
 		return request<BookOpeningFamily[]>(
 			`/api/training/book-openings/families?${params.toString()}`,
+		);
+	},
+
+	walkthrough: (openingId: string, color: TrainingColor) => {
+		const params = new URLSearchParams({ openingId, color });
+		return request<BookOpeningVariation[]>(
+			`/api/training/book-openings/walkthrough?${params.toString()}`,
 		);
 	},
 

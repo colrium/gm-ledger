@@ -210,6 +210,98 @@ describe('TrainingService.families', () => {
   });
 });
 
+describe('TrainingService.walkthrough', () => {
+  const SELECTED = {
+    ...OPENING,
+    id: 'sel',
+    eco: 'C70',
+    name: 'Ruy Lopez: Morphy',
+    moves: 'e4 e5 Nf3 Nc6 Bb5 a6',
+  };
+
+  it('shows the selected line then one line per divergence', async () => {
+    const { service, prisma } = makeService({
+      opening: SELECTED,
+      openings: [
+        SELECTED,
+        {
+          ...OPENING,
+          id: 'berlin',
+          name: 'Ruy Lopez: Berlin',
+          moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6',
+        },
+        {
+          ...OPENING,
+          id: 'berlin2',
+          name: 'Ruy Lopez: Berlin, Rio',
+          moves: 'e4 e5 Nf3 Nc6 Bb5 Nf6 d3',
+        },
+        {
+          ...OPENING,
+          id: 'exchange',
+          name: 'Ruy Lopez: Exchange',
+          moves: 'e4 e5 Nf3 Nc6 Bb5 a6 Bxc6',
+        },
+        {
+          ...OPENING,
+          id: 'prefix',
+          name: 'Ruy Lopez',
+          moves: 'e4 e5 Nf3',
+        },
+      ],
+    });
+
+    const variations = await service.walkthrough('sel', 'w');
+
+    expect(prisma.opening.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { name: { startsWith: 'Ruy Lopez' } },
+      }),
+    );
+    expect(variations.map((item) => [item.name, item.selected])).toEqual([
+      ['Ruy Lopez: Morphy', true],
+      ['Ruy Lopez: Berlin', false],
+      ['Ruy Lopez: Exchange', false],
+    ]);
+    expect(variations[0].moves).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+  });
+
+  it('drops family lines without a move for the colour', async () => {
+    const { service } = makeService({
+      opening: SELECTED,
+      openings: [
+        SELECTED,
+        {
+          ...OPENING,
+          id: 'white-only',
+          name: 'Ruy Lopez: Early',
+          moves: 'e4',
+        },
+      ],
+    });
+
+    const variations = await service.walkthrough('sel', 'b');
+
+    expect(variations.map((item) => item.id)).toEqual(['sel']);
+  });
+
+  it('reports an unknown opening', async () => {
+    const { service } = makeService({ opening: null });
+    await expect(service.walkthrough('nope', 'w')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('refuses a line with no move for the colour', async () => {
+    const { service } = makeService({
+      opening: { ...SELECTED, moves: 'e4' },
+    });
+    await expect(service.walkthrough('sel', 'b')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+});
+
 describe('TrainingService.attempt', () => {
   it('advances through the opponent reply after the correct move', async () => {
     const { service, upsert } = makeService();

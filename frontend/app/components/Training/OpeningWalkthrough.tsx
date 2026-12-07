@@ -1,0 +1,276 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Chess } from "chess.js";
+import Icon from "@mdi/react";
+import {
+	mdiChevronLeft,
+	mdiChevronRight,
+	mdiPause,
+	mdiPlay,
+} from "@mdi/js";
+import { Chessboard } from "../Chessboard/Chessboard";
+import {
+	Badge,
+	Button,
+	Message,
+	Panel,
+	PanelBody,
+	PanelHeader,
+	Spinner,
+} from "@/app/components/ui";
+import {
+	TrainingApiError,
+	trainingApi,
+	type BookOpeningOption,
+	type BookOpeningVariation,
+	type TrainingColor,
+} from "@/app/lib/trainingApi";
+import { formatLine, lastMoveSquares } from "@/app/lib/sanLine";
+
+/** One move every this many milliseconds. */
+const STEP_MS = 900;
+
+interface OpeningWalkthroughProps {
+	/** The line picked from the book list. */
+	opening: BookOpeningOption;
+	color: TrainingColor;
+	/** Practise the variation on screen. */
+	onPractise: (opening: BookOpeningOption) => void;
+	/** Leave the walkthrough without starting a drill. */
+	onCancel: () => void;
+}
+
+/**
+ * Plays a selected book line and its family variations on the board before
+ * practice. The board is view-only: the walkthrough owns the position and the
+ * trainer then drills whichever variation the user picks.
+ */
+export function OpeningWalkthrough({
+	opening,
+	color,
+	onPractise,
+	onCancel,
+}: OpeningWalkthroughProps) {
+	const [variations, setVariations] = useState<BookOpeningVariation[]>([]);
+	const [active, setActive] = useState(0);
+	const [ply, setPly] = useState(0);
+	const [playing, setPlaying] = useState(true);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		trainingApi
+			.walkthrough(opening.id, color)
+			.then((items) => {
+				if (!cancelled) setVariations(items);
+			})
+			.catch((err) => {
+				if (cancelled) return;
+				setError(
+					err instanceof TrainingApiError
+						? err.message
+						: "Could not load the variations for this line.",
+				);
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [opening.id, color]);
+
+	const variation = variations[active] ?? null;
+	const moves = useMemo(() => variation?.moves ?? [], [variation]);
+	const advancing = playing && ply < moves.length;
+
+	// The computer plays the line once it loads; pause or step at any time.
+	useEffect(() => {
+		if (!advancing) return;
+		const timer = setTimeout(() => setPly((current) => current + 1), STEP_MS);
+		return () => clearTimeout(timer);
+	}, [advancing, ply]);
+
+	const fen = useMemo(() => {
+		const chess = new Chess();
+		for (const san of moves.slice(0, ply)) chess.move(san);
+		return chess.fen();
+	}, [moves, ply]);
+
+	const marked = useMemo(() => lastMoveSquares(moves.slice(0, ply)), [moves, ply]);
+
+	const chooseVariation = (index: number) => {
+		setActive(index);
+		setPly(0);
+		setPlaying(true);
+	};
+
+	const togglePlay = () => {
+		if (ply >= moves.length) {
+			setPly(0);
+			setPlaying(true);
+			return;
+		}
+		setPlaying((value) => !value);
+	};
+
+	return (
+		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
+				<Chessboard
+					position={fen}
+					orientation={color}
+					showCoordinates
+					disabled
+					lastMove={marked}
+				/>
+
+				<div className="flex flex-wrap items-center gap-2">
+					<Button
+						size="sm"
+						variant="secondary"
+						aria-label="Previous move"
+						disabled={ply === 0}
+						onClick={() => setPly((current) => Math.max(0, current - 1))}
+					>
+						<Icon
+							path={mdiChevronLeft}
+							size="0.875rem"
+							className="shrink-0"
+						/>
+					</Button>
+					<Button size="sm" onClick={togglePlay} disabled={moves.length === 0}>
+						<Icon
+							path={advancing ? mdiPause : mdiPlay}
+							size="0.875rem"
+							className="shrink-0"
+						/>
+						{advancing
+							? "Pause"
+							: ply >= moves.length && moves.length > 0
+								? "Replay"
+								: "Play"}
+					</Button>
+					<Button
+						size="sm"
+						variant="secondary"
+						aria-label="Next move"
+						disabled={ply >= moves.length}
+						onClick={() =>
+							setPly((current) => Math.min(moves.length, current + 1))
+						}
+					>
+						<Icon
+							path={mdiChevronRight}
+							size="0.875rem"
+							className="shrink-0"
+						/>
+					</Button>
+					<span className="ml-auto font-mono text-[11px] text-dim">
+						Move {ply} of {moves.length}
+					</span>
+				</div>
+			</div>
+
+			<div className="flex min-w-0 flex-col gap-4">
+				<Panel>
+					<PanelHeader
+						action={
+							variation?.eco ? (
+								<Badge tone="accent">{variation.eco}</Badge>
+							) : undefined
+						}
+					>
+						Opening walkthrough
+					</PanelHeader>
+					<PanelBody className="flex flex-col gap-3">
+						{loading ? (
+							<span className="flex items-center gap-2 text-xs text-dim">
+								<Spinner size="sm" label="Loading variations" />
+								Loading variations…
+							</span>
+						) : error ? (
+							<div className="flex flex-col gap-2">
+								<Message kind="err">{error}</Message>
+								<div>
+									<Button size="sm" variant="ghost" onClick={onCancel}>
+										Choose another
+									</Button>
+								</div>
+							</div>
+						) : variation ? (
+							<>
+								<div>
+									<p className="text-sm font-medium text-ink">
+										{variation.name}
+									</p>
+									<p className="mt-1 break-words font-mono text-[11px] leading-relaxed text-muted">
+										{formatLine(variation.moves)}
+									</p>
+									<p className="mt-1 text-xs text-muted">
+										Watch the line play, then practise it as{" "}
+										{color === "w" ? "White" : "Black"}.
+									</p>
+								</div>
+
+								{variations.length > 1 && (
+									<div>
+										<p className="text-[11px] font-medium text-dim">
+											Variations
+										</p>
+										<ul className="mt-1 divide-y divide-seam border-y border-seam">
+											{variations.map((item, index) => (
+												<li key={item.id}>
+													<button
+														type="button"
+														onClick={() => chooseVariation(index)}
+														aria-current={index === active}
+														aria-label={`${item.eco ? `${item.eco} ` : ""}${item.name}: ${formatLine(item.moves)}`}
+														className={`flex w-full items-center justify-between gap-3 py-2 text-left text-xs transition-colors ${
+															index === active
+																? "text-ink"
+																: "text-muted hover:bg-raised hover:text-ink"
+														}`}
+													>
+														<span className="min-w-0 truncate">
+															{item.name}
+															{item.selected && (
+																<span className="ml-1 text-[11px] text-dim">
+																	(chosen)
+																</span>
+															)}
+														</span>
+														<span className="shrink-0 font-mono text-[11px] text-dim">
+															{item.eco}
+														</span>
+													</button>
+												</li>
+											))}
+										</ul>
+									</div>
+								)}
+
+								<div className="flex flex-wrap items-center gap-2 border-t border-seam pt-3">
+									<Button size="sm" onClick={() => onPractise(variation)}>
+										Practise this line
+									</Button>
+									<Button size="sm" variant="ghost" onClick={onCancel}>
+										Choose another
+									</Button>
+								</div>
+							</>
+						) : (
+							<p className="text-xs text-dim">
+								No variations are stored for this line.
+							</p>
+						)}
+					</PanelBody>
+				</Panel>
+			</div>
+		</div>
+	);
+}
+
+export default OpeningWalkthrough;

@@ -2307,3 +2307,10 @@ that refetches the same line (resetting the tour to the first variation) next to
 Choose another, so a dropped request no longer costs the user the line they
 picked. The generic message remains the fallback when the API error carries
 no text of its own. Training vitest 18/18.
+
+**Follow-up** (2026-12-07): the walkthrough now answers the keyboard the way the
+analysis page does (left and right step a move, space pauses or resumes, and a
+finished line starts over), and its controls row carries a 1x / 0.5x speed
+toggle that doubles the step interval. Keys are ignored while typing in a field,
+and space is prevented from scrolling the page or re-activating a focused
+button. Training vitest 20/20.

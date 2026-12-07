@@ -171,6 +171,65 @@ describe("OpeningWalkthrough", () => {
 		);
 	});
 
+	it("steps and pauses with the keyboard", async () => {
+		const user = userEvent.setup();
+		setup();
+		await loaded();
+
+		await user.keyboard(" ");
+		expect(
+			await screen.findByRole("button", { name: "Play" }),
+		).toBeInTheDocument();
+		const moveBefore = screen.getByText(/^Move \d of 6$/).textContent;
+
+		await user.keyboard("{ArrowRight}");
+		await waitFor(() =>
+			expect(screen.getByText(/^Move \d of 6$/).textContent).not.toBe(
+				moveBefore,
+			),
+		);
+		await user.keyboard("{ArrowLeft}");
+		await waitFor(() =>
+			expect(screen.getByText(/^Move \d of 6$/).textContent).toBe(moveBefore),
+		);
+
+		await user.keyboard(" ");
+		expect(
+			await screen.findByRole("button", { name: "Pause" }),
+		).toBeInTheDocument();
+	});
+
+	it("gives a half speed option for a long line", async () => {
+		const user = userEvent.setup();
+		setup();
+		await loaded();
+
+		await user.click(
+			screen.getByRole("button", { name: "Playback speed: 1x" }),
+		);
+		expect(
+			screen.getByRole("button", { name: "Playback speed: 0.5x" }),
+		).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Pause" }));
+		await screen.findByRole("button", { name: "Play" });
+		const moveBefore = screen.getByText(/^Move \d of 6$/).textContent;
+		await user.click(screen.getByRole("button", { name: "Play" }));
+
+		// 1x steps after 900ms and 0.5x needs 1800ms, so the board holds still
+		// past the point where the fast pace would have moved on.
+		await new Promise((resolve) => setTimeout(resolve, 1_100));
+		expect(screen.getByText(/^Move \d of 6$/).textContent).toBe(moveBefore);
+
+		await waitFor(
+			() =>
+				expect(screen.getByText(/^Move \d of 6$/).textContent).not.toBe(
+					moveBefore,
+				),
+			{ timeout: 2_000 },
+		);
+	});
+
 	it("moves on to the next variation when a line finishes", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		try {

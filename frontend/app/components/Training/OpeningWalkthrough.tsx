@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import Icon from "@mdi/react";
 import {
@@ -28,8 +28,10 @@ import {
 } from "@/app/lib/trainingApi";
 import { formatLine, lastMoveSquares, plyLabel } from "@/app/lib/sanLine";
 
-/** One move every this many milliseconds. */
+/** One move every this many milliseconds at 1x. */
 const STEP_MS = 900;
+/** Review paces: normal, then half speed for a long line. */
+const SPEEDS = [1, 0.5] as const;
 /** Pause at the end of a line before the next variation starts. */
 const VARIATION_PAUSE_MS = 1500;
 
@@ -58,6 +60,7 @@ export function OpeningWalkthrough({
 	const [active, setActive] = useState(0);
 	const [ply, setPly] = useState(0);
 	const [playing, setPlaying] = useState(true);
+	const [speed, setSpeed] = useState<number>(SPEEDS[0]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	// Bumped by Retry to fetch the same line again.
@@ -98,13 +101,63 @@ export function OpeningWalkthrough({
 			? { ply: variation.divergesAtPly, move: variation.divergesWith }
 			: null;
 	const divergencePlayed = divergence !== null && ply > divergence.ply;
+	const stepMs = STEP_MS / speed;
+
+	const stepBy = useCallback(
+		(delta: number) =>
+			setPly((current) =>
+				Math.min(moves.length, Math.max(0, current + delta)),
+			),
+		[moves.length],
+	);
+
+	// Space mirrors the play button: resume where the tour stopped, or start a
+	// finished line over, which is the only action left on the last variation.
+	const togglePlay = useCallback(() => {
+		if (finished) {
+			setPly(0);
+			setPlaying(true);
+			return;
+		}
+		setPlaying((current) => !current);
+	}, [finished]);
+
+	// The analysis page already answers the arrow keys, so the walkthrough does
+	// too, and space pauses or resumes the tour.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			const target = event.target as HTMLElement | null;
+			if (
+				target &&
+				(target.tagName === "INPUT" ||
+					target.tagName === "TEXTAREA" ||
+					target.tagName === "SELECT" ||
+					target.isContentEditable)
+			) {
+				return;
+			}
+			if (event.metaKey || event.ctrlKey || event.altKey) return;
+			if (event.key === "ArrowLeft") {
+				event.preventDefault();
+				stepBy(-1);
+			} else if (event.key === "ArrowRight") {
+				event.preventDefault();
+				stepBy(1);
+			} else if (event.key === " ") {
+				event.preventDefault();
+				togglePlay();
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [stepBy, togglePlay]);
 
 	// The computer plays the line once it loads; pause or step at any time.
 	useEffect(() => {
 		if (!advancing) return;
-		const timer = setTimeout(() => setPly((current) => current + 1), STEP_MS);
+		const timer = setTimeout(() => setPly((current) => current + 1), stepMs);
 		return () => clearTimeout(timer);
-	}, [advancing, ply]);
+	}, [advancing, ply, stepMs]);
 
 	// After a line finishes, the next variation plays on its own so the computer
 	// walks the whole family. Pausing stops the tour; the last line settles on
@@ -182,7 +235,7 @@ export function OpeningWalkthrough({
 						variant="secondary"
 						aria-label="Previous move"
 						disabled={ply === 0}
-						onClick={() => setPly((current) => Math.max(0, current - 1))}
+						onClick={() => stepBy(-1)}
 					>
 						<Icon
 							path={mdiChevronLeft}
@@ -204,15 +257,21 @@ export function OpeningWalkthrough({
 						variant="secondary"
 						aria-label="Next move"
 						disabled={ply >= moves.length}
-						onClick={() =>
-							setPly((current) => Math.min(moves.length, current + 1))
-						}
+						onClick={() => stepBy(1)}
 					>
 						<Icon
 							path={mdiChevronRight}
 							size="0.875rem"
 							className="shrink-0"
 						/>
+					</Button>
+					<Button
+						size="sm"
+						variant="secondary"
+						aria-label={`Playback speed: ${speed === 1 ? "1x" : "0.5x"}`}
+						onClick={() => setSpeed(speed === 1 ? 0.5 : 1)}
+					>
+						{speed === 1 ? "1x" : "0.5x"}
 					</Button>
 					{variations.length > 1 && (
 						<span className="font-mono text-[11px] text-dim">
@@ -302,8 +361,9 @@ export function OpeningWalkthrough({
 									</p>
 									<p className="mt-1 text-xs text-muted">
 										The variations play one after another: pause or
-										step at any move, then practise the line on screen
-										as {color === "w" ? "White" : "Black"}.
+										step at any move (the arrow keys work too, space
+										pauses), then practise the line on screen as{" "}
+										{color === "w" ? "White" : "Black"}.
 									</p>
 								</div>
 

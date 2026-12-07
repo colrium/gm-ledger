@@ -2301,3 +2301,9 @@ one different".
 - Final checks after the review: `tsc` 0, eslint 0 errors (2 pre-existing
   DataTable warnings), vitest 47 files / 257 tests, `next build` green; backend
   `tsc` 0, jest 51 suites / 508 tests, `nest build` green.
+
+**Follow-up** (2026-12-07): the walkthrough load-failure state now has a Retry
+that refetches the same line (resetting the tour to the first variation) next to
+Choose another, so a dropped request no longer costs the user the line they
+picked. The generic message remains the fallback when the API error carries
+no text of its own. Training vitest 18/18.

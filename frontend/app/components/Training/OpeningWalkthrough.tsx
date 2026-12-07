@@ -60,6 +60,8 @@ export function OpeningWalkthrough({
 	const [playing, setPlaying] = useState(true);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	// Bumped by Retry to fetch the same line again.
+	const [attempt, setAttempt] = useState(0);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -82,7 +84,7 @@ export function OpeningWalkthrough({
 		return () => {
 			cancelled = true;
 		};
-	}, [opening.id, color]);
+	}, [opening.id, color, attempt]);
 
 	const variation = variations[active] ?? null;
 	const moves = useMemo(() => variation?.moves ?? [], [variation]);
@@ -127,6 +129,16 @@ export function OpeningWalkthrough({
 	}, [moves, ply]);
 
 	const marked = useMemo(() => lastMoveSquares(moves.slice(0, ply)), [moves, ply]);
+
+	const retry = () => {
+		setVariations([]);
+		setActive(0);
+		setPly(0);
+		setPlaying(true);
+		setError(null);
+		setLoading(true);
+		setAttempt((current) => current + 1);
+	};
 
 	const chooseVariation = (index: number) => {
 		setActive(index);
@@ -270,7 +282,10 @@ export function OpeningWalkthrough({
 						) : error ? (
 							<div className="flex flex-col gap-2">
 								<Message kind="err">{error}</Message>
-								<div>
+								<div className="flex flex-wrap items-center gap-2">
+									<Button size="sm" onClick={retry}>
+										Retry
+									</Button>
 									<Button size="sm" variant="ghost" onClick={onCancel}>
 										Choose another
 									</Button>

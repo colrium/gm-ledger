@@ -246,6 +246,26 @@ describe("OpeningWalkthrough", () => {
 		await user.click(screen.getByRole("button", { name: "Choose another" }));
 		expect(onCancel).toHaveBeenCalled();
 	});
+
+	it("retries a failed load on the same line", async () => {
+		const user = userEvent.setup();
+		mocks.walkthrough.mockRejectedValueOnce(new Error("offline"));
+		mocks.walkthrough.mockResolvedValue([MORPHY, BERLIN]);
+		setup();
+
+		expect(
+			await screen.findByText("Could not load the variations for this line."),
+		).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Retry" }));
+
+		expect(await loaded()).toBeInTheDocument();
+		expect(
+			screen.getByText("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"),
+		).toBeInTheDocument();
+		expect(mocks.walkthrough).toHaveBeenCalledTimes(2);
+		expect(mocks.walkthrough).toHaveBeenLastCalledWith("morphy", "w");
+	});
 	// The suite runs files in parallel and the jsdom environment is the slow
 	// part on this machine; a multi-click walkthrough needs more than 5s.
 }, 15000);

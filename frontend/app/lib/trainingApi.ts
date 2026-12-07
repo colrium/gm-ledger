@@ -55,6 +55,10 @@ export interface BookOpeningFamily {
 export interface BookOpeningVariation extends BookOpeningOption {
 	/** True for the line the picker selected. */
 	selected: boolean;
+	/** 0-based ply where this line leaves the chosen line; -1 for the chosen one. */
+	divergesAtPly: number;
+	/** The branch move at that ply, null for the chosen line. */
+	divergesWith: string | null;
 }
 
 export interface BookOpeningAttempt {

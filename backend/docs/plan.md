@@ -2504,3 +2504,23 @@ they have no branch to show. Alternatives are sorted by divergence index
 `WALKTHROUGH_ALTERNATIVES` (4). Response is the selected variation flagged
 `selected: true` followed by the alternatives. Specs 20/20, `nest build` 0,
 eslint 0.
+
+---
+
+## Milestone 36 — Walkthrough divergence metadata
+
+- [x] `BookOpeningVariation` gains `divergesAtPly` (plies shared with the
+      chosen line, `-1` for the chosen line) and `divergesWith` (the branch SAN
+      at that ply, `null` for the chosen line)
+- [x] Values come from the same `commonPlies`/`shared:branch` pass that picks
+      and dedupes the alternatives, so the client never re-derives them
+- [x] Specs assert both fields on a Morphy walkthrough (Berlin at `3... Nf6`,
+      Exchange at `4. Bxc6`)
+- [x] Checks: `npx tsc --noEmit`, `npx jest src/training`
+
+**Acceptance**: every alternative says where it leaves the selected line, and
+the selected line says it does not diverge.
+
+**Notes** (2026-12-07): no schema or query change; the fields ride the existing
+`walkthrough` response. `divergesWith` is the candidate's move at the shared
+index, which is exactly the branch the dedupe key already used.

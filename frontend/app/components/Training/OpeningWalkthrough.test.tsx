@@ -30,6 +30,8 @@ const MORPHY = {
 	plies: 6,
 	yourMoves: 3,
 	selected: true,
+	divergesAtPly: -1,
+	divergesWith: null,
 };
 
 const BERLIN = {
@@ -40,6 +42,8 @@ const BERLIN = {
 	plies: 6,
 	yourMoves: 3,
 	selected: false,
+	divergesAtPly: 5,
+	divergesWith: "Nf6",
 };
 
 const OPENING = {
@@ -106,6 +110,30 @@ describe("OpeningWalkthrough", () => {
 
 		expect(onPractise).toHaveBeenCalledWith(
 			expect.objectContaining({ id: "berlin" }),
+		);
+	});
+
+	it("names the variation at the move where it leaves the chosen line", async () => {
+		const user = userEvent.setup();
+		setup();
+		await screen.findByRole("button", { name: "Practise this line" });
+
+		await user.click(
+			screen.getByRole("button", { name: /C65 Ruy Lopez: Berlin/ }),
+		);
+		await user.click(screen.getByRole("button", { name: "Pause" }));
+
+		expect(
+			screen.getByText(/Same as the chosen line until/),
+		).toHaveTextContent("3... Nf6");
+
+		for (let i = 0; i < 6; i++) {
+			await user.click(screen.getByRole("button", { name: "Next move" }));
+		}
+
+		const badge = await screen.findByText("Diverges");
+		expect(badge.closest("[aria-live]")).toHaveTextContent(
+			"3... Nf6 starts Ruy Lopez: Berlin (C65)",
 		);
 	});
 

@@ -82,6 +82,13 @@ export interface BookOpeningFamily {
 export interface BookOpeningVariation extends BookOpeningOption {
   /** True for the line the picker selected. */
   selected: boolean;
+  /**
+   * 0-based ply where this line leaves the selected line, so the client can
+   * name it on the board at that move. -1 for the selected line itself.
+   */
+  divergesAtPly: number;
+  /** The move played at that ply: the branch the variation takes. */
+  divergesWith: string | null;
 }
 
 export interface TrainingOverview {
@@ -281,10 +288,15 @@ export class TrainingService {
     );
 
     return [
-      { ...opening, selected: true },
+      { ...opening, selected: true, divergesAtPly: -1, divergesWith: null },
       ...alternatives
         .slice(0, WALKTHROUGH_ALTERNATIVES)
-        .map(({ option }) => ({ ...option, selected: false })),
+        .map(({ option, shared }) => ({
+          ...option,
+          selected: false,
+          divergesAtPly: shared,
+          divergesWith: option.moves[shared] ?? null,
+        })),
     ];
   }
 

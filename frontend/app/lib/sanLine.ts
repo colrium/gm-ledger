@@ -23,6 +23,11 @@ export function squaresForSan(fen: string, san: string): string[] {
 	}
 }
 
+/** "3." for White's third move and "3..." for Black's, from a 0-based ply. */
+export function plyLabel(ply: number): string {
+	return `${Math.floor(ply / 2) + 1}${ply % 2 === 0 ? "." : "..."}`;
+}
+
 /** "1. e4 e5 2. Nf3" for a SAN line, with move numbers kept honest. */
 export function formatLine(moves: string[]): string {
 	const parts: string[] = [];

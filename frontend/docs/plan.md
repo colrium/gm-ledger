@@ -2128,3 +2128,27 @@ walkthrough, `Practise this line` clears the walkthrough (and reloads only
 when the practised variation is a different id). SAN helpers moved from the
 trainer to `lib/sanLine.ts` so both screens share one implementation.
 Component tests 13/13 across the two files, `tsc` 0, eslint 0, build 0.
+
+---
+
+## Milestone 32 — Walkthrough names each variation's divergence
+
+- [x] A variation carries the ply where it leaves the chosen line and the
+      branch move played there (`divergesAtPly`, `divergesWith`)
+- [x] The strip under the board names the active variation at that ply, and
+      says "same as the chosen line until 3... Nf6" before playback gets there
+- [x] Each variation row shows its divergence move, so the list explains itself
+      before the replay reaches the branch
+- [x] Tests: the strip before and after the branch ply
+- [x] Checks: `npx tsc --noEmit`, targeted vitest
+
+**Acceptance**: while a variation plays, the screen says which line branched
+from the chosen one and on which move, not just what the moves are.
+
+**Notes** (2026-12-07): the divergence point comes from the API rather than a
+client-side diff of two SAN arrays, so the screen and the backend's ordering
+use one definition. `plyLabel` in `lib/sanLine.ts` turns a 0-based ply into
+`3.`/`3...`, so a divergence reads `3... Nf6` in the strip and in the list.
+The strip is an `aria-live` region: it changes only twice per variation (before
+and after the branch), so it does not chatter during playback. The chosen line
+has no divergence and says so.

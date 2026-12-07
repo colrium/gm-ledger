@@ -26,7 +26,7 @@ import {
 	type BookOpeningVariation,
 	type TrainingColor,
 } from "@/app/lib/trainingApi";
-import { formatLine, lastMoveSquares } from "@/app/lib/sanLine";
+import { formatLine, lastMoveSquares, plyLabel } from "@/app/lib/sanLine";
 
 /** One move every this many milliseconds. */
 const STEP_MS = 900;
@@ -85,6 +85,13 @@ export function OpeningWalkthrough({
 	const variation = variations[active] ?? null;
 	const moves = useMemo(() => variation?.moves ?? [], [variation]);
 	const advancing = playing && ply < moves.length;
+	// Where the line on screen leaves the one the user picked, so the board
+	// can name the branch at the ply it is played instead of just showing moves.
+	const divergence =
+		variation && !variation.selected && variation.divergesAtPly >= 0
+			? { ply: variation.divergesAtPly, move: variation.divergesWith }
+			: null;
+	const divergencePlayed = divergence !== null && ply > divergence.ply;
 
 	// The computer plays the line once it loads; pause or step at any time.
 	useEffect(() => {
@@ -172,6 +179,43 @@ export function OpeningWalkthrough({
 						Move {ply} of {moves.length}
 					</span>
 				</div>
+
+				<div
+					aria-live="polite"
+					className={`flex min-h-9 flex-wrap items-center gap-2 rounded-[3px] border px-2.5 py-1.5 text-xs transition-colors ${
+						divergencePlayed
+							? "border-accent-line bg-accent-soft text-ink"
+							: "border-seam text-muted"
+					}`}
+				>
+					{divergencePlayed && divergence ? (
+						<>
+							<Badge tone="accent">Diverges</Badge>
+							<span className="min-w-0 break-words">
+								<span className="font-mono text-[11px]">
+									{plyLabel(divergence.ply)} {divergence.move}
+								</span>{" "}
+								starts{" "}
+								<span className="font-medium text-ink">
+									{variation?.name}
+								</span>
+								{variation?.eco ? ` (${variation.eco})` : ""}.
+							</span>
+						</>
+					) : divergence ? (
+						<span className="min-w-0 break-words">
+							Same as the chosen line until{" "}
+							<span className="font-mono text-[11px]">
+								{plyLabel(divergence.ply)} {divergence.move}
+							</span>
+							.
+						</span>
+					) : (
+						<span className="min-w-0 break-words">
+							This is the line you chose from the book.
+						</span>
+					)}
+				</div>
 			</div>
 
 			<div className="flex min-w-0 flex-col gap-4">
@@ -234,13 +278,22 @@ export function OpeningWalkthrough({
 																: "text-muted hover:bg-raised hover:text-ink"
 														}`}
 													>
-														<span className="min-w-0 truncate">
-															{item.name}
-															{item.selected && (
-																<span className="ml-1 text-[11px] text-dim">
-																	(chosen)
-																</span>
-															)}
+														<span className="min-w-0">
+															<span className="block truncate">
+																{item.name}
+																{item.selected && (
+																	<span className="ml-1 text-[11px] text-dim">
+																		(chosen)
+																	</span>
+																)}
+															</span>
+															<span className="mt-0.5 block truncate font-mono text-[11px] text-dim">
+																{item.selected
+																	? "no divergence"
+																	: item.divergesAtPly >= 0
+																		? `${plyLabel(item.divergesAtPly)} ${item.divergesWith}`
+																		: ""}
+															</span>
 														</span>
 														<span className="shrink-0 font-mono text-[11px] text-dim">
 															{item.eco}

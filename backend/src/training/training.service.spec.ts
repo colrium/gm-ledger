@@ -264,6 +264,14 @@ describe('TrainingService.walkthrough', () => {
       ['Ruy Lopez: Exchange', false],
     ]);
     expect(variations[0].moves).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+    // The client names the branch on the board at that ply, so the divergence
+    // point travels with the line; the selected line has none.
+    expect(variations.map((item) => item.divergesAtPly)).toEqual([-1, 5, 6]);
+    expect(variations.map((item) => item.divergesWith)).toEqual([
+      null,
+      'Nf6',
+      'Bxc6',
+    ]);
   });
 
   it('drops family lines without a move for the colour', async () => {

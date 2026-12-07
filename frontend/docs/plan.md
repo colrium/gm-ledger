@@ -2314,3 +2314,10 @@ finished line starts over), and its controls row carries a 1x / 0.5x speed
 toggle that doubles the step interval. Keys are ignored while typing in a field,
 and space is prevented from scrolling the page or re-activating a focused
 button. Training vitest 20/20.
+
+**Review** (2026-12-07, keyboard and speed change): `SPEEDS` is now a named
+`{ normal, slow }` pair that the state, the toggle and the timer all read, so the
+constant is no longer a default used once next to hardcoded `1` / `0.5` values,
+and the button label is derived as `{speed}x`. The derived `stepMs` went away in
+favour of `STEP_MS / speed` in the timer effect. Behaviour is unchanged: the
+walkthrough tests pass as written.

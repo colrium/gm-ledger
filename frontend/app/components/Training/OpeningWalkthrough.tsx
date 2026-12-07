@@ -28,10 +28,10 @@ import {
 } from "@/app/lib/trainingApi";
 import { formatLine, lastMoveSquares, plyLabel } from "@/app/lib/sanLine";
 
-/** One move every this many milliseconds at 1x. */
+/** One move every this many milliseconds at normal pace. */
 const STEP_MS = 900;
-/** Review paces: normal, then half speed for a long line. */
-const SPEEDS = [1, 0.5] as const;
+/** The two paces, as a multiple of normal speed; the button swaps them. */
+const SPEEDS = { normal: 1, slow: 0.5 } as const;
 /** Pause at the end of a line before the next variation starts. */
 const VARIATION_PAUSE_MS = 1500;
 
@@ -60,7 +60,7 @@ export function OpeningWalkthrough({
 	const [active, setActive] = useState(0);
 	const [ply, setPly] = useState(0);
 	const [playing, setPlaying] = useState(true);
-	const [speed, setSpeed] = useState<number>(SPEEDS[0]);
+	const [speed, setSpeed] = useState<number>(SPEEDS.normal);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	// Bumped by Retry to fetch the same line again.
@@ -101,7 +101,6 @@ export function OpeningWalkthrough({
 			? { ply: variation.divergesAtPly, move: variation.divergesWith }
 			: null;
 	const divergencePlayed = divergence !== null && ply > divergence.ply;
-	const stepMs = STEP_MS / speed;
 
 	const stepBy = useCallback(
 		(delta: number) =>
@@ -155,9 +154,12 @@ export function OpeningWalkthrough({
 	// The computer plays the line once it loads; pause or step at any time.
 	useEffect(() => {
 		if (!advancing) return;
-		const timer = setTimeout(() => setPly((current) => current + 1), stepMs);
+		const timer = setTimeout(
+			() => setPly((current) => current + 1),
+			STEP_MS / speed,
+		);
 		return () => clearTimeout(timer);
-	}, [advancing, ply, stepMs]);
+	}, [advancing, ply, speed]);
 
 	// After a line finishes, the next variation plays on its own so the computer
 	// walks the whole family. Pausing stops the tour; the last line settles on
@@ -268,10 +270,12 @@ export function OpeningWalkthrough({
 					<Button
 						size="sm"
 						variant="secondary"
-						aria-label={`Playback speed: ${speed === 1 ? "1x" : "0.5x"}`}
-						onClick={() => setSpeed(speed === 1 ? 0.5 : 1)}
+						aria-label={`Playback speed: ${speed}x`}
+						onClick={() =>
+							setSpeed(speed === SPEEDS.normal ? SPEEDS.slow : SPEEDS.normal)
+						}
 					>
-						{speed === 1 ? "1x" : "0.5x"}
+						{speed}x
 					</Button>
 					{variations.length > 1 && (
 						<span className="font-mono text-[11px] text-dim">

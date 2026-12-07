@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -167,6 +167,36 @@ describe("DataTable", () => {
 		await user.click(screen.getByRole("button", { name: /next/i }));
 		expect(state.pageIndex).toBe(1);
 		expect(screen.getByText("Page 2")).toBeInTheDocument();
+	});
+
+	it("opens a row on click or Enter without hijacking its controls", async () => {
+		const user = userEvent.setup();
+		const onRowClick = vi.fn();
+		render(
+			<DataTable
+				columns={COLUMNS}
+				data={rows(3)}
+				label="Players"
+				enableSelection
+				getRowId={(row) => row.id}
+				onRowClick={onRowClick}
+			/>,
+		);
+
+		await user.click(screen.getByText("Player 02"));
+		expect(onRowClick).toHaveBeenCalledWith(
+			expect.objectContaining({ id: "row-1" }),
+		);
+
+		onRowClick.mockClear();
+		await user.click(screen.getByLabelText("Select row 1"));
+		expect(onRowClick).not.toHaveBeenCalled();
+
+		bodyRows()[2].focus();
+		await user.keyboard("{Enter}");
+		expect(onRowClick).toHaveBeenCalledWith(
+			expect.objectContaining({ id: "row-2" }),
+		);
 	});
 
 	it("filters the loaded rows with the built-in search", async () => {

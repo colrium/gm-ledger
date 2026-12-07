@@ -29,6 +29,12 @@ vi.mock("@/app/lib/analysisApi", () => ({
 	startBatchAnalysis: vi.fn().mockResolvedValue({ queued: 0 }),
 }));
 
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+
+vi.mock("next/navigation", () => ({
+	useRouter: () => router,
+}));
+
 function games(count: number, prefix: string): GameSummary[] {
 	return Array.from({ length: count }, (_, i) => ({
 		id: `${prefix}-${i}`,
@@ -66,6 +72,7 @@ describe("GameLibrary", () => {
 		mocks.syncGames.mockReset();
 		mocks.listAccounts.mockResolvedValue([ACCOUNT_ROW]);
 		setAutoResyncPreference(false);
+		router.push.mockReset();
 		resetRouteTracking();
 		useAccountStore.setState({
 			userId: "user-1",
@@ -255,6 +262,20 @@ describe("GameLibrary", () => {
 
 		expect(mocks.syncGames).not.toHaveBeenCalled();
 		expect(mocks.listGamesPage).toHaveBeenCalledTimes(1);
+	}, 15000);
+
+	it("opens a game in the analysis workspace when its row is clicked", async () => {
+		const user = userEvent.setup();
+		mocks.listGamesPage.mockResolvedValue({
+			data: games(2, "row"),
+			nextCursor: null,
+		});
+
+		render(<GameLibrary />);
+		await settle();
+
+		await user.click(await screen.findByText("anna vs opponent-0"));
+		expect(router.push).toHaveBeenCalledWith("/analyze?gameId=row-0");
 	}, 15000);
 
 	it("keeps the signed-out library on labelled sample data", async () => {

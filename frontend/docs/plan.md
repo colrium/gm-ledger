@@ -2196,3 +2196,31 @@ list says why the names do not literally match.
 still uses the existing row rendering, so a near match is selectable and drills
 exactly like an exact one. The backend ranks and paginates; the client only
 labels the result.
+
+---
+
+## Milestone 35 — The library opens a game, and reads its analysed page
+
+- [x] Clicking a library row opens it in `/analyze?gameId=…`; a row is
+      keyboard-reachable and answers Enter/Space, while links, buttons and
+      checkboxes inside the row keep their own click
+- [x] A page-scoped strip above the table reads the analysed games on screen:
+      your average accuracy, an oldest-to-newest sparkline and the range
+- [x] The strip only counts games where a linked account is on the board,
+      because accuracies are colour-bound while `result` is account-relative
+- [x] Tests: row click and keyboard in `DataTable`; side selection, average and
+      the under-two-games empty state in `AccuracyStrip`
+- [x] Checks: `npx tsc --noEmit`, eslint, targeted vitest
+
+**Acceptance**: a click anywhere on a library row opens that game's review, and
+the library says how the shown games were played, not just what they were.
+
+**Notes** (2026-12-07): `DataTable` gained one optional prop, `onRowClick`; the
+table stays domain-agnostic and `GameLibrary` owns the route, so the sample
+table (signed out) is not clickable. Row handlers ignore clicks that originate
+in `a, button, input, select, textarea, label`, which is what keeps the "Open"
+link and the selection checkbox working. The strip deliberately summarises the
+page, not the archive: the library pages through a server stream and does not
+load 100+ games to draw a chart, so the label says "this page". Fewer than two
+analysed games with your accuracy renders nothing (a single point is not a
+trend, and an empty strip would be noise).

@@ -543,6 +543,12 @@ export function BookOpeningTrainer() {
 											})
 										)}
 																			</ul>
+										{optionsPage?.approximate && (
+											<p className="text-[11px] text-dim">
+												No exact name match: showing the closest
+												names.
+											</p>
+										)}
 										{optionsPage?.truncated && (
 											<p className="text-[11px] text-dim">
 												{family

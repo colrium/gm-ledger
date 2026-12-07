@@ -2179,3 +2179,20 @@ would have hidden the hand-over. Auto-advance resets `ply` to 0 and keeps
 because its text changes. Test gotcha: under fake timers one `act` per ply is
 needed, since each step timer is scheduled only after React applies the
 previous ply; a single long `advanceTimersByTimeAsync` stops at ply 1.
+
+---
+
+## Milestone 34 — The picker explains a close-name search
+
+- [x] The picker reads `approximate` from the page and says "No exact name
+      match: showing the closest names" instead of silently listing them
+- [x] Test: a typo search shows the note with selectable results
+- [x] Checks: `npx tsc --noEmit`, targeted vitest
+
+**Acceptance**: typing a misspelled opening name still offers lines, and the
+list says why the names do not literally match.
+
+**Notes** (2026-12-07): the note sits above the truncation note and the list
+still uses the existing row rendering, so a near match is selectable and drills
+exactly like an exact one. The backend ranks and paginates; the client only
+labels the result.

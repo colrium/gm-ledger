@@ -29,9 +29,10 @@ export class TrainingController {
     summary: 'Book openings you can choose from',
     description:
       'Lines with a move for the colour, filtered by a name or ECO search. ' +
-      'Defaults to the first 20.',
+      'Defaults to the first 20; a thin result is topped up with close names ' +
+      'when the query looks misspelled (`approximate` says so).',
   })
-  @ApiResponse({ status: 200, description: '{ items, truncated }' })
+  @ApiResponse({ status: 200, description: '{ items, truncated, approximate }' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   openings(@Query() query: BookOpeningListQueryDto) {
     return this.training.openings(query.color ?? 'w', query.q, query.limit);

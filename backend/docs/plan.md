@@ -2524,3 +2524,31 @@ the selected line says it does not diverge.
 **Notes** (2026-12-07): no schema or query change; the fields ride the existing
 `walkthrough` response. `divergesWith` is the candidate's move at the shared
 index, which is exactly the branch the dedupe key already used.
+
+---
+
+## Milestone 37 — Opening search survives a typo
+
+- [x] When the exact name/ECO search returns fewer than a page, the book is
+      scored word by word with Levenshtein similarity and the closest names are
+      appended after the exact hits
+- [x] A name that opens with the word outranks one that only mentions it
+      ("Sicilian Defense" before "Benoni: Franco-Sicilian Hybrid")
+- [x] `approximate` on the response says some items are close names, so the
+      picker can label them instead of pretending they are exact
+- [x] Specs: misspelled query, exact-before-near order, unrelated query stays
+      empty, ranking rule
+- [x] Checks: `npx tsc --noEmit`, `npx jest src/training`, `nest build`
+- [x] Live probe: `sicilan`, `berln`, `ruy lopes`, `najdrof` return the
+      expected families first; `zzzzz` returns nothing
+
+**Acceptance**: a misspelled keyword still shows the opening the player meant,
+ranked above incidental mentions, and a nonsense keyword still shows nothing.
+
+**Notes** (2026-12-07): `searchWords` normalises case, accents and punctuation;
+`fuzzyScore` keeps the weakest query word (so one good word cannot carry a
+query whose other word is absent) and subtracts 0.04 per word of position, so
+leading matches win ties. The typo pass reads `FUZZY_SCAN` (4,000) rows: the
+book is 3,891 lines, so it is one scan, and it only runs when the exact search
+is thin. Threshold `FUZZY_MIN_SCORE` 0.7 accepts one typo in a word of 4+ and
+two in a word of 7+ (`najdrof` → Najdorf) while rejecting unrelated names.

@@ -102,6 +102,7 @@ const OPENINGS = {
 		},
 	],
 	truncated: false,
+	approximate: false,
 };
 
 const fens = (moves: string[]) => {
@@ -359,6 +360,29 @@ describe("BookOpeningTrainer", () => {
 		await waitFor(() =>
 			expect(mocks.openings).toHaveBeenLastCalledWith("w", "ruy"),
 		);
+	});
+
+	it("says when a search only found close names", async () => {
+		const user = userEvent.setup();
+		mocks.openings.mockResolvedValue({
+			...OPENINGS,
+			approximate: true,
+		});
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+
+		await user.click(screen.getByRole("button", { name: "Choose" }));
+		await user.type(screen.getByLabelText("Search book openings"), "sisilian");
+
+		expect(
+			await screen.findByText(/No exact name match/),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("option", {
+				name: "C60 Ruy Lopez: 1. e4 e5 2. Bb5",
+			}),
+		).toBeInTheDocument();
 	});
 
 	it("clears a chosen opening back to a random line", async () => {

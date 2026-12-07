@@ -40,6 +40,8 @@ export interface BookOpeningPage {
 	items: BookOpeningOption[];
 	/** True when the search matched more rows than were scanned. */
 	truncated: boolean;
+	/** True when some items are close names rather than exact matches. */
+	approximate: boolean;
 }
 
 export type OpeningGroupBy = "family" | "eco";

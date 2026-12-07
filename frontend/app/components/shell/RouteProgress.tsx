@@ -47,7 +47,9 @@ export function RouteProgress() {
 	}, [clearTimers]);
 
 	const start = useCallback(() => {
-		if (running.current) return;
+		// A second navigation during the fade restarts the bar rather than
+		// letting the first one's hide timer clear it mid-transition.
+		clearTimers();
 		running.current = true;
 		setVisible(true);
 		setValue(STEPS[0].value);
@@ -55,7 +57,7 @@ export function RouteProgress() {
 			timers.current.push(setTimeout(() => setValue(step.value), step.after));
 		}
 		timers.current.push(setTimeout(finish, GIVE_UP_MS));
-	}, [finish]);
+	}, [finish, clearTimers]);
 
 	useEffect(() => {
 		const onClick = (event: MouseEvent) => {

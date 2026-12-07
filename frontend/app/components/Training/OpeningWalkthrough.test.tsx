@@ -178,6 +178,14 @@ describe("OpeningWalkthrough", () => {
 				screen.getByText("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6"),
 			).toBeInTheDocument();
 			expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+
+			// The last line settles instead of offering a Pause with nothing to
+			// play: the tour is over and Replay is the only action left.
+			for (let i = 0; i < 6; i++) await tick(900);
+			await tick(1_600);
+			expect(
+				screen.getByRole("button", { name: "Replay" }),
+			).toBeInTheDocument();
 		} finally {
 			vi.useRealTimers();
 		}

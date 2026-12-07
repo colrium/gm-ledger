@@ -2250,3 +2250,34 @@ than directly in the effect: the repo's `react-hooks` lint rejects a synchronous
 setState inside an effect. Known limit, on purpose: a programmatic
 `router.push` (e.g. the library row) raises no anchor click, so it does not show
 the bar; wrapping that in a router event would mean patching `history`.
+
+---
+
+## Milestone 37 — UI polish: pills, pointers and two browser fixes
+
+- [x] Badges are pills everywhere (`rounded-full`, 20px tall), through the one
+      `Badge` primitive every status chip already uses
+- [x] Pressables read as pressable: `Button` carries `cursor-pointer`, and the
+      base layer covers raw buttons, `[role=button]`, selects, summaries and
+      checkbox/radio labels; disabled controls show not-allowed instead
+- [x] The mobile tab bar stops truncating labels to "Dashb…": it scrolls
+      sideways with 64px minimum items, so all ten routes stay legible
+- [x] Walkthrough: a finished last variation settles on Replay instead of
+      offering Pause with nothing left to play (found in the browser)
+- [x] Checks: `npx tsc --noEmit`, eslint, targeted vitest, `next build`
+- [x] Browser pass: the tour runs, the divergence strip names each branch,
+      Pause/Next variation/Replay behave, a library row opens its review
+
+**Acceptance**: chips look like chips, everything clickable looks clickable,
+and the mobile nav is readable at 390-430px.
+
+**Notes** (2026-12-07): the cursor rule is one base-layer block, not a
+`cursor-pointer` class sprinkled through components, because most of the app's
+buttons are raw `<button>` elements inside lists and tables. The mobile bar
+keeps every route: hiding items or shortening labels would cost navigation, so
+it scrolls with `min-w-16` items and no visible scrollbar. Browser findings
+worth keeping: (1) the last variation showed Pause after it had finished, now
+it pauses itself and shows Replay; (2) the tab bar labels were clipped, now
+full and swipeable. Not changed: the walkthrough's chosen row still says
+"no divergence" under its name, which is the honest answer to "why is this
+one different".

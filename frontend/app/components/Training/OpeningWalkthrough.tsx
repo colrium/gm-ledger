@@ -105,12 +105,17 @@ export function OpeningWalkthrough({
 	}, [advancing, ply]);
 
 	// After a line finishes, the next variation plays on its own so the computer
-	// walks the whole family. Pausing stops the tour; the last line stays put.
+	// walks the whole family. Pausing stops the tour; the last line settles on
+	// Replay, because there is nothing left to play.
 	useEffect(() => {
-		if (!playing || !finished || !hasNext) return;
+		if (!playing || !finished) return;
 		const timer = setTimeout(() => {
-			setActive((current) => current + 1);
-			setPly(0);
+			if (hasNext) {
+				setActive((current) => current + 1);
+				setPly(0);
+			} else {
+				setPlaying(false);
+			}
 		}, VARIATION_PAUSE_MS);
 		return () => clearTimeout(timer);
 	}, [playing, finished, hasNext]);

@@ -222,20 +222,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				aria-label="Main navigation"
 				className="fixed inset-x-0 bottom-0 z-30 border-t border-seam bg-panel/95 backdrop-blur-sm md:hidden"
 			>
-				<ul
-					className="grid"
-					style={{
-						gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
-					}}
-				>
+				{/* Ten routes never fit one phone width at a legible size, so the bar
+				    scrolls sideways with full labels instead of truncating them. */}
+				<ul className="flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
 					{items.map((item) => {
 						const active = isActive(pathname, item.href);
 						return (
-							<li key={item.href}>
+							<li key={item.href} className="min-w-16 flex-1">
 								<Link
 									href={item.href}
 									aria-current={active ? "page" : undefined}
-									className={`flex h-14 flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+									className={`flex h-14 flex-col items-center justify-center gap-1 whitespace-nowrap px-2 text-[10px] font-medium transition-colors ${
 										active ? "text-accent" : "text-dim"
 									}`}
 								>
@@ -244,9 +241,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 										size="1.125rem"
 										className="shrink-0"
 									/>
-									<span className="max-w-full truncate px-0.5">
-										{item.label}
-									</span>
+									<span>{item.label}</span>
 								</Link>
 							</li>
 						);

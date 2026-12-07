@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OpeningWalkthrough } from "./OpeningWalkthrough";
 
@@ -155,6 +155,61 @@ describe("OpeningWalkthrough", () => {
 		);
 		await user.click(screen.getByRole("button", { name: "Previous move" }));
 		expect(screen.getByText(/^Move \d of 6$/).textContent).toBe(moveBefore);
+	});
+
+	it("moves on to the next variation when a line finishes", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			setup();
+			expect(await screen.findByText("Variation 1 of 2")).toBeInTheDocument();
+
+			// One act per ply: the next timer is only scheduled after React has
+			// applied the previous step, so a single long jump would stop at ply 1.
+			const tick = async (ms: number) => {
+				await act(async () => {
+					await vi.advanceTimersByTimeAsync(ms);
+				});
+			};
+			for (let i = 0; i < 6; i++) await tick(900);
+			await tick(1_600);
+
+			expect(screen.getByText("Variation 2 of 2")).toBeInTheDocument();
+			expect(
+				screen.getByText("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6"),
+			).toBeInTheDocument();
+			expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("keeps a paused tour where it is and offers the next variation", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			setup();
+			await screen.findByText("Variation 1 of 2");
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+			await user.click(screen.getByRole("button", { name: "Pause" }));
+			for (let i = 0; i < 6; i++) {
+				await user.click(screen.getByRole("button", { name: "Next move" }));
+			}
+
+			expect(
+				screen.getByRole("button", { name: "Next variation" }),
+			).toBeInTheDocument();
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(4_000);
+			});
+			expect(screen.getByText("Variation 1 of 2")).toBeInTheDocument();
+
+			await user.click(
+				screen.getByRole("button", { name: "Next variation" }),
+			);
+			expect(screen.getByText("Variation 2 of 2")).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("reports a load failure and offers another line", async () => {

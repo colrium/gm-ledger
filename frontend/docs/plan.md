@@ -2152,3 +2152,30 @@ use one definition. `plyLabel` in `lib/sanLine.ts` turns a 0-based ply into
 The strip is an `aria-live` region: it changes only twice per variation (before
 and after the branch), so it does not chatter during playback. The chosen line
 has no divergence and says so.
+
+---
+
+## Milestone 33 — The walkthrough tours every variation
+
+- [x] A finished line hands over to the next variation after a short pause,
+      without a click, until the last variation
+- [x] Pause stops the tour as well as the step timer; at the end of paused
+      playback the primary action becomes "Next variation", with Replay beside it
+- [x] The controls show the variation position (`Variation 2 of 5`) and the
+      move counter; the last line keeps a Replay action
+- [x] Tests: automatic hand-over, paused tour staying put then stepping on
+- [x] Checks: `npx tsc --noEmit`, targeted vitest
+
+**Acceptance**: after picking a line, each variation plays, names its branch,
+and the next one follows until the family has been shown.
+
+**Notes** (2026-12-07): the tour is a second `setTimeout` (`VARIATION_PAUSE_MS`,
+1500 ms) guarded by `playing && finished && hasNext`, so the pause button is the
+one control that stops everything and stepping still works mid-line. The
+primary button has four states (Pause / Play / Next variation / Replay) instead
+of the old Play/Replay toggle, because at the end of a non-last line "Replay"
+would have hidden the hand-over. Auto-advance resets `ply` to 0 and keeps
+`playing` true, and the aria-live strip announces the new variation's name
+because its text changes. Test gotcha: under fake timers one `act` per ply is
+needed, since each step timer is scheduled only after React applies the
+previous ply; a single long `advanceTimersByTimeAsync` stops at ply 1.

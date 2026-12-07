@@ -30,6 +30,8 @@ import { formatLine, lastMoveSquares, plyLabel } from "@/app/lib/sanLine";
 
 /** One move every this many milliseconds. */
 const STEP_MS = 900;
+/** Pause at the end of a line before the next variation starts. */
+const VARIATION_PAUSE_MS = 1500;
 
 interface OpeningWalkthroughProps {
 	/** The line picked from the book list. */
@@ -85,6 +87,8 @@ export function OpeningWalkthrough({
 	const variation = variations[active] ?? null;
 	const moves = useMemo(() => variation?.moves ?? [], [variation]);
 	const advancing = playing && ply < moves.length;
+	const finished = moves.length > 0 && ply >= moves.length;
+	const hasNext = active < variations.length - 1;
 	// Where the line on screen leaves the one the user picked, so the board
 	// can name the branch at the ply it is played instead of just showing moves.
 	const divergence =
@@ -100,6 +104,17 @@ export function OpeningWalkthrough({
 		return () => clearTimeout(timer);
 	}, [advancing, ply]);
 
+	// After a line finishes, the next variation plays on its own so the computer
+	// walks the whole family. Pausing stops the tour; the last line stays put.
+	useEffect(() => {
+		if (!playing || !finished || !hasNext) return;
+		const timer = setTimeout(() => {
+			setActive((current) => current + 1);
+			setPly(0);
+		}, VARIATION_PAUSE_MS);
+		return () => clearTimeout(timer);
+	}, [playing, finished, hasNext]);
+
 	const fen = useMemo(() => {
 		const chess = new Chess();
 		for (const san of moves.slice(0, ply)) chess.move(san);
@@ -114,14 +129,24 @@ export function OpeningWalkthrough({
 		setPlaying(true);
 	};
 
-	const togglePlay = () => {
-		if (ply >= moves.length) {
-			setPly(0);
-			setPlaying(true);
-			return;
-		}
-		setPlaying((value) => !value);
+	const replay = () => {
+		setPly(0);
+		setPlaying(true);
 	};
+
+	// One primary action at a time: stop the tour, resume it, move on to the
+	// next variation, or replay a finished last line.
+	const primary = playing
+		? { label: "Pause", icon: mdiPause, onClick: () => setPlaying(false) }
+		: finished && hasNext
+			? {
+					label: "Next variation",
+					icon: mdiChevronRight,
+					onClick: () => chooseVariation(active + 1),
+				}
+			: finished
+				? { label: "Replay", icon: mdiPlay, onClick: replay }
+				: { label: "Play", icon: mdiPlay, onClick: () => setPlaying(true) };
 
 	return (
 		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
@@ -148,18 +173,15 @@ export function OpeningWalkthrough({
 							className="shrink-0"
 						/>
 					</Button>
-					<Button size="sm" onClick={togglePlay} disabled={moves.length === 0}>
-						<Icon
-							path={advancing ? mdiPause : mdiPlay}
-							size="0.875rem"
-							className="shrink-0"
-						/>
-						{advancing
-							? "Pause"
-							: ply >= moves.length && moves.length > 0
-								? "Replay"
-								: "Play"}
+					<Button size="sm" onClick={primary.onClick} disabled={moves.length === 0}>
+						<Icon path={primary.icon} size="0.875rem" className="shrink-0" />
+						{primary.label}
 					</Button>
+					{!playing && finished && hasNext && (
+						<Button size="sm" variant="ghost" onClick={replay}>
+							Replay
+						</Button>
+					)}
 					<Button
 						size="sm"
 						variant="secondary"
@@ -175,6 +197,11 @@ export function OpeningWalkthrough({
 							className="shrink-0"
 						/>
 					</Button>
+					{variations.length > 1 && (
+						<span className="font-mono text-[11px] text-dim">
+							Variation {active + 1} of {variations.length}
+						</span>
+					)}
 					<span className="ml-auto font-mono text-[11px] text-dim">
 						Move {ply} of {moves.length}
 					</span>
@@ -254,8 +281,9 @@ export function OpeningWalkthrough({
 										{formatLine(variation.moves)}
 									</p>
 									<p className="mt-1 text-xs text-muted">
-										Watch the line play, then practise it as{" "}
-										{color === "w" ? "White" : "Black"}.
+										The variations play one after another: pause or
+										step at any move, then practise the line on screen
+										as {color === "w" ? "White" : "Black"}.
 									</p>
 								</div>
 

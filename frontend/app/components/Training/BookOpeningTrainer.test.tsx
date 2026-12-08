@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Chess } from "chess.js";
 import { STARTING_FEN } from "@/app/core/types";
+import { TrainingApiError } from "@/app/lib/trainingApi";
 import { BookOpeningTrainer } from "./BookOpeningTrainer";
 
 const mocks = vi.hoisted(() => ({
@@ -12,6 +13,8 @@ const mocks = vi.hoisted(() => ({
 	openings: vi.fn(),
 	families: vi.fn(),
 	walkthrough: vi.fn(),
+	queue: vi.fn(),
+	review: vi.fn(),
 }));
 
 vi.mock("@/app/lib/trainingApi", () => {
@@ -32,6 +35,8 @@ vi.mock("@/app/lib/trainingApi", () => {
 				openings: mocks.openings,
 				families: mocks.families,
 				walkthrough: mocks.walkthrough,
+				queue: mocks.queue,
+				review: mocks.review,
 			},
 	};
 });
@@ -67,6 +72,21 @@ const OVERVIEW = {
 			lastTrainedAt: "2026-12-05T00:00:00.000Z",
 		},
 	],
+};
+
+const REVIEWED = {
+	id: "o1",
+	eco: "C20",
+	name: "King's Pawn Game",
+	color: "w" as const,
+	plies: 3,
+	yourMoves: 2,
+	dueAt: "2026-12-11T00:00:00.000Z",
+	lastTrainedAt: null,
+	reps: 2,
+	lapses: 0,
+	lastOutcome: "clean" as const,
+	intervalDays: 3,
 };
 
 const FAMILIES = [
@@ -148,7 +168,11 @@ describe("BookOpeningTrainer", () => {
 		mocks.openings.mockReset();
 		mocks.families.mockReset();
 		mocks.walkthrough.mockReset();
+		mocks.queue.mockReset();
+		mocks.review.mockReset();
 		mocks.next.mockResolvedValue(DRILL);
+		mocks.queue.mockResolvedValue({ items: [], due: 0, nextDueAt: null });
+		mocks.review.mockResolvedValue(REVIEWED);
 		mocks.overview.mockResolvedValue(OVERVIEW);
 		mocks.openings.mockResolvedValue(OPENINGS);
 		mocks.families.mockResolvedValue(FAMILIES);
@@ -413,6 +437,203 @@ describe("BookOpeningTrainer", () => {
 			expect(mocks.next).toHaveBeenLastCalledWith("w", undefined),
 		);
 		expect(screen.getByText("Any opening (random)")).toBeInTheDocument();
+	});
+
+	it("starts a due review line in its own colour without the walkthrough", async () => {
+		const user = userEvent.setup();
+		mocks.queue.mockResolvedValue({
+			items: [
+				{
+					id: "o2",
+					eco: "C60",
+					name: "Ruy Lopez",
+					color: "b",
+					plies: 4,
+					yourMoves: 2,
+					dueAt: "2026-12-05T00:00:00.000Z",
+					lastTrainedAt: null,
+					reps: 1,
+					lapses: 0,
+					lastOutcome: "miss",
+				},
+			],
+			due: 1,
+			nextDueAt: null,
+		});
+		mocks.next.mockResolvedValue({
+			...DRILL,
+			id: "o2",
+			color: "b",
+			name: "Ruy Lopez",
+		});
+
+		render(<BookOpeningTrainer />);
+		await user.click(
+			await screen.findByRole("button", {
+				name: "Start Ruy Lopez as Black",
+			}),
+		);
+
+		await waitFor(() =>
+			expect(mocks.next).toHaveBeenLastCalledWith("b", "o2"),
+		);
+		expect(mocks.walkthrough).not.toHaveBeenCalled();
+		expect(
+			await screen.findByText(/You are Black\./),
+		).toBeInTheDocument();
+	});
+	it("posts one review for a finished pass and says when it returns", async () => {
+		const user = userEvent.setup();
+		mocks.attempt.mockResolvedValue(
+			result({
+				line: ["e4", "e5", "Nf3"],
+				fen: AFTER_NF3,
+				completed: true,
+			}),
+		);
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="e2"]')).toBeInTheDocument(),
+		);
+
+		await play(user, "e2", "e4");
+
+		expect(mocks.review).toHaveBeenCalledTimes(1);
+		expect(mocks.review).toHaveBeenCalledWith("o1", {
+			color: "w",
+			wrong: 0,
+			completed: true,
+		});
+		expect(
+			await screen.findByText(/Line done\. Back in 3 days\./),
+		).toBeInTheDocument();
+		// The queue is read again so the finished line leaves it.
+		await waitFor(() => expect(mocks.queue).toHaveBeenCalledTimes(2));
+	});
+
+	it("posts an unfinished pass with the miss count when leaving", async () => {
+		const user = userEvent.setup();
+		mocks.attempt.mockResolvedValue(
+			result({ correct: false, expected: "e4", line: [] }),
+		);
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="d2"]')).toBeInTheDocument(),
+		);
+
+		await play(user, "d2", "d4");
+		await screen.findByText("The book move is e4. Try again.");
+		await user.click(screen.getByRole("button", { name: "Next line" }));
+
+		expect(mocks.review).toHaveBeenCalledTimes(1);
+		expect(mocks.review).toHaveBeenCalledWith("o1", {
+			color: "w",
+			wrong: 1,
+			completed: false,
+		});
+		await waitFor(() => expect(mocks.queue).toHaveBeenCalledTimes(2));
+	});
+
+	it("does not post a pass with no move on the board", async () => {
+		const user = userEvent.setup();
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+		await user.click(screen.getByRole("button", { name: "Next line" }));
+
+		await waitFor(() =>
+			expect(mocks.next).toHaveBeenLastCalledWith("w", undefined),
+		);
+		expect(mocks.review).not.toHaveBeenCalled();
+	});
+
+	it("never posts the same pass twice", async () => {
+		const user = userEvent.setup();
+		mocks.attempt.mockResolvedValue(
+			result({
+				line: ["e4", "e5", "Nf3"],
+				fen: AFTER_NF3,
+				completed: true,
+			}),
+		);
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="e2"]')).toBeInTheDocument(),
+		);
+
+		await play(user, "e2", "e4");
+		await screen.findByText(/Line done\./);
+		await user.click(screen.getByRole("button", { name: "Next line" }));
+
+		await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(2));
+		expect(mocks.review).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the panel usable when the review is rejected", async () => {
+		const user = userEvent.setup();
+		mocks.attempt.mockResolvedValue(
+			result({
+				line: ["e4", "e5", "Nf3"],
+				fen: AFTER_NF3,
+				completed: true,
+			}),
+		);
+		mocks.review.mockRejectedValue(
+			new TrainingApiError("Review was rejected.", 500),
+		);
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+		await waitFor(() =>
+			expect(document.querySelector('[data-square="e2"]')).toBeInTheDocument(),
+		);
+
+		await play(user, "e2", "e4");
+		expect(await screen.findByText("Review was rejected.")).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Next line" }));
+		await waitFor(() => expect(mocks.next).toHaveBeenCalledTimes(2));
+		expect(mocks.review).toHaveBeenCalledTimes(1);
+	});
+
+	it("offers the next due line once the queue has one", async () => {
+		const user = userEvent.setup();
+		mocks.queue.mockResolvedValue({
+			items: [
+				{
+					id: "o2",
+					eco: "C60",
+					name: "Ruy Lopez",
+					color: "b",
+					plies: 4,
+					yourMoves: 2,
+					dueAt: "2026-12-05T00:00:00.000Z",
+					lastTrainedAt: null,
+					reps: 1,
+					lapses: 0,
+					lastOutcome: "miss",
+				},
+			],
+			due: 1,
+			nextDueAt: null,
+		});
+
+		render(<BookOpeningTrainer />);
+		await screen.findAllByText("King's Pawn Game");
+
+		await user.click(
+			await screen.findByRole("button", { name: "Next due line" }),
+		);
+
+		await waitFor(() =>
+			expect(mocks.next).toHaveBeenLastCalledWith("b", "o2"),
+		);
 	});
 	// A search, a family, a walkthrough and a drill in one test: the parallel
 	// full-suite run needs more than vitest's 5s default.

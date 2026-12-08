@@ -11,6 +11,8 @@ export const MAX_DRILL_PLIES = 12;
 /** Default page of openings offered by the picker. */
 export const OPENING_PICK_LIMIT = 20;
 const OVERVIEW_LINES = 8;
+/** Due lines returned by one queue read; `due` carries the true count. */
+const REVIEW_QUEUE_LIMIT = 20;
 const PICK_TRIES = 8;
 /** Rows scanned for one search before filtering by colour and taking a page. */
 const LIST_SCAN = 400;
@@ -24,6 +26,94 @@ const FUZZY_SCAN = 4000;
 const FUZZY_MIN_SCORE = 0.7;
 
 export type TrainingColor = 'w' | 'b';
+
+/** Spaced review ladder in days, indexed by consecutive clean passes. */
+export const REVIEW_LADDER = [1, 3, 7, 16, 35, 75, 120] as const;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type ReviewOutcome = 'clean' | 'miss' | 'unfinished';
+
+export interface ReviewState {
+  /** Consecutive clean passes stored on the drill. */
+  reps: number;
+  /** Passes left unfinished stored on the drill. */
+  lapses: number;
+}
+
+export interface ReviewSchedule {
+  dueAt: Date;
+  intervalDays: number;
+  reps: number;
+  lapses: number;
+  lastOutcome: ReviewOutcome;
+}
+
+/** Days for a rung, floored at the first and capped at the top. */
+export function reviewIntervalDays(reps: number): number {
+  const rung = Math.min(Math.max(reps, 1), REVIEW_LADDER.length) - 1;
+  return REVIEW_LADDER[rung];
+}
+
+/**
+ * The schedule after one graded pass. Pure, so the ladder is tested without a
+ * database. A clean pass promotes one rung, a pass with a wrong move demotes
+ * one (never below a day, and not a lapse), and an unfinished pass resets the
+ * ladder, counts a lapse and returns tomorrow.
+ */
+export function scheduleReview(
+  state: ReviewState,
+  outcome: ReviewOutcome,
+  now: Date = new Date(),
+): ReviewSchedule {
+  const reps = Math.max(
+    0,
+    Math.min(Math.trunc(state.reps), REVIEW_LADDER.length),
+  );
+  const lapses = Math.max(0, Math.trunc(state.lapses));
+
+  let nextReps: number;
+  let nextLapses = lapses;
+  let intervalDays: number;
+  switch (outcome) {
+    case 'clean':
+      nextReps = Math.min(reps + 1, REVIEW_LADDER.length);
+      intervalDays = reviewIntervalDays(nextReps);
+      break;
+    case 'miss':
+      nextReps = Math.max(reps - 1, 0);
+      intervalDays = reviewIntervalDays(nextReps);
+      break;
+    case 'unfinished':
+      nextReps = 0;
+      nextLapses = lapses + 1;
+      intervalDays = REVIEW_LADDER[0];
+      break;
+  }
+
+  return {
+    dueAt: new Date(now.getTime() + intervalDays * DAY_MS),
+    intervalDays,
+    reps: nextReps,
+    lapses: nextLapses,
+    lastOutcome: outcome,
+  };
+}
+
+/** The `color` column is a string at the database and API edge. */
+export function isTrainingColor(value: unknown): value is TrainingColor {
+  return value === 'w' || value === 'b';
+}
+
+export function parseTrainingColor(value: unknown): TrainingColor {
+  if (!isTrainingColor(value)) {
+    throw new BadRequestException('Colour must be "w" or "b"');
+  }
+  return value;
+}
+
+export function isReviewOutcome(value: unknown): value is ReviewOutcome {
+  return value === 'clean' || value === 'miss' || value === 'unfinished';
+}
 
 export interface BookOpeningDrill {
   id: string;
@@ -97,6 +187,40 @@ export interface BookOpeningVariation extends BookOpeningOption {
   divergesWith: string | null;
 }
 
+export interface ReviewQueueItem {
+  /** Opening id, which the trainer loads with `next?openingId=`. */
+  id: string;
+  eco: string | null;
+  name: string;
+  /** The colour this line is practised in. */
+  color: TrainingColor;
+  /** Plies in the drill, so the client can judge progress. */
+  plies: number;
+  /** How many of those plies are yours. */
+  yourMoves: number;
+  /** Null for a line trained before the schedule existed, or never reviewed. */
+  dueAt: Date | null;
+  lastTrainedAt: Date | null;
+  /** Consecutive clean passes. */
+  reps: number;
+  /** Passes left unfinished. */
+  lapses: number;
+  lastOutcome: ReviewOutcome | null;
+}
+
+export interface ReviewQueue {
+  items: ReviewQueueItem[];
+  /** Rows due in total, which can exceed `items.length` at the cap. */
+  due: number;
+  /** Earliest future due date, null when nothing is waiting. */
+  nextDueAt: Date | null;
+}
+
+export interface BookOpeningReviewResult extends ReviewQueueItem {
+  /** Days until `dueAt`, from the review ladder. */
+  intervalDays: number;
+}
+
 export interface TrainingOverview {
   attempts: number;
   correct: number;
@@ -132,6 +256,10 @@ export function fenForLine(line: string[]): string {
 
 const isYourPly = (ply: number, color: TrainingColor) =>
   (ply % 2 === 0) === (color === 'w');
+
+/** Never-reviewed lines sort before any date. */
+const dueTime = (item: ReviewQueueItem): number =>
+  item.dueAt ? item.dueAt.getTime() : Number.NEGATIVE_INFINITY;
 
 /** "Sicilian Defense: Najdorf" belongs to the "Sicilian Defense" family. */
 function openingFamily(name: string): string {
@@ -444,7 +572,7 @@ export class TrainingService {
     }
 
     if (playedSan !== expected) {
-      await this.record(userId, opening.id, {
+      await this.record(userId, opening.id, color, {
         correct: false,
         completed: false,
       });
@@ -466,7 +594,10 @@ export class TrainingService {
       next.push(moves[next.length]);
     }
     const completed = next.length >= plies;
-    await this.record(userId, opening.id, { correct: true, completed });
+    await this.record(userId, opening.id, color, {
+      correct: true,
+      completed,
+    });
 
     return {
       correct: true,
@@ -480,14 +611,122 @@ export class TrainingService {
     };
   }
 
+  /**
+   * Lines that are due: never reviewed (`dueAt` null) or past their date,
+   * never-reviewed first and then the most overdue. Rows whose stored colour
+   * no longer has a move in the line are skipped rather than shown broken.
+   */
+  async queue(userId: string): Promise<ReviewQueue> {
+    const now = new Date();
+    const [dueRows, next] = await Promise.all([
+      this.prisma.openingDrill.findMany({
+        where: {
+          userId,
+          OR: [{ dueAt: null }, { dueAt: { lte: now } }],
+        },
+        include: {
+          opening: {
+            select: { id: true, eco: true, name: true, moves: true },
+          },
+        },
+      }),
+      this.prisma.openingDrill.findFirst({
+        where: { userId, dueAt: { gt: now } },
+        orderBy: { dueAt: 'asc' },
+        select: { dueAt: true },
+      }),
+    ]);
+
+    // Postgres sorts NULLs last on ASC, so the order is fixed here, not in SQL.
+    const due = dueRows
+      .map((row) => this.buildReviewItem(row))
+      .filter((item): item is ReviewQueueItem => item !== null)
+      .sort(
+        (a, b) =>
+          dueTime(a) - dueTime(b) ||
+          a.id.localeCompare(b.id) ||
+          (a.color === b.color ? 0 : a.color === 'w' ? -1 : 1),
+      );
+
+    return {
+      items: due.slice(0, REVIEW_QUEUE_LIMIT),
+      due: due.length,
+      nextDueAt: next?.dueAt ?? null,
+    };
+  }
+
+  /**
+   * Store the schedule for one graded pass. Grading lives here: a finished
+   * pass with no wrong move is clean, a finished pass with any wrong move is a
+   * miss, and a pass left unfinished resets with a lapse whatever it reported.
+   */
+  async review(
+    userId: string,
+    openingId: string,
+    input: { color: TrainingColor; wrong: number; completed: boolean },
+  ): Promise<BookOpeningReviewResult> {
+    const opening = await this.prisma.opening.findUnique({
+      where: { id: openingId },
+      select: { id: true, eco: true, name: true, moves: true },
+    });
+    if (!opening) throw new NotFoundException(`Opening ${openingId} not found`);
+
+    const color = parseTrainingColor(input.color);
+    const line = openingMoves(opening.moves);
+    const plies = Math.min(line.length, MAX_DRILL_PLIES);
+    const yourMoves = this.yourMoves(plies, color);
+    if (yourMoves === 0) {
+      throw new BadRequestException('This line has no move for that colour');
+    }
+
+    // The client reports the pass; `wrong` is clamped, never trusted as a
+    // verdict, and an unfinished pass wins over any wrong count.
+    const reported = Number.isFinite(input.wrong) ? Math.trunc(input.wrong) : 0;
+    const wrong = Math.min(Math.max(reported, 0), plies);
+    const outcome: ReviewOutcome = !input.completed
+      ? 'unfinished'
+      : wrong > 0
+        ? 'miss'
+        : 'clean';
+
+    const key = { userId, openingId, color };
+    const stored = await this.prisma.openingDrill.findUnique({
+      where: { userId_openingId_color: key },
+      select: { reps: true, lapses: true, lastTrainedAt: true },
+    });
+    const schedule = scheduleReview(
+      stored ?? { reps: 0, lapses: 0 },
+      outcome,
+    );
+    await this.prisma.openingDrill.upsert({
+      where: { userId_openingId_color: key },
+      create: { ...key, ...schedule },
+      update: { ...schedule },
+    });
+
+    return {
+      id: opening.id,
+      eco: opening.eco,
+      name: opening.name,
+      color,
+      plies,
+      yourMoves,
+      dueAt: schedule.dueAt,
+      lastTrainedAt: stored?.lastTrainedAt ?? null,
+      reps: schedule.reps,
+      lapses: schedule.lapses,
+      lastOutcome: schedule.lastOutcome,
+      intervalDays: schedule.intervalDays,
+    };
+  }
+
   /** Totals and the most recently practised lines. */
   async overview(userId: string): Promise<TrainingOverview> {
     const where = { userId };
-    const [aggregate, rows] = await Promise.all([
+    const [aggregate, rows, practised] = await Promise.all([
       this.prisma.openingDrill.aggregate({
         where,
         _sum: { attempts: true, correct: true, wrong: true, completed: true },
-        _count: { _all: true },
       }),
       this.prisma.openingDrill.findMany({
         where,
@@ -499,6 +738,9 @@ export class TrainingService {
           },
         },
       }),
+      // One line trained as White and as Black is two drill rows but one
+      // opening, so the practised count groups by opening.
+      this.prisma.openingDrill.groupBy({ by: ['openingId'], where }),
     ]);
 
     const attempts = aggregate._sum.attempts ?? 0;
@@ -510,7 +752,7 @@ export class TrainingService {
       completed: aggregate._sum.completed ?? 0,
       accuracy:
         attempts > 0 ? Math.round((correct / attempts) * 1000) / 10 : 0,
-      openingsPractised: aggregate._count._all,
+      openingsPractised: practised.length,
       lines: rows.map((row) => ({
         id: row.opening.id,
         eco: row.opening.eco,
@@ -524,6 +766,35 @@ export class TrainingService {
         completed: row.completed,
         lastTrainedAt: row.lastTrainedAt,
       })),
+    };
+  }
+
+  private buildReviewItem(row: {
+    color: string;
+    dueAt: Date | null;
+    lastTrainedAt: Date | null;
+    reps: number;
+    lapses: number;
+    lastOutcome: string | null;
+    opening: { id: string; eco: string | null; name: string; moves: string };
+  }): ReviewQueueItem | null {
+    if (!isTrainingColor(row.color)) return null;
+    const line = openingMoves(row.opening.moves);
+    const plies = Math.min(line.length, MAX_DRILL_PLIES);
+    const yourMoves = this.yourMoves(plies, row.color);
+    if (yourMoves === 0) return null;
+    return {
+      id: row.opening.id,
+      eco: row.opening.eco,
+      name: row.opening.name,
+      color: row.color,
+      plies,
+      yourMoves,
+      dueAt: row.dueAt,
+      lastTrainedAt: row.lastTrainedAt,
+      reps: row.reps,
+      lapses: row.lapses,
+      lastOutcome: isReviewOutcome(row.lastOutcome) ? row.lastOutcome : null,
     };
   }
 
@@ -586,14 +857,19 @@ export class TrainingService {
   private async record(
     userId: string,
     openingId: string,
+    color: string,
     result: { correct: boolean; completed: boolean },
   ): Promise<void> {
     const now = new Date();
+    const drillColor = parseTrainingColor(color);
     await this.prisma.openingDrill.upsert({
-      where: { userId_openingId: { userId, openingId } },
+      where: {
+        userId_openingId_color: { userId, openingId, color: drillColor },
+      },
       create: {
         userId,
         openingId,
+        color: drillColor,
         attempts: 1,
         correct: result.correct ? 1 : 0,
         wrong: result.correct ? 0 : 1,

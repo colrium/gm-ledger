@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -115,4 +116,27 @@ export class BookOpeningAttemptDto {
   @IsString()
   @MaxLength(10)
   move!: string;
+}
+
+export class BookOpeningReviewDto {
+  @ApiProperty({ description: 'The colour you trained', enum: ['w', 'b'] })
+  @IsIn(['w', 'b'])
+  color!: 'w' | 'b';
+
+  @ApiProperty({
+    description:
+      'How many of your moves in the pass were wrong. Clamped to the line length; it reports the pass, it does not judge it.',
+    example: 1,
+    minimum: 0,
+  })
+  @IsInt()
+  @Min(0)
+  wrong!: number;
+
+  @ApiProperty({
+    description: 'True when the pass reached the last book move',
+    example: true,
+  })
+  @IsBoolean()
+  completed!: boolean;
 }

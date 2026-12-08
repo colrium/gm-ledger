@@ -1,5 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { TrainingService, fuzzyScore } from './training.service';
+import {
+  TrainingService,
+  fuzzyScore,
+  parseTrainingColor,
+  reviewIntervalDays,
+  scheduleReview,
+} from './training.service';
 import type { PrismaService } from '../prisma/prisma.service';
 
 const OPENING = {
@@ -17,6 +23,13 @@ function makeService(
     total?: number;
     drills?: Record<string, unknown>[];
     openings?: Record<string, unknown>[];
+    practised?: Record<string, unknown>[];
+    drillRow?: {
+      reps: number;
+      lapses: number;
+      lastTrainedAt?: Date | null;
+    } | null;
+    nextDueAt?: { dueAt: Date | null } | null;
   } = {},
 ) {
   const upsert = jest.fn().mockResolvedValue(undefined);
@@ -39,9 +52,17 @@ function makeService(
       upsert,
       aggregate: jest.fn().mockResolvedValue({
         _sum: { attempts: 10, correct: 8, wrong: 2, completed: 3 },
-        _count: { _all: 4 },
       }),
       findMany: jest.fn().mockResolvedValue(options.drills ?? []),
+      groupBy: jest.fn().mockResolvedValue(options.practised ?? []),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue(
+          options.drillRow
+            ? { lastTrainedAt: null, ...options.drillRow }
+            : null,
+        ),
+      findFirst: jest.fn().mockResolvedValue(options.nextDueAt ?? null),
     },
   };
   const service = new TrainingService(prisma as unknown as PrismaService);
@@ -499,6 +520,7 @@ describe('TrainingService.overview', () => {
           },
         },
       ],
+      practised: [{ openingId: 'o1' }],
     });
     const overview = await service.overview('u1');
 
@@ -508,7 +530,7 @@ describe('TrainingService.overview', () => {
       wrong: 2,
       completed: 3,
       accuracy: 80,
-      openingsPractised: 4,
+      openingsPractised: 1,
     });
     expect(overview.lines[0]).toMatchObject({
       id: 'o1',
@@ -516,5 +538,402 @@ describe('TrainingService.overview', () => {
       plies: 3,
       attempts: 4,
     });
+  });
+
+  it('counts a line trained as both colours as one opening', async () => {
+    const { service, prisma } = makeService({
+      drills: [
+        {
+          attempts: 2,
+          correct: 2,
+          completed: 1,
+          lastTrainedAt: new Date('2026-12-06T00:00:00.000Z'),
+          opening: { id: 'o1', eco: 'C20', name: 'KP', moves: 'e4 e5' },
+        },
+        {
+          attempts: 1,
+          correct: 0,
+          completed: 0,
+          lastTrainedAt: new Date('2026-12-05T00:00:00.000Z'),
+          opening: { id: 'o1', eco: 'C20', name: 'KP', moves: 'e4 e5' },
+        },
+      ],
+      // Both drill rows share one opening.
+      practised: [{ openingId: 'o1' }],
+    });
+
+    const overview = await service.overview('u1');
+
+    expect(prisma.openingDrill.groupBy).toHaveBeenCalledWith({
+      by: ['openingId'],
+      where: { userId: 'u1' },
+    });
+    expect(overview.openingsPractised).toBe(1);
+    expect(overview.lines).toHaveLength(2);
+  });
+});
+
+describe('TrainingService.record by colour', () => {
+  it('keeps White and Black practice in separate rows', async () => {
+    const { service, upsert } = makeService();
+
+    await service.attempt('u1', 'o1', { color: 'w', line: [], move: 'e4' });
+    await service.attempt('u1', 'o1', { color: 'b', line: ['e4'], move: 'e5' });
+
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert.mock.calls[0][0].where).toEqual({
+      userId_openingId_color: { userId: 'u1', openingId: 'o1', color: 'w' },
+    });
+    expect(upsert.mock.calls[0][0].create).toMatchObject({ color: 'w' });
+    expect(upsert.mock.calls[1][0].where).toEqual({
+      userId_openingId_color: { userId: 'u1', openingId: 'o1', color: 'b' },
+    });
+    expect(upsert.mock.calls[1][0].create).toMatchObject({ color: 'b' });
+  });
+});
+
+describe('parseTrainingColor', () => {
+  it('accepts the two drill colours', () => {
+    expect(parseTrainingColor('w')).toBe('w');
+    expect(parseTrainingColor('b')).toBe('b');
+  });
+
+  it('refuses anything else stored in the column', () => {
+    expect(() => parseTrainingColor('W')).toThrow(BadRequestException);
+    expect(() => parseTrainingColor(null)).toThrow(BadRequestException);
+  });
+});
+
+describe('scheduleReview', () => {
+  const NOW = new Date('2026-12-08T12:00:00.000Z');
+  const inDays = (days: number) =>
+    new Date(NOW.getTime() + days * 24 * 60 * 60 * 1000);
+
+  it('sends a first clean pass back in one day', () => {
+    expect(scheduleReview({ reps: 0, lapses: 0 }, 'clean', NOW)).toEqual({
+      dueAt: inDays(1),
+      intervalDays: 1,
+      reps: 1,
+      lapses: 0,
+      lastOutcome: 'clean',
+    });
+  });
+
+  it('walks the ladder on consecutive clean passes', () => {
+    expect(reviewIntervalDays(0)).toBe(1);
+    expect([1, 2, 3, 4, 5, 6, 7].map((reps) => reviewIntervalDays(reps))).toEqual(
+      [1, 3, 7, 16, 35, 75, 120],
+    );
+    expect(scheduleReview({ reps: 2, lapses: 1 }, 'clean', NOW)).toMatchObject({
+      intervalDays: 7,
+      reps: 3,
+      lapses: 1,
+    });
+  });
+
+  it('caps the interval and the rep count at 120 days', () => {
+    expect(scheduleReview({ reps: 6, lapses: 0 }, 'clean', NOW)).toMatchObject({
+      dueAt: inDays(120),
+      intervalDays: 120,
+      reps: 7,
+    });
+    expect(scheduleReview({ reps: 7, lapses: 0 }, 'clean', NOW)).toMatchObject({
+      dueAt: inDays(120),
+      intervalDays: 120,
+      reps: 7,
+    });
+  });
+
+  it('demotes one rung on a miss without counting a lapse', () => {
+    expect(scheduleReview({ reps: 3, lapses: 2 }, 'miss', NOW)).toEqual({
+      dueAt: inDays(3),
+      intervalDays: 3,
+      reps: 2,
+      lapses: 2,
+      lastOutcome: 'miss',
+    });
+  });
+
+  it('floors a miss at one day', () => {
+    expect(scheduleReview({ reps: 0, lapses: 0 }, 'miss', NOW)).toMatchObject({
+      dueAt: inDays(1),
+      intervalDays: 1,
+      reps: 0,
+    });
+    expect(scheduleReview({ reps: 1, lapses: 0 }, 'miss', NOW)).toMatchObject({
+      dueAt: inDays(1),
+      intervalDays: 1,
+      reps: 0,
+    });
+  });
+
+  it('resets the ladder and counts a lapse when the pass is unfinished', () => {
+    expect(scheduleReview({ reps: 5, lapses: 2 }, 'unfinished', NOW)).toEqual({
+      dueAt: inDays(1),
+      intervalDays: 1,
+      reps: 0,
+      lapses: 3,
+      lastOutcome: 'unfinished',
+    });
+  });
+});
+
+describe('TrainingService.queue', () => {
+  const NOW = new Date('2026-12-08T12:00:00.000Z');
+
+  const drill = (over: Record<string, unknown> = {}) => ({
+    id: 'd1',
+    color: 'w',
+    dueAt: null,
+    lastTrainedAt: new Date('2026-12-01T00:00:00.000Z'),
+    reps: 0,
+    lapses: 0,
+    lastOutcome: null,
+    opening: {
+      id: 'o1',
+      eco: 'C20',
+      name: "King's Pawn Game",
+      moves: 'e4 e5',
+    },
+    ...over,
+  });
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW.getTime() });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('lists never-reviewed lines before overdue ones, most overdue first', async () => {
+    const { service } = makeService({
+      drills: [
+        drill({
+          id: 'd1',
+          dueAt: new Date('2026-12-05T00:00:00.000Z'),
+        }),
+        drill({
+          id: 'd2',
+          dueAt: null,
+          reps: 2,
+          lastOutcome: 'clean',
+          opening: { id: 'o2', eco: 'C50', name: 'Italian Game', moves: 'e4 e5' },
+        }),
+        drill({
+          id: 'd3',
+          color: 'b',
+          dueAt: new Date('2026-12-07T00:00:00.000Z'),
+          opening: { id: 'o3', eco: 'B20', name: 'Sicilian Defense', moves: 'e4 c5' },
+        }),
+      ],
+      nextDueAt: { dueAt: new Date('2026-12-09T00:00:00.000Z') },
+    });
+
+    const queue = await service.queue('u1');
+
+    expect(queue.items.map((item) => [item.id, item.color])).toEqual([
+      ['o2', 'w'],
+      ['o1', 'w'],
+      ['o3', 'b'],
+    ]);
+    expect(queue.items[0]).toMatchObject({
+      reps: 2,
+      lastOutcome: 'clean',
+      plies: 2,
+      yourMoves: 1,
+    });
+    expect(queue.due).toBe(3);
+    expect(queue.nextDueAt).toEqual(new Date('2026-12-09T00:00:00.000Z'));
+  });
+
+  it('skips a row whose colour has no move in the line', async () => {
+    const { service } = makeService({
+      drills: [
+        drill({
+          color: 'b',
+          opening: { id: 'o1', eco: 'C20', name: 'One mover', moves: 'e4' },
+        }),
+      ],
+    });
+
+    const queue = await service.queue('u1');
+
+    expect(queue.items).toEqual([]);
+    expect(queue.due).toBe(0);
+  });
+
+  it('caps the list at 20 and still reports the whole due count', async () => {
+    const { service } = makeService({
+      drills: Array.from({ length: 25 }, (_, i) =>
+        drill({
+          id: `d${i}`,
+          opening: {
+            id: `o${i}`,
+            eco: 'C20',
+            name: `Line ${i}`,
+            moves: 'e4 e5',
+          },
+        }),
+      ),
+    });
+
+    const queue = await service.queue('u1');
+
+    expect(queue.items).toHaveLength(20);
+    expect(queue.due).toBe(25);
+    expect(queue.nextDueAt).toBeNull();
+  });
+
+  it('names no next date when nothing is waiting', async () => {
+    const { service } = makeService({ drills: [], nextDueAt: null });
+
+    const queue = await service.queue('u1');
+
+    expect(queue).toEqual({ items: [], due: 0, nextDueAt: null });
+  });
+});
+
+describe('TrainingService.review', () => {
+  const NOW = new Date('2026-12-08T12:00:00.000Z');
+  const inDays = (days: number) =>
+    new Date(NOW.getTime() + days * 24 * 60 * 60 * 1000);
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW.getTime() });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('promotes a clean pass and returns the new due date', async () => {
+    const { service, upsert } = makeService({
+      drillRow: { reps: 1, lapses: 0 },
+    });
+
+    const card = await service.review('u1', 'o1', {
+      color: 'w',
+      wrong: 0,
+      completed: true,
+    });
+
+    expect(card).toMatchObject({
+      id: 'o1',
+      color: 'w',
+      plies: 5,
+      yourMoves: 3,
+      reps: 2,
+      lapses: 0,
+      lastOutcome: 'clean',
+      intervalDays: 3,
+    });
+    expect(card.dueAt).toEqual(inDays(3));
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId_openingId_color: {
+            userId: 'u1',
+            openingId: 'o1',
+            color: 'w',
+          },
+        },
+        update: expect.objectContaining({
+          intervalDays: 3,
+          reps: 2,
+          lastOutcome: 'clean',
+        }),
+      }),
+    );
+  });
+
+  it('demotes one rung on a finished pass with a miss', async () => {
+    const { service } = makeService({ drillRow: { reps: 3, lapses: 2 } });
+
+    const card = await service.review('u1', 'o1', {
+      color: 'w',
+      wrong: 1,
+      completed: true,
+    });
+
+    expect(card).toMatchObject({
+      reps: 2,
+      lapses: 2,
+      lastOutcome: 'miss',
+      intervalDays: 3,
+    });
+    expect(card.dueAt).toEqual(inDays(3));
+  });
+
+  it('resets and counts a lapse when the pass is unfinished', async () => {
+    const { service } = makeService({ drillRow: { reps: 4, lapses: 0 } });
+
+    const card = await service.review('u1', 'o1', {
+      color: 'w',
+      wrong: 2,
+      completed: false,
+    });
+
+    // An unfinished pass is a lapse, not a miss, whatever it reported.
+    expect(card).toMatchObject({
+      reps: 0,
+      lapses: 1,
+      lastOutcome: 'unfinished',
+      intervalDays: 1,
+    });
+    expect(card.dueAt).toEqual(inDays(1));
+  });
+
+  it('clamps a wrong count larger than the line', async () => {
+    const { service } = makeService({ drillRow: { reps: 1, lapses: 0 } });
+
+    const card = await service.review('u1', 'o1', {
+      color: 'w',
+      wrong: 99,
+      completed: true,
+    });
+
+    expect(card).toMatchObject({
+      reps: 0,
+      lastOutcome: 'miss',
+      intervalDays: 1,
+    });
+  });
+
+  it('creates the drill row for a line with no practice yet', async () => {
+    const { service, upsert } = makeService({ drillRow: null });
+
+    const card = await service.review('u1', 'o1', {
+      color: 'b',
+      wrong: 0,
+      completed: true,
+    });
+
+    expect(card).toMatchObject({ reps: 1, lapses: 0, lastTrainedAt: null });
+    expect(upsert.mock.calls[0][0].create).toMatchObject({
+      userId: 'u1',
+      openingId: 'o1',
+      color: 'b',
+      reps: 1,
+      lapses: 0,
+      intervalDays: 1,
+      lastOutcome: 'clean',
+    });
+  });
+
+  it('refuses a colour the line has no move for', async () => {
+    const { service } = makeService({ opening: { ...OPENING, moves: 'e4' } });
+
+    await expect(
+      service.review('u1', 'o1', { color: 'b', wrong: 0, completed: true }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('reports an unknown opening', async () => {
+    const { service } = makeService({ opening: null });
+
+    await expect(
+      service.review('u1', 'nope', { color: 'w', wrong: 0, completed: true }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

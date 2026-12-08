@@ -2558,3 +2558,155 @@ id. With 3,891 lines the scan reads the whole book, but without an order a book
 larger than `FUZZY_SCAN` would return an arbitrary subset and the same typo
 could surface different names on different calls. Full suite: 51 suites / 508
 tests, `nest build` green.
+
+---
+
+## Milestone 38: Opening drills gain a spaced review schedule
+
+**Approach**: the review unit is one line in one colour. `OpeningDrill` is
+unique on `(userId, openingId)` today, so the same line trained as White and as
+Black shares one row and one set of counters; with a schedule that means one
+due date for two different recall tasks. The identity becomes
+`(userId, openingId, color)`. Schedule state lives on the same row: `dueAt`,
+`intervalDays`, `reps` (consecutive clean passes), `lapses`, `lastOutcome`.
+There is no ease factor and no review-event table in v1: a six-move line graded
+as "finished cleanly", "finished with a miss" or "not finished" only needs a
+fixed ladder, and the row already carries the outcome and date a card shows.
+
+**Ladder**: 1, 3, 7, 16, 35, 75, 120 days, indexed by clean passes, so a first
+clean pass returns in one day. A pass finished with at least one wrong move
+demotes one rung, with a one-day floor. A pass left unfinished resets to rung
+0, counts a lapse and returns in one day. 120 days is the cap. `scheduleReview()`
+is a pure function of the current state and the outcome, so the whole table is
+tested without a database.
+
+- [x] Prisma: `color` (`"w"` / `"b"` string, default `"w"`), `dueAt`,
+      `intervalDays`, `reps`, `lapses`, `lastOutcome`; unique on
+      `(userId, openingId, color)`, index `(userId, dueAt)`; migration.
+- [x] `scheduleReview()` beside the drill helpers: the ladder, demotion, reset
+      with a lapse, the cap, and colour validation for the column.
+- [x] `record()` writes the row for the attempt's colour.
+- [x] Overview counts distinct openings for `openingsPractised`, so one line
+      trained both ways is not two openings.
+- [x] Specs: ladder promotion, demotion without a lapse, failed reset with a
+      lapse, cap, White and Black as separate rows, distinct overview count.
+- [x] Checks: `npx tsc --noEmit`, `npx jest src/training`, `nest build`,
+      migration applied on the local database.
+
+**Acceptance**: a line trained as White and as Black keeps two independent
+schedules, a clean pass pushes the due date out along the ladder, a miss pulls
+it in one rung, and an unfinished pass sends it back to tomorrow and counts a
+lapse.
+
+**Notes** (2026-12-08): planned and implemented the same day; the planning note
+is kept below because it explains the design. The migration defaults `color`
+to `"w"`, so practice stored before this milestone is labelled White; that is
+the local `dev` probe row from M34 here, and new Black practice gets its own
+row from then on. Storing `"w"` / `"b"` instead of a Prisma enum keeps the
+column identical to the API and DTO vocabulary. Not stored: per-review history,
+so retention over time cannot be charted later without adding a log then; the
+counters and `lastOutcome` cover the queue UI, which is this milestone's job.
+
+**Implementation** (2026-12-08): migration
+`20261208121500_opening_drill_schedule` drops the old unique key, adds `color`
+with default `'w'` plus `dueAt`, `intervalDays`, `reps`, `lapses` and
+`lastOutcome`, and creates the `(userId, openingId, color)` unique key and the
+`(userId, dueAt)` index. `prisma migrate dev` refuses to run non-interactively
+in this agent shell, so the SQL came from
+`prisma migrate diff --from-url ... --to-schema-datamodel ... --script` and was
+applied with `migrate deploy`; `migrate status` reports the schema up to date
+and the 16 pre-existing drill rows all read `color = 'w'`, `dueAt` null.
+
+`scheduleReview({ reps, lapses }, outcome, now)` is pure and returns
+`{ dueAt, intervalDays, reps, lapses, lastOutcome }`. `reviewIntervalDays()`
+maps a clean-pass count to the ladder (1, 3, 7, 16, 35, 75, 120), so the first
+clean pass is one day and 7 or more stay at 120; `reps` is capped at 7 on a
+clean pass. A miss demotes one rung and floors at one day without counting a
+lapse; an unfinished pass resets `reps` to 0, adds a lapse and returns in one
+day. `parseTrainingColor()` is the string-column guard (400 on anything but
+`w` / `b`), `record()` uses it, and its upsert now keys on
+`userId_openingId_color`. `overview()` counts `openingsPractised` with
+`groupBy(['openingId'])` because Prisma cannot distinct-count in `aggregate`;
+the totals still sum every row, so a line trained both ways counts once as an
+opening and twice in attempts. Checks: `tsc` 0, `jest src/training` 36/36,
+eslint 0 on both training files, `nest build` green.
+
+---
+
+## Milestone 39: Review queue and review endpoint
+
+**Approach**: `GET /api/training/book-openings/queue` returns the lines that
+are due: `dueAt` null (trained before scheduling existed, or never reviewed) or
+`dueAt <= now`, each item naming its colour, its length and its last outcome.
+Order is `dueAt` ascending with a null treated as the oldest possible date, so
+never-reviewed lines come first and then the most overdue, ties broken by
+opening id; Postgres puts NULLs last on ASC, so the service sorts the final
+list rather than trusting the database order for that case. The response also
+carries `due` (the count) and `nextDueAt` (the earliest future due date, null
+when there is none), so an empty queue can name when the next line returns.
+`POST /book-openings/:id/review` takes `{ color, wrong, completed }`, grades it
+as finished cleanly, finished with a miss, or not finished, writes the
+schedule and returns the updated card, so the client can say "back in 3 days"
+without re-reading the queue.
+
+- [x] `GET book-openings/queue` (cap 20): due rows, item shape, `due` and
+      `nextDueAt`, rows whose colour no longer has a move skipped, auth,
+      throttle, Swagger.
+- [x] `POST book-openings/:id/review`: DTO (`color`, `wrong` clamped to the
+      line length, `completed`), grade, upsert the schedule, return the card;
+      400 for a colour with no move in the line, 404 for an unknown opening.
+- [x] Review request and card types shared by service and controller.
+- [x] Specs: never-reviewed rows reachable and ordered before overdue ones,
+      `nextDueAt` when nothing is due, a clean review promotes and returns the
+      new date, a miss demotes, an unfinished pass resets, `wrong` clamped,
+      colour refusal, 404, 401.
+- [x] Checks: `npx tsc --noEmit`, `npx jest src/training`, eslint,
+      `nest build`, live probe as `dev`.
+
+**Acceptance**: as `dev`, training a line, reviewing it cleanly and reviewing it
+with a miss produce three different due dates in the queue, an empty queue names
+the next return date, and a queue read without a token is 401.
+
+**Notes** (2026-12-08): plan only, not started. No colour filter on the queue:
+the list holds practised lines only, and the UI shows each row's colour, so a
+filter would add a parameter and a second empty state for no gain. The review
+endpoint is separate from `attempt` on purpose: `attempt` judges one move and
+can arrive several times in a pass, while a review is the whole pass and must
+be written once. A review for a line with no drill row yet (started from the
+picker before any attempt was stored) upserts the row, so the schedule and the
+counters cannot drift apart. `wrong` is validated as a non-negative integer and
+clamped, never used as the verdict.
+
+**Implementation** (2026-12-08): `GET book-openings/queue` reads the due rows
+(`dueAt` null or past) and the earliest future `dueAt` in one round trip, sorts
+in the service (never-reviewed first, then most overdue, ties by opening id
+with White before Black) because Postgres puts NULLs last, and caps `items` at
+20 while `due` carries the full count. A row whose stored colour is not `w` /
+`b`, or whose line has no move for that colour, is skipped instead of being
+returned broken. `nextDueAt` takes the earliest future row without a colour
+check: a drill row only exists after a valid pass, so it cannot have lost its
+moves. `POST :id/review` validates `color` / `wrong` / `completed` through
+`BookOpeningReviewDto`, grades the pass (unfinished wins over any wrong count,
+a finished pass with a wrong move is a miss), clamps `wrong` to the line
+length, reads `reps` / `lapses` and upserts the schedule on the same row.
+`lastTrainedAt` is not touched by a review: it still means the last stored
+attempt, which is what the overview list orders by. The returned card is the
+queue item plus `intervalDays`, so the client can say "back in 3 days" from one
+response. The 401 is covered by the live probe and the global guard's own
+spec, not by a unit spec: this app has no controller or e2e harness for the
+training routes. Checks: `tsc` 0, `jest src/training` 47/47, eslint 0 on the
+four touched files, `nest build` green.
+
+**Live probe** (2026-12-08, `dev`, spare port 3011): queue without a token
+401; `due = 3` before, first line Sicilian Defense: Wing Gambit, Romanian
+Defense as White; clean pass 1 day (reps 1), clean again 3 days (reps 2), miss
+1 day (reps 1, no lapse), unfinished 1 day with `lapses = 1`; the reviewed line
+left the queue (`due = 2`) and `nextDueAt` equalled its new `dueAt`; `color:
+"x"` was 400 and an unknown opening 404. The dev row for that line now carries
+a tomorrow due date instead of null.
+
+**Deviation**: the acceptance asks for three different due dates from
+training, a clean review and a miss review, but on this ladder a first clean
+pass and a first miss both floor at one day. The probe shows three distinct
+results by reviewing twice: +1, +3, +1. The ladder itself is unchanged; only
+the acceptance sentence assumed a higher rung.

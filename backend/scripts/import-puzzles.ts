@@ -2,6 +2,7 @@
  * Import a bounded slice of the Lichess puzzle set.
  *
  *   npm run puzzles:import                        # downloads, 20k rows, 1000–1800
+ *   npm run puzzles:import -- --seed              # committed offline sample
  *   npm run puzzles:import -- --file /tmp/p.csv   # use a local CSV
  *   npm run puzzles:import -- --limit 5000 --min-rating 1200 --max-rating 2000
  *
@@ -9,9 +10,13 @@
  * file is ~310 MB compressed and is never committed; the default run streams it
  * through `zstd` and stops after `--limit` rows so the DB stays small. The
  * import is idempotent by puzzle id (`skipDuplicates`).
+ *
+ * `--seed` reads `prisma/data/puzzles.csv`, a committed 303-row slice of the
+ * same CC0 export, so a fresh install has playable puzzles with no network and
+ * no `zstd` binary. It is what the Docker seed step runs.
  */
 import { spawn } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,9 +24,10 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createInterface } from 'node:readline';
 import { PrismaClient } from '@prisma/client';
-import { parsePuzzleRow } from '../src/puzzles/csv';
+import { parsePuzzleRow, type PuzzleCsvRow } from '../src/puzzles/csv';
 
 const PUZZLE_URL = 'https://database.lichess.org/lichess_db_puzzle.csv.zst';
+const SAMPLE_FILE = join(__dirname, '..', 'prisma', 'data', 'puzzles.csv');
 const BATCH_SIZE = 500;
 
 interface Options {
@@ -29,10 +35,16 @@ interface Options {
   limit: number;
   minRating: number;
   maxRating: number;
+  seed: boolean;
 }
 
 function parseArgs(argv: string[]): Options {
-  const options: Options = { limit: 20_000, minRating: 1000, maxRating: 1800 };
+  const options: Options = {
+    limit: 20_000,
+    minRating: 1000,
+    maxRating: 1800,
+    seed: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = argv[i + 1];
@@ -48,6 +60,8 @@ function parseArgs(argv: string[]): Options {
     } else if (arg === '--max-rating' && value) {
       options.maxRating = Number(value);
       i++;
+    } else if (arg === '--seed') {
+      options.seed = true;
     }
   }
   return options;
@@ -65,9 +79,78 @@ async function download(dest: string): Promise<void> {
   );
 }
 
+/** One parsed row in the shape Prisma stores. */
+function puzzleData(row: PuzzleCsvRow) {
+  return {
+    id: row.id,
+    fen: row.fen,
+    moves: row.moves,
+    rating: row.rating,
+    themes: row.themes,
+    gameUrl: row.gameUrl,
+    openingTags: row.openingTags,
+  };
+}
+
+/**
+ * Seed the committed sample: a 303-row slice of the same CC0 export, so a
+ * fresh install has puzzles without a download or a `zstd` binary. Idempotent
+ * by puzzle id, like the full import.
+ */
+async function seedSample(prisma: PrismaClient): Promise<void> {
+  if (!existsSync(SAMPLE_FILE)) {
+    throw new Error(
+      `Missing ${SAMPLE_FILE}: the offline puzzle sample is not committed`,
+    );
+  }
+  const lines = readFileSync(SAMPLE_FILE, 'utf8')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
+  let batch: PuzzleCsvRow[] = [];
+  let inserted = 0;
+  let skipped = 0;
+
+  const flush = async () => {
+    if (batch.length === 0) return;
+    const rows = batch;
+    batch = [];
+    const result = await prisma.puzzle.createMany({
+      data: rows.map(puzzleData),
+      skipDuplicates: true,
+    });
+    inserted += result.count;
+  };
+
+  for (const line of lines) {
+    if (line.startsWith('PuzzleId,') || line.trim() === '') continue;
+    const row = parsePuzzleRow(line);
+    if (!row) {
+      skipped++;
+      continue;
+    }
+    batch.push(row);
+    if (batch.length >= BATCH_SIZE) await flush();
+  }
+  await flush();
+
+  console.log(
+    `Seeded ${inserted} sample puzzles from ${SAMPLE_FILE} (skipped ${skipped} malformed).`,
+  );
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const prisma = new PrismaClient();
+
+  if (options.seed) {
+    try {
+      await seedSample(prisma);
+    } finally {
+      await prisma.$disconnect();
+    }
+    return;
+  }
+
   let tempDir: string | null = null;
   let file = options.file;
 
@@ -99,15 +182,7 @@ async function main() {
       batch = [];
       if (rows.length === 0) return;
       const result = await prisma.puzzle.createMany({
-        data: rows.map((row) => ({
-          id: row.id,
-          fen: row.fen,
-          moves: row.moves,
-          rating: row.rating,
-          themes: row.themes,
-          gameUrl: row.gameUrl,
-          openingTags: row.openingTags,
-        })),
+        data: rows.map(puzzleData),
         skipDuplicates: true,
       });
       inserted += result.count;

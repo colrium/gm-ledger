@@ -75,6 +75,42 @@ export interface BookOpeningAttempt {
 	plies: number;
 }
 
+export type ReviewOutcome = "clean" | "miss" | "unfinished";
+
+/** One practised line that is due, or the card a review returns. */
+export interface ReviewQueueItem {
+	/** Opening id, which the trainer loads with `next?openingId=`. */
+	id: string;
+	eco: string | null;
+	name: string;
+	/** The colour this line is practised in. */
+	color: TrainingColor;
+	plies: number;
+	/** How many of those plies are yours. */
+	yourMoves: number;
+	/** Null for a line trained before the schedule existed, or never reviewed. */
+	dueAt: string | null;
+	lastTrainedAt: string | null;
+	/** Consecutive clean passes. */
+	reps: number;
+	/** Passes left unfinished. */
+	lapses: number;
+	lastOutcome: ReviewOutcome | null;
+}
+
+export interface ReviewQueue {
+	items: ReviewQueueItem[];
+	/** Rows due in total, which can exceed `items.length` at the cap. */
+	due: number;
+	/** Earliest future due date, null when nothing is waiting. */
+	nextDueAt: string | null;
+}
+
+/** The queue card plus the interval a review resolved to. */
+export interface ReviewCard extends ReviewQueueItem {
+	intervalDays: number;
+}
+
 export interface TrainingLineSummary {
 	id: string;
 	eco: string | null;
@@ -176,4 +212,15 @@ export const trainingApi = {
 		),
 
 	overview: () => request<TrainingOverview>("/api/training/book-openings/overview"),
+
+	queue: () => request<ReviewQueue>("/api/training/book-openings/queue"),
+
+	review: (
+		openingId: string,
+		body: { color: TrainingColor; wrong: number; completed: boolean },
+	) =>
+		request<ReviewCard>(
+			`/api/training/book-openings/${encodeURIComponent(openingId)}/review`,
+			{ method: "POST", body: JSON.stringify(body) },
+		),
 };

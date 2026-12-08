@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess, type Square } from "chess.js";
 import { Chessboard } from "../Chessboard/Chessboard";
 import { OpeningWalkthrough } from "./OpeningWalkthrough";
+import { ReviewQueue } from "./ReviewQueue";
 import { formatLine, lastMoveSquares, squaresForSan } from "@/app/lib/sanLine";
 import Icon from "@mdi/react";
 import { mdiChevronLeft, mdiRefresh } from "@mdi/js";
@@ -24,6 +25,9 @@ import {
 	type BookOpeningFamily,
 	type BookOpeningOption,
 	type BookOpeningPage,
+	type ReviewCard,
+	type ReviewQueue as ReviewQueueResponse,
+	type ReviewQueueItem,
 	type TrainingColor,
 	type TrainingOverview,
 } from "@/app/lib/trainingApi";
@@ -42,6 +46,10 @@ type ChosenOpening = Pick<
 function yourMovesPlayed(line: string[], color: TrainingColor): number {
 	return line.filter((_, i) => (i % 2 === 0) === (color === "w")).length;
 }
+
+/** How the completion panel says when the line comes back. */
+const returnLabel = (days: number) =>
+	days <= 1 ? "Back tomorrow." : `Back in ${days} days.`;
 
 /**
  * `/training`: book opening drills judged by the server.
@@ -65,6 +73,12 @@ export function BookOpeningTrainer() {
 	const [hintSquares, setHintSquares] = useState<string[]>([]);
 	const [wrongSquare, setWrongSquare] = useState<string | null>(null);
 	const [overview, setOverview] = useState<TrainingOverview | null>(null);
+	/** The schedule the last review returned, shown when the line is done. */
+	const [review, setReview] = useState<ReviewCard | null>(null);
+	const [reviewError, setReviewError] = useState<string | null>(null);
+	/** The due lines the panel last read, for "Next due line". */
+	const [queue, setQueue] = useState<ReviewQueueResponse | null>(null);
+	const [queueRefresh, setQueueRefresh] = useState(0);
 	/** The line the user picked; null trains a random one. */
 	const [selected, setSelected] = useState<ChosenOpening | null>(null);
 	/** The picked line being shown move by move before practice. */
@@ -83,6 +97,12 @@ export function BookOpeningTrainer() {
 	const wrongTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/** Drops replies for a line that is no longer on screen. */
 	const loadToken = useRef(0);
+	/**
+	 * The pass in progress: whether any move was attempted, how many of your
+	 * moves were wrong, and whether it has been written. A ref because a post
+	 * must not race a re-render, the same shape as the bot game's turn guard.
+	 */
+	const pass = useRef({ started: false, wrong: 0, posted: false });
 
 	const refreshOverview = useCallback(() => {
 		trainingApi
@@ -105,6 +125,9 @@ export function BookOpeningTrainer() {
 			setHintSquares([]);
 			setLastMove([]);
 			setWrongSquare(null);
+			setReview(null);
+			setReviewError(null);
+			pass.current = { started: false, wrong: 0, posted: false };
 
 			trainingApi
 				.next(nextColor, nextOpeningId ?? undefined)
@@ -189,7 +212,36 @@ export function BookOpeningTrainer() {
 		[],
 	);
 
+	/**
+	 * Close the current pass and store its review once. A pass with no attempted
+	 * move never started (a wrong move alone still counts), and a pass already
+	 * written (finished, or written when it was left) is not sent again, so one
+	 * pass writes exactly once.
+	 */
+	const endPass = (completedPass: boolean, started = pass.current.started) => {
+		if (!drill || !started || pass.current.posted) return;
+		pass.current.posted = true;
+		void trainingApi
+			.review(drill.id, {
+				color,
+				wrong: pass.current.wrong,
+				completed: completedPass,
+			})
+			.then((card) => {
+				setReview(card);
+				setQueueRefresh((n) => n + 1);
+			})
+			.catch((err) => {
+				setReviewError(
+					err instanceof TrainingApiError
+						? err.message
+						: "Could not save this review. Your practice is still here.",
+				);
+			});
+	};
+
 	const chooseOpening = (option: BookOpeningOption) => {
+		endPass(false);
 		// Select now so the drill loads behind the walkthrough and is ready to
 		// practise as soon as the user leaves it.
 		setSelected(option);
@@ -197,7 +249,19 @@ export function BookOpeningTrainer() {
 		setPickerOpen(false);
 	};
 
+	// A review is recall, not a lesson: load the line as the colour it was
+	// practised as and skip the walkthrough the picker shows first.
+	const startReview = (item: ReviewQueueItem) => {
+		endPass(false);
+		setColor(item.color);
+		setSelected(item);
+		setWalkthrough(null);
+		setPickerOpen(false);
+		setFamily(null);
+	};
+
 	const chooseColor = (side: TrainingColor) => {
+		endPass(false);
 		// A one-ply line has no move for Black, so do not carry it over.
 		if (side === "b" && selected && selected.plies < 2) setSelected(null);
 		// Family counts are per colour, so start again at the family list.
@@ -227,6 +291,7 @@ export function BookOpeningTrainer() {
 				line,
 				move: played.san,
 			});
+			pass.current.started = true;
 			if (result.correct) {
 				setLine(result.line);
 				setFen(result.fen);
@@ -234,6 +299,8 @@ export function BookOpeningTrainer() {
 				if (result.completed) {
 					setCompleted(true);
 					setMessage("Book line complete.");
+					// The completion is the pass, so it writes its review now.
+					endPass(true, true);
 				} else {
 					setMessage(
 						result.line.length > line.length + 1
@@ -242,6 +309,7 @@ export function BookOpeningTrainer() {
 					);
 				}
 			} else {
+				pass.current.wrong += 1;
 				setExpected(result.expected);
 				flashWrong(to);
 				setHintSquares(
@@ -270,6 +338,22 @@ export function BookOpeningTrainer() {
 	const onMoveAttempt = (from: Square, to: Square): boolean => {
 		void submit(from, to);
 		return true;
+	};
+
+	// Another due line, not the one on the board, so the primary action after
+	// a pass works through the queue instead of reloading the same line.
+	const nextDue =
+		queue?.items.find(
+			(item) => !(item.id === drill?.id && item.color === color),
+		) ?? null;
+
+	const nextLine = () => {
+		if (nextDue) {
+			startReview(nextDue);
+			return;
+		}
+		endPass(false);
+		load(color, openingId);
 	};
 
 	const played = yourMovesPlayed(line, color);
@@ -333,13 +417,13 @@ export function BookOpeningTrainer() {
 
 				<div className="flex flex-wrap items-center gap-2">
 					<Button
-						onClick={() => load(color, openingId)}
+						onClick={nextLine}
 						size="sm"
 						variant="secondary"
 						disabled={loading}
 					>
 						<Icon path={mdiRefresh} size="0.875rem" className="shrink-0" />
-						Next line
+						{nextDue ? "Next due line" : "Next line"}
 					</Button>
 					<span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
 						{submitting && <Spinner size="sm" label="Checking move" />}
@@ -358,6 +442,12 @@ export function BookOpeningTrainer() {
 			</div>
 
 			<div className="flex min-w-0 flex-col gap-4">
+				<ReviewQueue
+					onStart={startReview}
+					onQueue={setQueue}
+					refreshKey={queueRefresh}
+				/>
+
 				<Panel>
 					<PanelHeader
 						action={
@@ -382,7 +472,10 @@ export function BookOpeningTrainer() {
 										<Button
 											size="sm"
 											variant="ghost"
-											onClick={() => setSelected(null)}
+											onClick={() => {
+												endPass(false);
+												setSelected(null);
+											}}
 										>
 											Random
 										</Button>
@@ -602,7 +695,9 @@ export function BookOpeningTrainer() {
 								</div>
 								<p className="text-xs leading-relaxed text-muted">
 									{completed
-										? "This line is done. Start the next one, or switch sides and train it again."
+										? review
+											? `Line done. ${returnLabel(review.intervalDays)}`
+											: "This line is done. Start the next one, or switch sides and train it again."
 										: expected
 											? "The book move is marked on the board. Retry it, or move on."
 											: "Find the book move. A wrong move stays on the board for another try."}
@@ -617,6 +712,7 @@ export function BookOpeningTrainer() {
 						)}
 
 						{message && <Message kind="info">{message}</Message>}
+						{reviewError && <Message kind="err">{reviewError}</Message>}
 					</PanelBody>
 				</Panel>
 
@@ -660,7 +756,10 @@ export function BookOpeningTrainer() {
 											<li key={row.id}>
 												<button
 													type="button"
-													onClick={() => setSelected(row)}
+													onClick={() => {
+													endPass(false);
+													setSelected(row);
+												}}
 													aria-label={`Train ${row.name} again`}
 													className="flex w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none"
 												>

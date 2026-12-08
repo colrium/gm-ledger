@@ -2321,3 +2321,146 @@ constant is no longer a default used once next to hardcoded `1` / `0.5` values,
 and the button label is derived as `{speed}x`. The derived `stepMs` went away in
 favour of `STEP_MS / speed` in the timer effect. Behaviour is unchanged: the
 walkthrough tests pass as written.
+
+---
+
+## Milestone 38: Training: the review queue
+
+Practised lines only live in "Your practice", a list of the last eight with no
+notion of what needs revisiting. This adds a review queue fed by the schedule
+the backend keeps, so `/training` can answer "what should I drill now" instead
+of offering a random line every time.
+
+**Approach**: the client renders due lines; it never computes a due date or an
+interval. `lib/trainingApi.ts` gains `queue()` over
+`GET /api/training/book-openings/queue` (backend M39), typed as
+`ReviewQueueItem` (`id`, `eco`, `name`, `color`, `plies`, `yourMoves`,
+`dueAt`, `lastTrainedAt`, `reps`, `lapses`, `lastOutcome`). A `ReviewQueue`
+panel sits above the Book openings panel. Each row is a start button naming the
+line, its ECO, the colour it was trained as and when it fell due ("due 3 days
+ago", "never reviewed"); starting one sets the trainer's colour to the row's
+colour and loads that line through `next?openingId=`, skipping the walkthrough,
+because a review is recall rather than a lesson. The panel has three states:
+rows, "nothing due" with the next return date from `nextDueAt`, and a failed
+load with a Retry. Dates are rendered from the server's ISO string; a null
+`dueAt` reads "never reviewed", never "due today".
+
+- [x] `trainingApi.queue()` plus the response types.
+- [x] `components/Training/ReviewQueue.tsx`: due rows with colour and relative
+      due time, empty state naming `nextDueAt`, Retry on failure.
+- [x] Trainer integration: a queue row sets `color` and `selected` and opens
+      the drill directly; a picker choice still walks the line first.
+- [x] Tests: rows render in the order received, overdue text, empty state
+      shows the next due date, starting a row loads that line as its own
+      colour without the walkthrough, a failed load offers Retry.
+- [x] Checks: `npx tsc --noEmit`, eslint, targeted vitest, `next build`.
+
+**Acceptance**: `/training` lists only practised lines that are due, each in
+the colour it was trained as, one click starts drilling that line, and with
+nothing due the panel says when the next line returns.
+
+**Notes** (2026-12-08): planned and implemented the same day; the planning note
+is kept below because it explains the design. The queue shows both colours
+rather than following the trainer's colour toggle: a line trained as Black is a
+Black review, so starting a row moves the toggle to match instead of the queue
+filtering itself away. No review wizard in this milestone: one row, one line,
+so the smallest change that makes the queue usable ships first and the
+back-to-back flow rides on M39. A row the server reports with a colour the line
+cannot be drilled in is a server bug, and the trainer's existing 400 path
+already says so.
+
+**Implementation** (2026-12-08): `trainingApi.queue()` returns `{ items, due,
+nextDueAt }` with `ReviewQueueItem` and `ReviewOutcome` types; dates stay ISO
+strings. `ReviewQueue.tsx` has three states (rows, empty with the next return
+date, error with Retry) and only uses dates the server sent: `dueLabel` reads a
+null date as "never reviewed" and counts whole days then hours, and the return
+date goes through a fixed en-GB `Intl.DateTimeFormat` so it does not shift by
+locale. Rows are keyed by `id:color`, show ECO, name, "White/Black · due N days
+ago" and the number of your moves, and clicking one calls `onStart`. The
+trainer's `startReview` takes the colour and the selected line from the row,
+closes the picker and the family, and clears `walkthrough`; the picker path is
+untouched and still opens the walkthrough first. The panel sits above Book
+openings in the right column. Load state is a `status` field set from the
+request callbacks only, because eslint's react-hooks rule rejects a synchronous
+`setState` in an effect; Retry sets loading and bumps a reload key. Nothing on
+the client computes an interval or a due date.
+
+No refresh after practice yet: this milestone loads the queue once per mount
+and M39 adds the post-review refresh. The intro line names both colours
+because the queue is not filtered by the trainer's toggle. Checks: `tsc` 0,
+eslint 0 on the touched files, `vitest app/components/Training` 28/28 (7 new
+ReviewQueue specs plus the trainer's review start), `next build` green. Not
+viewed in a browser: this milestone has no browser pass.
+
+---
+
+## Milestone 39: Finish a review and go to the next due line
+
+- [x] One review is posted per pass: when a line completes, and when the user
+      leaves a started review early (Next line, a colour switch, a picker
+      choice). A pass that is still running posts nothing.
+- [x] The client reports facts only (`wrong` moves in the pass, `completed`) to
+      `POST /api/training/book-openings/:id/review`; the server grades and
+      schedules (backend M38 and M39).
+- [x] After a pass the queue refreshes, the line's return appears in the
+      completion panel ("Back in 3 days."), and the primary action becomes
+      "Next due line" while another line is due.
+- [x] A failed review post leaves the board usable, shows the API message, and
+      does not post twice for the same pass.
+- [x] Tests: a clean completed pass posts one review and refreshes the queue; a
+      pass left after a wrong move posts `completed: false` with the miss
+      count; leaving mid-pass and returning does not double-post; a rejected
+      review keeps the completed panel usable.
+- [x] Checks: `npx tsc --noEmit`, eslint, targeted vitest, `next build`.
+- [x] Browser pass: drill two due lines back to back and watch the panel dates
+      change.
+
+**Acceptance**: every finished or abandoned pass updates that line's schedule
+exactly once, the completion panel says when the line comes back, and the
+trainer can work through the due queue without picking lines by hand.
+
+**Notes** (2026-12-08): planned and implemented the same day; the planning note
+is kept below because it explains the design. The wrong-move count is local
+to the pass because the stored counters are lifetime totals; the server clamps
+it to the line length and treats it as a report, not as the judge. A `posted`
+ref, not state, guards the double post, the same shape as the bot game's turn
+guard. Reviews started from the picker or "Your practice" post as well, so no
+line can be trained without entering the schedule. The completion panel keeps
+its existing "Book line complete." message and gains the return line under it;
+the queue, not the panel, decides what comes next.
+
+**Implementation** (2026-12-08): `trainingApi.review()` posts `{ color, wrong,
+completed }` and returns the card plus `intervalDays`. The trainer keeps the
+pass in a ref (`started`, `wrong`, `posted`): a pass starts on the first
+attempted move, and a wrong move alone counts because it does not advance the
+line; `endPass()` writes once from the drill and colour it captured. Completion
+calls it with `completed: true`; leaving through Next line, a colour switch, the
+picker, Random, a practice row or a queue row calls it with `completed: false`.
+`load()` resets the ref, so the next pass starts clean. A failed post shows the
+API message under the panel and leaves `posted` true, so the same pass is never
+sent twice. `ReviewQueue` gained `refreshKey`, bumped on every successful post,
+and `onQueue`, which feeds the trainer's "Next due line" action; that action
+skips the line already on the board, so the button only offers another due
+line. The completion line reads "Line done. Back tomorrow." or "Back in N
+days." from the returned interval, with the existing "Book line complete."
+message unchanged below it.
+
+Checks: `tsc` 0, eslint 0 on the touched files, `vitest
+app/components/Training` 34/34 (6 new trainer specs: completion post and
+return text, unfinished post with the miss count, no post without an attempt,
+no double post, rejected post keeps the panel usable, next due line), `next
+build` green.
+
+**Browser pass** (2026-12-08): local backend on 3001 and `next dev` on 3000.
+The repo `.env` points `NEXT_PUBLIC_BACKEND_URL` at the deployed API, which does
+not have the queue and review routes yet (it answered 404 for the queue and 401
+for the token), so the dev server was started with
+`NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:3001` for the pass; no env file was
+edited. As `dev`, the queue showed 2 lines due. "Next due line" loaded the
+French Defense: St. George Defense line as White, 6 book moves finished it, the
+panel said "Line done. Back tomorrow." and the queue dropped to 1. "Next due
+line" then loaded the King's Pawn Game: Tayler Opening, 4 moves finished it
+with the same line, and the queue became "Nothing due. The next line returns 9
+Dec 2026.". The primary action went back to "Next line", and Your practice
+moved to 23 moves and 2 lines done. Those dev drills now carry tomorrow due
+dates. The hosted app needs a backend deploy before these routes exist there.

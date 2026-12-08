@@ -381,11 +381,14 @@ model Opening {
 
 /// Per-user practice over one book opening, trained as either colour.
 /// Only the player's own moves are attempted; the opponent's book replies are
-/// applied by the server.
+/// applied by the server. White and Black are separate rows because the same
+/// line is a different recall task in each colour, with its own schedule.
 model OpeningDrill {
   id        String   @id @default(cuid())
   userId    String
   openingId String
+  /// The colour the player trained: "w" or "b".
+  color     String   @default("w")
   /// The player's own moves attempted in this line.
   attempts  Int      @default(0)
   correct   Int      @default(0)
@@ -393,13 +396,24 @@ model OpeningDrill {
   /// Lines finished through their last book ply.
   completed Int      @default(0)
   lastTrainedAt DateTime?
+  /// When the line is due again. Null means due (never reviewed).
+  dueAt        DateTime?
+  /// Days until `dueAt`, from the review ladder.
+  intervalDays Int      @default(0)
+  /// Consecutive clean passes, capped at the ladder length.
+  reps         Int      @default(0)
+  /// Passes left unfinished.
+  lapses       Int      @default(0)
+  /// "clean", "miss" or "unfinished" from the last review.
+  lastOutcome  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   opening Opening @relation(fields: [openingId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, openingId])
+  @@unique([userId, openingId, color])
+  @@index([userId, dueAt])
   @@index([userId, lastTrainedAt])
 }
 

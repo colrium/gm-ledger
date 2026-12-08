@@ -28,14 +28,37 @@ services:
             timeout: 5s
             retries: 10
 
+    # One-shot: migrate, then seed the dev/admin users, the 3,865 book
+    # openings and the committed puzzle sample. Upserts, so it is safe on
+    # every `up`; the API waits for it to finish.
+    seed:
+        container_name: gml-dev-seed
+        build:
+            context: .
+            target: build
+        depends_on:
+            db:
+                condition: service_healthy
+        environment:
+            DATABASE_URL: 'postgresql://${POSTGRES_USER:-gml}:${POSTGRES_PASSWORD:-gml}@db:5432/${POSTGRES_DB:-gml}?schema=public'
+        entrypoint:
+            [
+                'sh',
+                '-c',
+                'npx prisma migrate deploy && npx prisma db seed && npm run openings:import -- --seed && npm run puzzles:import -- --seed',
+            ]
+        deploy:
+            restart_policy:
+                condition: none
+
     api:
         build:
             context: .
             target: dev
         restart: unless-stopped
         depends_on:
-            db:
-                condition: service_healthy
+            seed:
+                condition: service_completed_successfully
         ports:
             - '${PORT:-3001}:3001'
         env_file:
@@ -47,7 +70,7 @@ services:
         volumes:
             - .:/app
             - /app/node_modules
-        command: sh -c "npx prisma migrate deploy && npm run start:dev"
+        command: npm run start:dev
 
 volumes:
     gml-dev-pgdata:

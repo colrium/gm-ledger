@@ -45,6 +45,30 @@ services:
             restart_policy:
                 condition: none
 
+    # One-shot: seed the dev/admin users, the 3,865 book openings and the
+    # committed puzzle sample. Upserts, so a restart is safe. The dev and admin
+    # logins use the documented default passwords, so rotate them after the
+    # first install (see the README Docker section).
+    seed:
+        container_name: gml-seed
+        build:
+            context: .
+            target: build
+        depends_on:
+            migrator:
+                condition: service_completed_successfully
+        environment:
+            DATABASE_URL: 'postgresql://${POSTGRES_USER:-gml}:${POSTGRES_PASSWORD:-gml}@${POSTGRES_HOST:-gml-db}:5432/${POSTGRES_DB:-gml}?schema=public'
+        entrypoint:
+            [
+                'sh',
+                '-c',
+                'npx prisma db seed && npm run openings:import -- --seed && npm run puzzles:import -- --seed',
+            ]
+        deploy:
+            restart_policy:
+                condition: none
+
     api:
         container_name: gml-api
         # Pinned base image: node:22-bookworm-slim (see Dockerfile). Tag the
@@ -54,7 +78,7 @@ services:
             target: runtime
         restart: unless-stopped
         depends_on:
-            migrator:
+            seed:
                 condition: service_completed_successfully
         ports:
             - '${PORT:-3001}:3001'

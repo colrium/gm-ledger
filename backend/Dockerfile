@@ -10,12 +10,17 @@ COPY prisma ./prisma
 RUN npm ci --omit=dev && npx prisma generate
 
 # ---- build: full install + NestJS build ----
+# The seed service runs from this stage, so it needs the same openssl the base
+# stage installs for Prisma's engine target.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY prisma ./prisma
 COPY src ./src
+# The one-shot seed service runs these, so they belong in the image.
+COPY scripts ./scripts
 COPY nest-cli.json tsconfig.json tsconfig.build.json ./
 RUN npx prisma generate && npm run build
 

@@ -12,6 +12,7 @@ import {
   BookOpeningFamilyQueryDto,
   BookOpeningListQueryDto,
   BookOpeningNextQueryDto,
+  BookOpeningReviewDto,
   BookOpeningWalkthroughQueryDto,
 } from './dto/training.dto';
 import type { AuthenticatedRequest } from '../auth/auth.guard';
@@ -68,6 +69,22 @@ export class TrainingController {
   }
 
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @Get('book-openings/queue')
+  @ApiOperation({
+    summary: 'Practised lines that are due for review',
+    description:
+      'Never-reviewed lines first, then the most overdue, each in the colour ' +
+      'it was practised as. `due` is the true count when the list is capped ' +
+      'at 20; `nextDueAt` is the earliest future due date, null when no line ' +
+      'is waiting.',
+  })
+  @ApiResponse({ status: 200, description: '{ items, due, nextDueAt }' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  queue(@Req() req: AuthenticatedRequest) {
+    return this.training.queue(req.user!.id);
+  }
+
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @Get('book-openings/walkthrough')
   @ApiOperation({
     summary: 'The variations to walk through before drilling',
@@ -104,6 +121,31 @@ export class TrainingController {
       color: dto.color,
       line: dto.line,
       move: dto.move,
+    });
+  }
+
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Post('book-openings/:id/review')
+  @ApiOperation({
+    summary: 'Store the schedule for one review pass',
+    description:
+      'Grades the whole pass, not one move: finished cleanly, finished with a ' +
+      'miss, or not finished. Returns the line card with its new due date and ' +
+      'interval so the client can say when the line returns.',
+  })
+  @ApiResponse({ status: 201, description: 'The line card with its new due date' })
+  @ApiResponse({ status: 400, description: 'No move for that colour', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'Opening not found', type: ErrorEnvelopeDto })
+  review(
+    @Param('id') id: string,
+    @Body() dto: BookOpeningReviewDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.training.review(req.user!.id, id, {
+      color: dto.color,
+      wrong: dto.wrong,
+      completed: dto.completed,
     });
   }
 

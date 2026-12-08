@@ -160,8 +160,8 @@ docker compose -f docker-compose.dev.yml up --build
 curl http://localhost:3001/api/health
 ```
 
-Postgres and the API start together, pending migrations run on start, and the
-source tree is bind-mounted with `npm run start:dev` for hot reload.
+Postgres and the API start together, the seed service below runs first, and
+the source tree is bind-mounted with `npm run start:dev` for hot reload.
 
 ### Production
 
@@ -171,8 +171,45 @@ docker compose -f docker-compose.prod.yml up -d --build
 curl http://localhost:3001/api/health
 ```
 
-A one-shot migrator runs `prisma migrate deploy` before the API starts, so the
-runtime image itself never needs Prisma CLI or network access.
+A one-shot migrator runs `prisma migrate deploy`, then the seed service runs,
+and only then the API starts, so the runtime image itself never needs Prisma
+CLI or network access.
+
+### Seeding a fresh install
+
+Both profiles run a one-shot `seed` service, and the API waits for it to
+finish. It applies pending migrations (in the dev profile; the production
+profile migrates in `migrator` first), then runs:
+
+| Step | What it adds |
+| ---- | ------------ |
+| `npx prisma db seed` | `dev` / `dev-password`, `admin` / `admin-password`, two sample games and the curated detection lines |
+| `npm run openings:import -- --seed` | the 3,865 book openings in `prisma/data/book-openings.tsv`, validated with chess.js, no network (3,891 `Opening` rows in total with the curated lines) |
+| `npm run puzzles:import -- --seed` | 303 puzzles from the committed `prisma/data/puzzles.csv` (a CC0 slice of the Lichess database), no network and no `zstd` |
+
+Every step upserts by its natural key, so the service is safe on each `up`
+and a restart only fills gaps. Without it a fresh database has empty
+`Opening` and `Puzzle` tables: `/training` reports that no book line is
+stored, and `/api/puzzles/next` answers `404 No puzzles available`.
+
+The production seed creates the same `dev` and `admin` logins that local
+development uses. Change both passwords, or delete `dev`, after the first
+install: the seed exists to make a fresh install usable, not to provision
+production accounts.
+
+The full Lichess puzzle export is about 310 MB and needs `zstd` plus network
+access, neither of which the images carry. Run the full import from a host
+that can reach the database, for example the dev profile's published Postgres
+port:
+
+```bash
+DATABASE_URL='postgresql://gml:gml@localhost:5433/gml?schema=public' \
+  npm run puzzles:import -- --limit 20000
+```
+
+`docker compose -f docker-compose.dev.yml logs seed` shows the seed output,
+and `docker compose -f docker-compose.dev.yml run --rm seed` re-runs it
+without starting the API.
 
 See `docs/backup-restore.md` (Postgres runbook) and `docs/load-sanity.md`
 (concurrency notes).
@@ -243,6 +280,8 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | GET    | `/api/training/book-openings/families` | Book lines grouped by name family or ECO (`color`, `by`) |
 | GET    | `/api/training/book-openings/next` | Next book line to train for a colour |
 | POST   | `/api/training/book-openings/:id/attempt` | Judge the clicked SAN move and store the attempt |
+| GET    | `/api/training/book-openings/queue` | Practised lines due for review (`items`, `due`, `nextDueAt`) |
+| POST   | `/api/training/book-openings/:id/review` | Grade one review pass and store its schedule |
 | GET    | `/api/training/book-openings/overview` | Stored attempts, accuracy and completed lines |
 | GET    | `/api/bots`               | Static bots, then the caller's and the shared `profile:<username>` bots |
 | POST   | `/api/bots/move`          | Bot reply to a FEN, with `source` for profile bots (60 req/min) |

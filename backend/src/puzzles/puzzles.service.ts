@@ -95,6 +95,8 @@ export interface PuzzleStats {
 
 /** An untouched session expires after two hours. */
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+/** Nearest puzzles loaded per side, and the window the pick rotates in. */
+const NEAREST_CANDIDATES = 5;
 const ELO_K = 32;
 
 type SessionRow = {
@@ -117,9 +119,10 @@ export class PuzzlesService {
   /**
    * Pick an unsolved puzzle for the player and open a solve session for it.
    * Any other ACTIVE session the player left behind is abandoned first, so
-   * only one solve is in flight at a time. Deterministic given the player's
-   * attempt count but rotates as they solve, so the same puzzle is not served
-   * twice in a row.
+   * only one solve is in flight at a time. The pick favours puzzles close to
+   * the player's puzzle rating, so a stronger player does not start at the
+   * easiest end of the table. Deterministic given the player's attempt count
+   * but rotates as they solve, so the same puzzle is not served twice in a row.
    */
   async next(
     userId: string,
@@ -134,19 +137,47 @@ export class PuzzlesService {
       distinct: ['puzzleId'],
     });
 
-    const rating: { gte?: number; lte?: number } = {};
-    if (query.minRating !== undefined) rating.gte = query.minRating;
-    if (query.maxRating !== undefined) rating.lte = query.maxRating;
-
-    const candidates = await this.prisma.puzzle.findMany({
-      where: {
-        id: { notIn: solved.map((row) => row.puzzleId) },
-        ...(Object.keys(rating).length > 0 ? { rating } : {}),
-        ...(query.theme ? { themes: { has: query.theme } } : {}),
-      },
-      orderBy: [{ rating: 'asc' }, { id: 'asc' }],
-      take: 20,
+    const player = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { puzzleRating: true },
     });
+    const target = player?.puzzleRating ?? 1200;
+
+    const base = {
+      id: { notIn: solved.map((row) => row.puzzleId) },
+      ...(query.theme ? { themes: { has: query.theme } } : {}),
+    };
+    const bounds = {
+      ...(query.minRating !== undefined ? { gte: query.minRating } : {}),
+      ...(query.maxRating !== undefined ? { lte: query.maxRating } : {}),
+    };
+    // Nearest unsolved puzzles on each side of the player's rating, so a
+    // stronger player is not sent to the easiest end of the table. Five per
+    // side contain the true nearest five after the merge, and an empty side
+    // needs no fallback.
+    const [higher, lower] = await Promise.all([
+      this.prisma.puzzle.findMany({
+        where: {
+          ...base,
+          rating: { ...bounds, gte: Math.max(target, query.minRating ?? target) },
+        },
+        orderBy: [{ rating: 'asc' }, { id: 'asc' }],
+        take: NEAREST_CANDIDATES,
+      }),
+      this.prisma.puzzle.findMany({
+        where: { ...base, rating: { ...bounds, lt: target } },
+        orderBy: [{ rating: 'desc' }, { id: 'asc' }],
+        take: NEAREST_CANDIDATES,
+      }),
+    ]);
+
+    const candidates = [...higher, ...lower]
+      .sort(
+        (a, b) =>
+          Math.abs(a.rating - target) - Math.abs(b.rating - target) ||
+          a.id.localeCompare(b.id),
+      )
+      .slice(0, NEAREST_CANDIDATES);
     if (candidates.length === 0) {
       throw new NotFoundException(
         query.theme

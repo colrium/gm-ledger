@@ -1,9 +1,53 @@
 import { PrismaClient } from '@prisma/client';
 import { Chess } from 'chess.js';
 import { OPENINGS_SEED } from '../src/openings/data/openings';
-import { hashPassword } from '../src/auth/password';
+import { hashPassword, verifyPassword } from '../src/auth/password';
 
 const prisma = new PrismaClient();
+
+/**
+ * Seed accounts. Development uses the documented logins. Production takes the
+ * passwords from SEED_DEV_PASSWORD / SEED_ADMIN_PASSWORD, skips an account
+ * whose password is not set, and disables the seeded dev account. An install
+ * seeded before this rule still holds a default hash, so the seed replaces a
+ * default password when the env password is given.
+ */
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const DEV_DEFAULT_PASSWORD = 'dev-password';
+const ADMIN_DEFAULT_PASSWORD = 'admin-password';
+const PASSWORD_MIN_LENGTH = 8;
+const DEV_EMAIL = 'dev@gml.local';
+const RETIRED_REASON = 'Seeded dev account retired in production';
+
+type SeedPassword = { password: string; fromEnv: boolean };
+
+/**
+ * Seed password for one account: the env value when set, the documented local
+ * default in development, and `null` (skip the account) in production.
+ */
+function seedPassword(
+  envName: 'SEED_DEV_PASSWORD' | 'SEED_ADMIN_PASSWORD',
+  devDefault: string,
+): SeedPassword | null {
+  const fromEnv = process.env[envName]?.trim();
+  if (fromEnv) {
+    if (fromEnv.length < PASSWORD_MIN_LENGTH) {
+      throw new Error(
+        `${envName} must be at least ${PASSWORD_MIN_LENGTH} characters.`,
+      );
+    }
+    return { password: fromEnv, fromEnv: true };
+  }
+  return IS_PRODUCTION ? null : { password: devDefault, fromEnv: false };
+}
+
+/** True when a stored hash is still the given documented default password. */
+function isDefaultPassword(
+  passwordHash: string | null | undefined,
+  defaultPassword: string,
+): boolean {
+  return verifyPassword(defaultPassword, passwordHash);
+}
 
 const SAMPLE_GAMES: { pgn: string; opening?: string }[] = [
   {
@@ -17,41 +61,45 @@ const SAMPLE_GAMES: { pgn: string; opening?: string }[] = [
 ];
 
 /**
- * Dev seed: user + platform account + sample games + opening lines.
- * The dev login is `dev` / `dev-password` (username/password auth).
+ * Create the dev account, or repair one that still has a default password.
+ * The account and its sample games are development conveniences, so a
+ * production install only gets it when SEED_DEV_PASSWORD is set.
  */
-async function main() {
-  const email = 'dev@gml.local';
-  const existing = await prisma.user.findUnique({ where: { email } });
+async function seedDevUser(seed: SeedPassword) {
+  const existing = await prisma.user.findUnique({ where: { email: DEV_EMAIL } });
+  // A hash that is still the dev default gets the env password; one the
+  // operator set is kept.
+  const replacement =
+    seed.fromEnv && isDefaultPassword(existing?.passwordHash, DEV_DEFAULT_PASSWORD)
+      ? seed.password
+      : null;
+
   const user = existing
     ? await prisma.user.update({
         where: { id: existing.id },
         data: {
-          username: existing.username ?? 'dev',
-          passwordHash: existing.passwordHash ?? hashPassword('dev-password'),
+          ...(replacement
+            ? { passwordHash: hashPassword(replacement), tokenVersion: { increment: 1 } }
+            : {}),
+          // Setting SEED_DEV_PASSWORD re-enables an account the production
+          // seed disabled, so clear the retirement marker with it.
+          disabled: false,
+          disabledReason: null,
+          disabledAt: null,
         },
       })
     : await prisma.user.create({
         data: {
-          email,
+          email: DEV_EMAIL,
           username: 'dev',
-          passwordHash: hashPassword('dev-password'),
+          passwordHash: hashPassword(seed.password),
           name: 'GML Dev',
         },
       });
 
-  // The admin login is how a local checkout reaches /api/admin/*.
-  await prisma.user.upsert({
-    where: { username: 'admin' },
-    create: {
-      username: 'admin',
-      email: 'admin@gml.local',
-      passwordHash: hashPassword('admin-password'),
-      name: 'GML Admin',
-      role: 'ADMIN',
-    },
-    update: { role: 'ADMIN' },
-  });
+  if (replacement) {
+    console.log('Replaced the default password on dev and ended its old sessions.');
+  }
 
   const account = await prisma.platformAccount.upsert({
     where: {
@@ -93,6 +141,106 @@ async function main() {
     });
   }
 
+  console.log(
+    `Seeded dev user ${user.username} (${user.email}) with ${SAMPLE_GAMES.length} games.`,
+  );
+}
+
+/**
+ * Production without SEED_DEV_PASSWORD: turn off the seeded dev account that
+ * an older install still has. The row and its games stay, login is refused,
+ * and setting SEED_DEV_PASSWORD re-enables it.
+ */
+async function retireDevUser() {
+  const existing = await prisma.user.findUnique({ where: { email: DEV_EMAIL } });
+  if (!existing) {
+    console.warn('Skipped the dev user and its sample games: SEED_DEV_PASSWORD is not set.');
+    return;
+  }
+  if (existing.disabled) {
+    console.warn('The seeded dev user is already disabled.');
+    return;
+  }
+  await prisma.user.update({
+    where: { id: existing.id },
+    data: {
+      disabled: true,
+      disabledReason: RETIRED_REASON,
+      disabledAt: new Date(),
+      tokenVersion: { increment: 1 },
+    },
+  });
+  console.warn(
+    'Disabled the seeded dev user. Set SEED_DEV_PASSWORD to keep it, or delete it in the admin panel.',
+  );
+}
+
+/**
+ * Admin login, how a deployment reaches /api/admin/*. Production creates it
+ * only when SEED_ADMIN_PASSWORD is set; an existing admin always keeps its
+ * role, and its default password is replaced when an env password is given.
+ */
+async function seedAdminUser(seed: SeedPassword | null) {
+  const existing = await prisma.user.findUnique({ where: { username: 'admin' } });
+  const password = seed?.fromEnv ? seed.password : null;
+
+  if (!existing) {
+    if (!seed) {
+      console.warn(
+        'Skipped the admin user: set SEED_ADMIN_PASSWORD before the first start to create it.',
+      );
+      return;
+    }
+    await prisma.user.create({
+      data: {
+        username: 'admin',
+        email: 'admin@gml.local',
+        passwordHash: hashPassword(seed.password),
+        name: 'GML Admin',
+        role: 'ADMIN',
+      },
+    });
+    console.log('Seeded admin user admin (role ADMIN).');
+    return;
+  }
+
+  const replacement =
+    password && isDefaultPassword(existing.passwordHash, ADMIN_DEFAULT_PASSWORD)
+      ? password
+      : null;
+  await prisma.user.update({
+    where: { id: existing.id },
+    data: {
+      role: 'ADMIN',
+      ...(replacement
+        ? { passwordHash: hashPassword(replacement), tokenVersion: { increment: 1 } }
+        : {}),
+    },
+  });
+
+  if (replacement) {
+    console.log('Replaced the default password on admin and ended its old sessions.');
+  } else if (isDefaultPassword(existing.passwordHash, ADMIN_DEFAULT_PASSWORD)) {
+    console.warn(
+      'The admin user still has a default password. Set SEED_ADMIN_PASSWORD and run the seed again to replace it.',
+    );
+  } else {
+    console.log('Kept the existing admin password.');
+  }
+}
+
+async function main() {
+  const devPassword = seedPassword('SEED_DEV_PASSWORD', DEV_DEFAULT_PASSWORD);
+  const adminPassword = seedPassword('SEED_ADMIN_PASSWORD', ADMIN_DEFAULT_PASSWORD);
+
+  if (devPassword) {
+    await seedDevUser(devPassword);
+  } else {
+    await retireDevUser();
+  }
+
+  await seedAdminUser(adminPassword);
+
   for (const line of OPENINGS_SEED) {
     const eco = line.eco ?? '';
     await prisma.opening.upsert({
@@ -103,11 +251,6 @@ async function main() {
       update: {},
     });
   }
-
-  console.log(
-    `Seeded dev user ${user.username} (${user.email}) with ${SAMPLE_GAMES.length} games.`,
-  );
-  console.log('Seeded admin user admin / admin-password (role ADMIN).');
 }
 
 main()

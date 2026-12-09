@@ -88,7 +88,9 @@ describe('PuzzlesService', () => {
     it('abandons the previous solve and opens a session for the served puzzle', async () => {
       const { service, prisma } = makeService();
       prisma.puzzleAttempt.findMany.mockResolvedValue([{ puzzleId: 'solved-1' }]);
-      prisma.puzzle.findMany.mockResolvedValue([puzzle(), puzzle({ id: 'p2' })]);
+      prisma.puzzle.findMany
+        .mockResolvedValueOnce([puzzle()])
+        .mockResolvedValueOnce([puzzle({ id: 'p2' })]);
       prisma.puzzleAttempt.count.mockResolvedValue(0);
       prisma.puzzleSolveSession.findMany.mockResolvedValue([
         { id: 'old', startedAt: new Date(STARTED_AT.getTime() - 1000) },
@@ -108,14 +110,27 @@ describe('PuzzlesService', () => {
       expect(prisma.puzzleSolveSession.create).toHaveBeenCalledWith({
         data: { userId: 'user-1', puzzleId: 'p1' },
       });
-      expect(prisma.puzzle.findMany).toHaveBeenCalledWith(
+      // Nearest puzzles on each side of the 1200 default rating.
+      expect(prisma.puzzle.findMany).toHaveBeenNthCalledWith(
+        1,
         expect.objectContaining({
           where: {
             id: { notIn: ['solved-1'] },
-            rating: { gte: 1000, lte: 1800 },
+            rating: { gte: 1200, lte: 1800 },
             themes: { has: 'fork' },
           },
-          take: 20,
+          orderBy: [{ rating: 'asc' }, { id: 'asc' }],
+        }),
+      );
+      expect(prisma.puzzle.findMany).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          where: {
+            id: { notIn: ['solved-1'] },
+            rating: { lt: 1200, gte: 1000, lte: 1800 },
+            themes: { has: 'fork' },
+          },
+          orderBy: [{ rating: 'desc' }, { id: 'asc' }],
         }),
       );
       expect(next.id).toBe('p1');
@@ -133,9 +148,28 @@ describe('PuzzlesService', () => {
       expect(next).not.toHaveProperty('solution');
     });
 
+    it('starts near the player rating, not at the lowest puzzle', async () => {
+      const { service, prisma } = makeService();
+      prisma.user.findUnique.mockResolvedValue({ puzzleRating: 1800 });
+      prisma.puzzle.findMany
+        .mockResolvedValueOnce([puzzle({ id: 'at-rating', rating: 1800 })])
+        .mockResolvedValueOnce([puzzle({ id: 'easy', rating: 1000 })]);
+      prisma.puzzleAttempt.count.mockResolvedValue(0);
+      prisma.puzzleSolveSession.create.mockResolvedValue(session({ puzzleId: 'at-rating' }));
+
+      const next = await service.next('user-1', {});
+
+      expect(next.id).toBe('at-rating');
+      expect(prisma.puzzleSolveSession.create).toHaveBeenCalledWith({
+        data: { userId: 'user-1', puzzleId: 'at-rating' },
+      });
+    });
+
     it('rotates among candidates as attempts accumulate', async () => {
       const { service, prisma } = makeService();
-      prisma.puzzle.findMany.mockResolvedValue([puzzle(), puzzle({ id: 'p2' })]);
+      prisma.puzzle.findMany
+        .mockResolvedValueOnce([puzzle()])
+        .mockResolvedValueOnce([puzzle({ id: 'p2' })]);
       prisma.puzzleAttempt.count.mockResolvedValue(1);
       prisma.puzzleSolveSession.create.mockResolvedValue(session({ puzzleId: 'p2' }));
 

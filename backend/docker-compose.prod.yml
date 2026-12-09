@@ -1,8 +1,9 @@
 name: gml-prod
 
-# Production profile: Postgres + one-shot migrator + API.
+# Production profile: Postgres + one-shot migrator + seed + API.
 # Usage:
-#   cp .env.example .env   # then set APP_SECRET + strong POSTGRES_PASSWORD
+#   cp .env.example .env   # then set APP_SECRET, strong POSTGRES_PASSWORD and
+#                          # SEED_ADMIN_PASSWORD (or no admin account is made)
 #   docker compose -f docker-compose.prod.yml up -d --build
 #   curl http://localhost:3001/api/health
 
@@ -45,10 +46,12 @@ services:
             restart_policy:
                 condition: none
 
-    # One-shot: seed the dev/admin users, the 3,865 book openings and the
-    # committed puzzle sample. Upserts, so a restart is safe. The dev and admin
-    # logins use the documented default passwords, so rotate them after the
-    # first install (see the README Docker section).
+    # One-shot: seed the admin user, the 3,865 book openings and the committed
+    # puzzle sample. Upserts, so a restart is safe. NODE_ENV=production makes
+    # the seed take passwords from SEED_ADMIN_PASSWORD / SEED_DEV_PASSWORD and
+    # skip an account without one, so no default password exists here. On an
+    # older install the same run replaces a remaining default password and
+    # disables the seeded `dev` account (see the README Docker section).
     seed:
         container_name: gml-seed
         build:
@@ -58,7 +61,10 @@ services:
             migrator:
                 condition: service_completed_successfully
         environment:
+            NODE_ENV: production
             DATABASE_URL: 'postgresql://${POSTGRES_USER:-gml}:${POSTGRES_PASSWORD:-gml}@${POSTGRES_HOST:-gml-db}:5432/${POSTGRES_DB:-gml}?schema=public'
+            SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+            SEED_DEV_PASSWORD: ${SEED_DEV_PASSWORD:-}
         entrypoint:
             [
                 'sh',

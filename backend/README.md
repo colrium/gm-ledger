@@ -56,6 +56,8 @@ npm run start:dev            # http://localhost:3001/api
 | `REGISTRATION_MODE` | `open`, or `invite` to require an admin-issued code | `open` |
 | `TOTP_SECRET_KEY` | AES-256-GCM key for stored 2FA secrets (required to enroll) | — |
 | `ADMIN_MFA_REQUIRED` | Refuse `/api/admin/*` for admins without 2FA | `false` |
+| `SEED_ADMIN_PASSWORD` | `admin` password for the seed (min 8 characters); replaces a default hash, and production skips the account when unset | `admin-password` in dev only |
+| `SEED_DEV_PASSWORD` | `dev` password for the seed (min 8 characters); replaces a default hash, and production disables the account when unset | `dev-password` in dev only |
 
 ## Auth
 
@@ -63,7 +65,7 @@ Accounts have a **username** and password. `POST /api/auth/register
 { username, password, email? }` creates one and returns a bearer token;
 `POST /api/auth/login { username, password }` signs in. Passwords are stored
 as salted scrypt hashes (`User.passwordHash`), never in plain text. `User.role`
-is `USER` or `ADMIN`: the seed creates `admin` / `admin-password`, and only an
+is `USER` or `ADMIN`: the seed creates `admin` (`admin-password` in dev, `SEED_ADMIN_PASSWORD` in production), and only an
 `ADMIN` may call `/api/admin/*` (a plain `USER` gets `403 Admins only.`).
 `User.disabled` locks an account without deleting it: the password is still
 checked first, then login answers `403`, and an old token answers `403` until
@@ -142,7 +144,9 @@ accounts exist. A nightly 4am job deletes rows untouched for 30 days.
 Login, register and recovery are capped at 10 requests per minute per
 route, in addition to the global limit.
 
-The seed creates `dev` / `dev-password`.
+The seed creates `dev`: `dev-password` in local dev, or `SEED_DEV_PASSWORD`
+when that is set. In production `dev` exists only when `SEED_DEV_PASSWORD` is
+set.
 
 ## Docker
 
@@ -166,7 +170,7 @@ the source tree is bind-mounted with `npm run start:dev` for hot reload.
 ### Production
 
 ```bash
-cp .env.example .env   # set APP_SECRET + POSTGRES_PASSWORD
+cp .env.example .env   # set APP_SECRET, POSTGRES_PASSWORD, SEED_ADMIN_PASSWORD
 docker compose -f docker-compose.prod.yml up -d --build
 curl http://localhost:3001/api/health
 ```
@@ -183,7 +187,7 @@ profile migrates in `migrator` first), then runs:
 
 | Step | What it adds |
 | ---- | ------------ |
-| `npx prisma db seed` | `dev` / `dev-password`, `admin` / `admin-password`, two sample games and the curated detection lines |
+| `npx prisma db seed` | the `admin` user, the `dev` user and its two sample games (development), and the curated detection lines. Production uses `SEED_ADMIN_PASSWORD` / `SEED_DEV_PASSWORD` |
 | `npm run openings:import -- --seed` | the 3,865 book openings in `prisma/data/book-openings.tsv`, validated with chess.js, no network (3,891 `Opening` rows in total with the curated lines) |
 | `npm run puzzles:import -- --seed` | 303 puzzles from the committed `prisma/data/puzzles.csv` (a CC0 slice of the Lichess database), no network and no `zstd` |
 
@@ -192,10 +196,44 @@ and a restart only fills gaps. Without it a fresh database has empty
 `Opening` and `Puzzle` tables: `/training` reports that no book line is
 stored, and `/api/puzzles/next` answers `404 No puzzles available`.
 
-The production seed creates the same `dev` and `admin` logins that local
-development uses. Change both passwords, or delete `dev`, after the first
-install: the seed exists to make a fresh install usable, not to provision
-production accounts.
+The production seed has no default passwords. Set `SEED_ADMIN_PASSWORD` in
+`.env` before the first `up --build`: the seed then creates `admin` with it,
+and without it no admin account is made and the seed logs a warning. `dev` and
+its two sample games are created only when `SEED_DEV_PASSWORD` is set.
+
+Both variables need at least 8 characters, because the API refuses shorter
+passwords. A value applies at first create, and also to an account that still
+has a documented default password (see the upgrade section below). The seed
+never changes a password you set yourself, and it prints no passwords.
+
+Development keeps the documented local logins (`dev` / `dev-password` and
+`admin` / `admin-password`), so a fresh checkout works without extra setup. To
+use other passwords in dev, set the same two variables in `.env`.
+
+### Upgrading an install seeded before the passwords moved to env
+
+An older install already has `admin` / `admin-password` and `dev` /
+`dev-password`. The seed repairs those accounts on its next run, so no manual
+`psql` step is needed:
+
+1. Add `SEED_ADMIN_PASSWORD` to `.env` (at least 8 characters). Add
+   `SEED_DEV_PASSWORD` only if you want the seeded `dev` account to stay
+   usable.
+2. Run `docker compose -f docker-compose.prod.yml up -d --build`. The seed
+   service runs before the API starts.
+
+On that run:
+
+| Account | What the seed does |
+| ------- | ------------------ |
+| `admin` | If its hash is still `admin-password`, replaces it with `SEED_ADMIN_PASSWORD` and ends its old sessions. A password you already changed is left alone. |
+| `dev` | Disables the account and ends its sessions, unless `SEED_DEV_PASSWORD` is set. The row and its two sample games stay; set `SEED_DEV_PASSWORD` and run the seed again to re-enable it, or delete it in the admin panel. |
+
+A disabled account still answers `403 This account has been disabled: Seeded
+dev account retired in production.` on login, while an archived account answers
+`403 This account has been deleted.`. Check the result with
+`docker compose -f docker-compose.prod.yml logs seed`: it prints whether it
+replaced a default password, kept one, or disabled `dev`.
 
 The full Lichess puzzle export is about 310 MB and needs `zstd` plus network
 access, neither of which the images carry. Run the full import from a host

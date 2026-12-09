@@ -30,7 +30,9 @@ services:
 
     # One-shot: migrate, then seed the dev/admin users, the 3,865 book
     # openings and the committed puzzle sample. Upserts, so it is safe on
-    # every `up`; the API waits for it to finish.
+    # every `up`; the API waits for it to finish. NODE_ENV is not production
+    # here, so the documented local logins apply: `dev` / `dev-password` and
+    # `admin` / `admin-password`.
     seed:
         container_name: gml-dev-seed
         build:

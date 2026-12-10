@@ -1,6 +1,6 @@
 ---
-name: GML — Grand Master Ledger
-description: A dark analysis instrument for reading your own games move by move.
+name: GML, Grand Master Ledger
+description: A dark analysis instrument finished like a well-made object. Same palette, new material.
 colors:
   canvas: "#0b0d10"
   panel: "#12151a"
@@ -38,397 +38,414 @@ colors:
   light-mistake: "#b4521b"
   light-blunder: "#b32d26"
 typography:
-  display:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "15px"
-    fontWeight: 600
-    lineHeight: 1.55
-    letterSpacing: "-0.01em"
-  headline:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "14px"
-    fontWeight: 600
-    lineHeight: 1.55
-  body:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "14px"
-    fontWeight: 400
-    lineHeight: 1.55
-  label:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "11px"
-    fontWeight: 600
-    lineHeight: 1.4
-    letterSpacing: "0.09em"
-  data:
-    fontFamily: "Geist Mono, ui-monospace, monospace"
-    fontSize: "13px"
-    fontWeight: 400
-    lineHeight: 1.4
-    letterSpacing: "-0.01em"
-    fontFeature: '"tnum" 1, "zero" 1'
+  note: "Font families are slots (--font-sans, --font-mono). Do not install, add or swap fonts. The owner supplies the final families. Until then the current families stay."
+  page-title: { fontSize: "24px", fontWeight: 600, lineHeight: 1.2, letterSpacing: "-0.02em" }
+  headline: { fontSize: "16px", fontWeight: 600, lineHeight: 1.4, letterSpacing: "-0.01em" }
+  title: { fontSize: "13px", fontWeight: 500, lineHeight: 1.5 }
+  body: { fontSize: "14px", fontWeight: 400, lineHeight: 1.55 }
+  label: { fontSize: "11px", fontWeight: 600, lineHeight: 1.4, letterSpacing: "0.09em" }
+  data: { fontSize: "13px", fontWeight: 400, lineHeight: 1.4, fontFeature: '"tnum" 1, "zero" 1' }
+  figure-m: { fontSize: "32px", fontWeight: 500, lineHeight: 1, letterSpacing: "-0.03em", fontFeature: '"tnum" 1' }
+  figure-l: { fontSize: "56px", fontWeight: 500, lineHeight: 1, letterSpacing: "-0.04em", fontFeature: '"tnum" 1' }
+  figure-xl: { fontSize: "88px", fontWeight: 400, lineHeight: 0.95, letterSpacing: "-0.05em", fontFeature: '"tnum" 1' }
 rounded:
-  control: "3px"
-  panel: "4px"
-  tight: "2px"
+  tight: "3px"
+  control: "6px"
+  panel: "10px"
+  surface: "14px"
+  board: "0px"
 spacing:
   base: "4px"
-  rhythm: "24px"
-  gutter: "24px"
-  panel-padding: "16px"
-components:
-  button-primary:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.inset}"
-    rounded: "{rounded.control}"
-    padding: "8px 12px"
-    typography: "13px 500"
-  button-secondary:
-    backgroundColor: "{colors.raised}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "8px 12px"
-  button-ghost:
-    backgroundColor: "transparent"
-    textColor: "{colors.muted}"
-    rounded: "{rounded.control}"
-    padding: "8px 12px"
-  input:
-    backgroundColor: "{colors.inset}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "8px 10px"
-    typography: "13px 400"
-  panel:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.panel}"
-    padding: "16px"
-  nav-item-active:
-    backgroundColor: "{colors.raised}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "8px 10px"
-  badge-sample:
-    backgroundColor: "transparent"
-    textColor: "{colors.inaccuracy}"
-    rounded: "{rounded.tight}"
-    typography: "10px 600 0.08em"
+  rhythm: "32px"
+  gutter: "32px"
+  panel-padding: "20px"
+motion:
+  ease-out: "cubic-bezier(0.2, 0, 0, 1)"
+  ease-spring: "linear(0, 0.42 12%, 0.82 26%, 1.04 40%, 1.02 55%, 1 70%, 1)"
+  fast: "120ms"
+  base: "200ms"
+  slow: "320ms"
+  draw: "560ms"
 ---
 
-# Design System: GML — Grand Master Ledger
+# Design System: GML, Grand Master Ledger
 
 ## Overview
 
-**Creative North Star: "The Analysis Bench"**
+**Creative North Star: "The Night Scorebook"**
 
-Where instruments are laid out and read. The bench metaphor fixes everything
-else: tools have fixed places, each one answers a question, and the person at
-the bench is reading an instrument rather than being performed to. GML's whole
-product thesis is that the engine is the referee, so the interface never
-adopts a voice of its own — it reports, ranks, and hands back the next thing to
-work on.
+A tournament scorebook read under a desk lamp, after the room has emptied.
+Heavy paper, ruled columns, a pen that never skips a number. The product is
+still an instrument and the engine is still the referee, but the instrument is
+now a made object: milled edges, ruled lines, lamplight falling across the
+table, numerals set large enough to feel like decisions.
 
-Density is the load-bearing decision. A study session is long and mostly
-reading, so screen time is treated as valuable: 14px body on a 4px rhythm, a
-72px nav rail of six labelled routes, a 56px status bar, and a board stage that
-takes 720px before any panel gets a share. Nothing is padded out to look
-considered. Panels are flat rectangles divided by 1px seams; there is no
-shadow anywhere in the product, and no gradient except the area fill under a
-data line.
+**What changes and what does not**
 
-The world is deliberately the category standard, played straight rather than
-costumed. This is a committed choice, not a failure of nerve: the arrangement —
-board with eval rail hard against it, panel column to the right — is the one
-every chess player already knows how to read, and the craft bar is Lichess's
-analysis density, Chess.com's state care, and SCID's refusal to hide a number.
-What is refused is the timid version of that arrangement: soft cards,
-decorative headers, a board floating in whitespace, a kicker above every
-heading.
+- **Locked, never touched:** every colour token in the front matter, both
+  themes, the severity ramp, the board square colours, the chess piece icon
+  font, MDI as the only icon set, the information architecture and routes.
+- **Locked, owner decides:** font families. Typography here is defined by role,
+  size, weight and tracking only. No font is added, swapped or imported by any
+  milestone. Components read `--font-sans` and `--font-mono`.
+- **Superseded from the previous "Analysis Bench" document:** the ban on
+  shadows, gradients and glass, the 3 to 4px radii, the 15px type ceiling, the
+  "category standard played straight" finish, the 24px rhythm and the 216px
+  rail. Those are replaced by the rules below. The arrangement (board, eval
+  rail, panel column) stays. Frontend M40 radii (20, 16, 12) are also
+  superseded by the concentric scale below.
 
-**Key Characteristics:**
-
-- Four-step near-black ground graded with 1px seams, never shadow.
-- Exactly one cool accent, reserved for selection, focus, and the primary action.
-- Severity is the only saturated colour, and it means the same thing everywhere.
-- Every number is tabular monospace: evaluations, clocks, counts, coordinates.
-- Section labels are small tracked caps standing alone at the top of a panel.
-- Both themes are first-class; light is a designed second theme, not an inversion.
-- Synthetic data is always labelled, never passed off as a player's record.
+**The premium thesis.** Without new colours or new fonts, quality has to come
+from five things the eye reads before it reads any word: material (how a
+surface catches light), structure (rules, margins, proportion), scale contrast
+(a few very large numerals against very quiet text), motion (physical, short,
+purposeful) and restraint (empty space that is clearly chosen). Premium here
+means fewer, better-made things. It never means more effects.
 
 ## Colors
 
-A near-neutral, cool ground graded in four steps, with one accent and a
-six-step severity ramp carrying all the chroma. Colour is never decorative
-here: if a pixel is saturated, it is reporting something.
+No colour changes. Do not edit, add, rename or retune any value in the front
+matter. Components never contain a hex literal, they read tokens.
 
-### Primary
-
-- **Signal Blue** (`#4c8dff`, light `#1f63d6`): selection, focus rings, the
-  single primary action per screen, the board's last-move highlight, the
-  eval graph's line, and the active nav item. Its rarity is the point — on any
-  screen it should occupy well under 10% of the area.
-- **Signal Blue Hover** (`#6ba1ff`, light `#1a55bc`): hover state only.
-
-### Tertiary — the severity ramp
-
-This is the only other saturated colour in the product, and it is never
-decorative. It is used identically in the eval rail's move marks, the move
-list, the eval graph markers, pattern rows, and badges, so a "mistake" looks
-the same everywhere it appears.
-
-- **Best** (`#3fb27f`, light `#1f7a55`) — under 10cp lost.
-- **Excellent** (`#7cb342`, light `#4c7a1e`) — under 25cp.
-- **Good** (`#b9a73b`, light `#8a7a12`) — under 50cp.
-- **Inaccuracy** (`#d99a2b`, light `#a96708`) — under 100cp.
-- **Mistake** (`#e2712e`, light `#b4521b`) — under 250cp.
-- **Blunder** (`#dc4b41`, light `#b32d26`) — 250cp or more.
-
-Thresholds live in one place (`app/lib/severity.ts`) and both the move list and
-the panel classify from it, so a verdict can never disagree with itself.
-
-### Neutral
-
-Dark is normative; light is a designed second theme with its own values, not a
-filter.
-
-- **Bench Dark** (`#0b0d10`) — the page canvas.
-- **Panel** (`#12151a`) — every raised surface: nav rail, status bar, panels.
-- **Raised** (`#191d25`) — hover fills, active nav, inset controls' ground.
-- **Inset** (`#08090c`) — wells that hold data: the move list, textareas, inputs.
-- **Seam** (`#232a33`) — the 1px divider doing all the separating.
-- **Seam Strong** (`#303845`) — control borders, scrollbar thumbs, emphasis seams.
-- **Ink** (`#e7eaef`) — primary text.
-- **Muted** (`#9ba5b2`) — secondary prose.
-- **Dim** (`#848f9c`) — labels, coordinates, disabled text.
-- **Board Light / Dark** (`#c3c8d0` / `#8a93a1`, light `#edeff2` / `#9aa3af`) —
-  near-monochrome squares so the pieces and the last-move mark read first.
+- **Derived tints are allowed** and are the only new colour work: a token mixed
+  with transparency or with another existing token, for example
+  `color-mix(in oklab, var(--accent) 12%, transparent)`. No new hue enters.
+- Black and white at low alpha are neutral light and shade, used only inside the
+  elevation and grain tokens below.
+- A CI test snapshots the colour tokens in both themes. A milestone that
+  changes the snapshot fails its gate.
 
 ### Named Rules
 
-**The One Accent Rule.** Signal Blue is reserved for selection, focus, the one
-primary action, and data marks. If a screen has two blue primary actions, one
-of them is not primary.
+**The One Accent Rule.** Signal Blue marks selection, focus, the one primary
+action per screen and data marks. Unchanged.
 
-**The Severity Means It Rule.** A severity colour never decorates. It appears
-only where a centipawn loss is being reported, and it is the same hue for the
-same threshold on every surface and in both themes.
+**The Severity Means It Rule.** Severity colours report centipawn loss and
+nothing else. Win/loss results, rating deltas, streaks and progress are never
+severity coloured. Use ink, dim, fill and outline instead.
 
-**The Labelled Sample Rule.** Synthetic figures may be rendered at full
-fidelity, but only behind a `SAMPLE` badge and honest copy saying what they
-are. If a number could be mistaken for a real player's record, it must not ship
-without the label.
+**The Labelled Sample Rule.** Unchanged. Synthetic data wears a `Sample` badge.
+
+## Material (the new core)
+
+Surfaces are plates, not boxes. A plate has an edge that catches light, a body
+that is slightly lit from above, and a quiet contact with what is under it.
+All of it is tonal and uses the existing greys.
+
+### Elevation tokens
+
+Define once in `globals.css`, per theme. Never write ad hoc shadows.
+
+| Token | Use | Dark value |
+| --- | --- | --- |
+| `--lift-0` | flat wells, inset data areas | `inset 0 1px 2px rgb(0 0 0 / 0.5)` |
+| `--lift-1` | resting plates, panels | `inset 0 1px 0 rgb(255 255 255 / 0.035), 0 0 0 1px var(--seam)` |
+| `--lift-2` | hover, active plates, menus rows | `inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px var(--seam-strong)` |
+| `--float` | popover, dialog, sheet, palette | `inset 0 1px 0 rgb(255 255 255 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.65), 0 0 0 1px var(--seam-strong)` |
+| `--mount` | the board mount only | `0 28px 56px -28px rgb(0 0 0 / 0.75), 0 0 0 1px var(--seam-strong), inset 0 1px 0 rgb(255 255 255 / 0.05)` |
+
+Light theme inverts the lighting model, it does not copy it: the top highlight
+becomes `inset 0 1px 0 rgb(255 255 255 / 0.9)`, shadows use
+`rgb(20 24 29 / 0.06 to 0.16)`, and seams carry more of the separation. Test
+every plate in both themes side by side.
+
+### Plate body
+
+A plate body is the surface token with a barely visible vertical sheen:
+`linear-gradient(180deg, color-mix(in oklab, var(--panel) 96%, white) , var(--panel) 38%)`
+in dark, and the mirror with black in light. The sheen is at most 4% and must not
+be noticeable as a gradient. If you can name the gradient, it is too strong.
+
+### Lamplight
+
+The canvas carries one broad, soft pool of light high on the page:
+`radial-gradient(120% 55% at 50% -12%, color-mix(in oklab, var(--panel) 80%, white 6%), transparent 70%)`.
+One lamp, fixed to the viewport top, never moving with the cursor and never
+tinted. It is why the dark theme reads as a lit table and not a void.
+
+### Grain
+
+A static noise tile at 2.5% opacity (dark) and 3.5% (light), `mix-blend-mode:
+overlay`, fixed, `pointer-events: none`, applied once on `body::after`. It
+breaks the flat digital look and kills banding in the lamplight. The tile is a
+generated data URI in CSS (it is a texture, not an icon). Hidden when
+`prefers-contrast: more`.
+
+### Shapes
+
+Concentric radii. `tight` 3px (badges, kbd), `control` 6px (buttons, inputs,
+tabs), `panel` 10px, `surface` 14px (dialogs, the page-level mount). Inner
+radius equals outer radius minus the padding between them, never a repeated
+value. The board is square, 0px, always. Nothing is a pill except the
+segmented-ticks progress track. Avatars and dots are circles.
 
 ## Typography
 
-**Display Font:** Geist Sans (with `ui-sans-serif, system-ui, sans-serif`)
-**Body Font:** Geist Sans (with `ui-sans-serif, system-ui, sans-serif`)
-**Label/Mono Font:** Geist Mono (with `ui-monospace, monospace`)
+Fonts are not part of this brief. Use `font-family: var(--font-sans)` and
+`var(--font-mono)` everywhere and do not import, install or reference any font
+package.
 
-**Character:** A workhorse sans carries every word; a monospace carries every
-number. The split is functional, not stylistic — prose is read, data is
-compared, and the two are never set in each other's voice. The scale is
-deliberately narrow, topping out at 15px: this is an instrument read at a desk,
-not a poster.
+The system is a scale with a very wide gap between quiet and loud:
 
-### Hierarchy
-
-- **Display** (600, 15px, 1.55, -0.01em): page titles and the wordmark only.
-- **Headline** (600, 14px, 1.55): the title inside a panel header.
-- **Title** (500, 13px, 1.55): move labels, goal titles, table emphasis.
-- **Body** (400, 14px, 1.55): all prose. Hold the measure at 65–75ch; empty
-  states cap at 52ch.
-- **Label** (600, 11px, 0.09em, uppercase): `.panel-label` — section labels that
-  stand alone at the top of a panel. Never a kicker above a heading.
-- **Data** (400, 13px, -0.01em, `tnum`): every evaluation, clock, count, ply,
-  date, and coordinate. Tabular figures are forced on `.font-mono`, `kbd`,
-  `code`, and `time` so columns of numbers never jitter.
+- **page-title** 24px, one per page, followed by a ledger rule.
+- **headline** 16px, panel titles.
+- **title** 13px/500, row emphasis. **body** 14px. **data** 13px, tabular.
+- **label** 11px tracked caps, stands alone at the top of a region.
+- **figure-m / l / xl** 32 / 56 / 88px, tabular, tight tracking, sans or mono
+  according to the chosen font's numerals. Reserved for the one to three
+  numbers that matter on a screen. Figures carry their unit in a smaller,
+  `--dim` span at 40% of the figure size, baseline aligned.
 
 ### Named Rules
 
-**The Numbers Rule.** Any value a player might compare against another value is
-set in tabular monospace, always. A rating in a sans face next to a graph in a
-mono face is a bug.
+**The Numbers Rule.** Every comparable number is tabular. Unchanged.
 
-**The Label Stands Alone Rule.** Small tracked caps label a region from inside
-it, at the top of the panel. They are never an eyebrow above a heading — the
-heading carries its own weight.
+**The Gap Rule.** On each screen, the largest figure is at least four times the
+size of the body text and at most two figures exceed 32px. If everything is
+big, nothing is.
+
+**The Label Stands Alone Rule.** Unchanged. No kicker above a heading.
 
 ## Layout
 
-A two-column instrument: a fixed 216px nav rail, then a working column that
-owns the remaining width. The status bar (56px) sits above the content inside
-that column, never beside the rail.
+- **Nav rail:** 232px, with a collapsed 64px icon rail that the user can toggle
+  and that persists. Active item has a 2px accent edge on the inside left, an
+  `--lift-1` plate and an accent icon. Wordmark sits above a double rule.
+- **Status bar:** 56px, sticky, the only place `backdrop-blur-sm` is allowed.
+- **Rhythm:** 32px between regions, 20px inside plates, 12px between rows in a
+  plate. Space above a heading exceeds the space below it.
+- **Measures:** 1240px content pages, 1400px Analyze, 840px Settings.
+- **Asymmetry is the default.** Lead region at 7 of 12 columns, supporting
+  region at 5. Equal columns are used only for genuinely equal things.
+- **Board gets the width first.** Unchanged. Below `lg` the rail becomes a
+  bottom tab bar; below `sm` the plates go edge to edge with seams only.
 
-The analysis screen splits the working column into a 720px board stage — eval
-rail flush left of the board, coordinates on both edges — and a panel column
-that takes the rest (≈380–430px at 1440). Below the fold, coaching goals and
-patterns run two-up under a hairline rule. The board always receives width
-first; panels collapse beneath it rather than competing.
+## Signature Moves
 
-Content pages use one centred measure: 1180px for Dashboard, Library, and
-Progress, 1320px for Analyze, 820px for Settings, with 24px gutters.
+These are what make GML recognisable. Each has a component, a single owner and
+a test. Use them everywhere they apply and nowhere else.
 
-Breakpoints: `sm` 640px, `lg` 1024px, `xl` 1280px. Below `lg` the nav rail
-becomes a fixed bottom tab bar (56px, six columns) so the board keeps the full
-width; `main` reserves 80px of bottom padding for it. The eval rail becomes a
-horizontal strip above the board between `sm` and `lg`.
-
-Spacing is a 4px base with a 24px rhythm between panels and 16px inside them.
-More space above a heading than below it.
-
-**The Board Gets The Width Rule.** When width is scarce the board keeps it and
-the panels stack. Never the reverse — the board is the product.
-
-## Elevation & Depth
-
-No shadows. This system uses tonal layering and 1px seams only. Depth is
-conveyed by stepping the ground (`canvas` → `panel` → `raised` → `inset`) and by
-a hairline seam at every boundary. The single exception is the area fill under
-the progress and eval graph lines, which is a data encoding rather than
-decoration.
-
-The one soft treatment is `backdrop-blur-sm` on the sticky status bar and the
-mobile tab bar, where content genuinely passes underneath and legibility
-requires it.
-
-### Named Rules
-
-**The Seam Rule.** Separation is a 1px line in `--seam`, never a shadow. A
-shadow means a surface is floating; nothing in this product floats.
-
-**The Flat-By-Default Rule.** If a surface needs to read as raised at rest, it
-takes a ground step, not a shadow. Shadows are not available.
-
-## Shapes
-
-Corners are barely rounded — 3px on controls, 4px on panels, 2px on tight
-elements like badges and kbd. Nothing is pill-shaped, nothing is fully square.
-The form is rectangular and instrument-like; the board itself is the only
-perfectly square object in the product.
-
-Borders are 1px and functional: `--seam` for structure, `--seam-strong` for
-control edges. Dashed borders (`border-dashed border-seam`) are reserved for
-exactly one meaning: a state with nothing in it — empty lists, empty
-evaluations, unloaded archives.
-
-Radii never scale with size. A 56px button and a 28px button share the same
-3px.
+1. **Ledger rule.** Under every page title: a 1px `--seam-strong` line, a 3px
+   gap, a 1px `--seam` line. On page load the rule draws left to right in
+   560ms. Section breaks inside a page use a single seam, never the double.
+2. **Leader rows.** Label and value joined by a dotted leader in `--seam`, value
+   right aligned in tabular type. Used for stat lists, goals, settings summaries
+   and repertoire nodes. This is the ledger voice and replaces most small stat
+   tiles.
+3. **The Figure.** One hero numeral per region, large, with unit, a caption in
+   label style and an optional sparkline beneath. Numbers roll like an
+   odometer when they change (digit columns translate on the compositor).
+4. **The Mount.** The board sits on a mounted plate: 14px surface radius,
+   `--mount` elevation, 20px of mat in `--panel`, coordinates etched into the
+   mat (not drawn on the squares), the eval rail forming the mat's left edge.
+   The board squares stay exactly as they are. Pieces stay exactly as they are.
+5. **Scoresheet.** The move list is a ruled sheet: move numbers in the margin
+   column, white and black columns, a hairline under every row pair, the
+   current half-move on an accent ground. Severity shows as a 2px bar on the
+   left edge of the half-move cell, not a coloured dot.
+6. **Index tabs.** Tabs are underline tabs with a 2px accent bar that slides
+   between items (shared layout animation). No pill tabs, no segmented gloss.
+7. **Severity spine.** In any chronological list (key moments, game history),
+   a 1px vertical spine runs down the left with a severity tick per entry.
+8. **Result notation.** Game results are small square notation marks, not
+   coloured chips: win is a filled ink square with inset ink, draw is a half
+   fill, loss is an outline. No red or green.
+9. **Stacked queue.** Review shows due cards as a stack: up to two lower plates
+   peek 6px and 12px beneath the current card with decreasing opacity.
+10. **Direct labelling.** Charts label lines at their right end, not in legends.
+    The readout for the hovered point lives in a fixed mono strip at the chart
+    header, not a floating tooltip.
 
 ## Components
 
+Built on shadcn/ui (Radix primitives) as source files in
+`app/components/ui/`, fully restyled to this document. A component that still
+looks like the shadcn default is not done.
+
 ### Buttons
 
-- **Shape:** barely rounded (3px), medium weight, 13px.
-- **Primary:** Signal Blue ground with near-black ink (`#08090c`) — one per
-  screen, the single next action.
-- **Secondary:** `--raised` ground, `--ink` text, 1px `--seam` border.
-- **Ghost:** transparent ground, `--muted` text, no border.
-- **Hover / Focus:** 160ms colour transition on
-  `cubic-bezier(0.2, 0, 0, 1)`; hover lifts to `--raised` or
-  `--accent-strong`. Focus is always a 2px Signal Blue outline at 2px offset,
-  never removed.
+- **Primary:** `--accent` ground, `--inset` ink, `--lift-2`, 6px radius, 13px/500.
+  Pressed state drops 1px and loses the highlight (it physically depresses).
+  One per screen.
+- **Secondary:** `--raised` plate with `--lift-1`. **Ghost:** transparent, `--muted`.
+- **Icon button:** 32px square, 6px radius, MDI icon at `0.9375rem`.
+- **Focus:** 2px accent outline, 2px offset, always visible.
+- **Loading:** the label stays, a 2px indeterminate rule runs along the bottom
+  edge. No spinners inside buttons.
 
-### Chips / Badges
+### Plates (panels)
 
-Small tracked caps (10px, 0.08em) on a `--seam` border, tinted to the severity
-they name. The `Sample` badge is always `--inaccuracy`, always present wherever
-synthetic data renders.
+`--panel` body, plate sheen, `--lift-1`, 10px radius, 20px padding. Header row
+holds a label or headline on the left and at most two controls on the right,
+above a single seam. A plate holds rows, not plates. Nesting is limited to one
+inset well (`--lift-0`) for data such as the move list.
 
-### Cards / Panels
+### Inputs
 
-- **Corner Style:** 4px.
-- **Background:** `--panel`, with `--raised` for hover fills and `--inset` for
-  wells holding data.
-- **Shadow Strategy:** none (see Elevation).
-- **Border:** 1px `--seam`; internal structure divided by `divide-seam`.
-- **Internal Padding:** 16px; 0 where a table or list runs edge to edge.
+`--inset` ground, `--lift-0`, 6px radius, 36px high. Placeholder `--dim`.
+Focus brings a 2px accent ring and the ground lifts one step. Mono for PGN,
+FEN and any numeric field.
 
-Nested cards are not a component. A panel holds rows, not more panels.
+### Badges
 
-### Inputs / Fields
+3px radius, 10px tracked caps, 1px border in the token they name. `Sample`
+stays `--inaccuracy`.
 
-1px `--seam` border on `--inset` ground, 3px radius, 13px. Placeholder text is
-`--dim`. The caret is Signal Blue. Focus is the standard 2px accent outline.
-Textareas are mono, because they hold PGN.
+### Menus, dialogs, sheets, palette
 
-### Navigation
+`--float`, 10px radius (dialog 14px), 8px inner padding, 160ms scale from 0.98
+and opacity from 0. A dialog dims the page with `--canvas` at 70% and no blur.
 
-216px rail on desktop: wordmark above a hairline, six labelled routes at
-13px/500 with a 17px line-icon, then the theme toggle pinned to the bottom
-behind a seam. The active route takes `--raised` ground with an accent icon.
-Below `lg` the rail becomes a fixed six-column bottom tab bar, icon over 10px
-label.
+### Tables
 
-Icons are authored SVG at one stroke weight (1.5–1.75) and one size per
-context. No icon font, no Unicode glyph standing in for an icon.
+Dense, 40px rows, seam under each row, sticky header that gains a seam shadow
+on scroll, row hover is `--raised`, selected row has a 2px accent left edge.
+Numeric columns right aligned and tabular. Empty tables show the skeleton of
+the table with an honest message in the first row.
 
-### Eval Rail
+### Skeletons
 
-An 18px vertical bar flush against the board's left edge, split by
-`--eval-white-scale`, with the number set in tabular mono riding the division.
-Clamped to ±8 pawns for display. Below `lg` the same markup becomes a 6px
-horizontal strip above the board.
+Skeletons copy the final layout exactly, in `--raised` at 60%, with a 1.6s
+opacity breathing animation. No travelling shimmer gradient.
 
-The two shares are full-bleed layers **scaled from their own edge** rather than
-sized to a percentage, so the division animates on the compositor. The height of
-this bar is the data encoding; redrawing it must not cost a layout pass on every
-ply. White's share is therefore white's share — `--eval-white-scale` scales the
-white layer up from the top, and black's is its complement from the bottom.
+### Empty, offline and failed states
 
-Its travel runs on the shared 160ms easing, so the marker moves with the move —
-this is the product's one authored motion moment, not a decorative effect.
+A dashed `--seam` outline plate that names the state, the cause and the one
+action. Dashed borders stay reserved for this.
 
-### Chessboard
+### Icons
 
-The sacred object. Near-monochrome squares, pieces from the
-`GLM-Piece-Icons-Default` icon font (a project rule: no SVG, PNG, or sprite
-piece sets), coordinates in `--dim` at the edges, last move marked in
-`--board-mark` at 30% with the arrow drawn in `--best`.
+MDI only via one wrapper component `UiIcon` (`@mdi/react`). Stroke-free filled
+glyphs, one size per context: 14px in dense rows, 16px in controls, 20px in nav.
+shadcn or Arc sources that import `lucide-react` are converted to `UiIcon` on
+import. `lucide-react` is never a dependency.
 
-### Move List
+## Motion
 
-A real table of cells inside an `--inset` well capped at 288px tall: move
-number, white, black. Every measured move carries a severity dot. The current
-cell takes Signal Blue ground and ink text. Transport buttons above it are
-32px squares; keyboard stepping (`←` `→` `Home` `End`) and `F` to flip are
-bound at the window so study never leaves the keyboard.
+Motion is physical, short and has a reason. It explains a change of state or a
+change of place, never decorates.
 
-### Empty States
+- **Tokens:** 120ms hover and press, 200ms state, 320ms layout, 560ms the
+  single ledger-rule draw. Standard curve `cubic-bezier(0.2, 0, 0, 1)`; the
+  spring curve only for the tab bar and the eval rail.
+- **Page enter:** plates fade up 6px with a 40ms stagger, six items at most,
+  total under 400ms. Never replay on tab focus or data refresh.
+- **Shared elements:** opening a game from Library carries the row into the
+  Analyze header with the View Transitions API where supported. Fallback is no
+  animation.
+- **Numbers:** odometer roll on change, 600ms, once per change.
+- **Eval rail:** spring settle on each ply, compositor only (scale transforms).
+- **Route progress bar** from M36 stays.
+- **Forbidden:** parallax, scroll-jacking, looping decorative animation,
+  cursor-following glows, confetti, bounce on anything that is not a button
+  press, skeleton shimmer sweeps.
+- **Reduced motion:** every animation has a `prefers-reduced-motion` branch that
+  swaps movement for an instant or opacity-only change. Numbers do not roll.
 
-A dashed `--seam` box that names the state, says why, and gives the one action
-that resolves it. Pending, offline, empty, and failed states get the same craft
-as success — "Working beats broken" is a product principle here.
+## Page Compositions
+
+Each page has one lead element and one primary action.
+
+- **Dashboard ("The Daybook").** Page title with date in mono and ledger rule.
+  Lead plate (7 cols): today's plan with one primary action and the due-review
+  Figure. Side plate (5 cols): rating by time class as leader rows with a
+  sparkline each. Below: active goals as leader rows with segmented tick
+  progress, and recent games as a scoresheet strip with result notation. No row
+  of four identical stat tiles.
+- **Progress ("The Ledger").** One chart frame component for every chart: header
+  with title, unit, range control and the mono readout strip, then plot, then a
+  one-line honest caption. Direct line labels. Best Hours becomes a 24 column
+  heat strip with hour labels in mono. Charts with no data render their axes and
+  the message, never a blank plate.
+- **Analyze.** Mount in the centre-left, graph under it at the mount width with
+  severity ticks along the baseline. Right column holds index tabs (Moves,
+  Engine, Notes), the scoresheet in an inset well, and key moments on the
+  severity spine.
+- **Play.** Opponent plate with the bot rating as a Figure, big mono clocks on
+  plates with a low-time state (ink to `--blunder` only under 10s, since it
+  reports danger on the clock), captured material beside the mount using the
+  piece font.
+- **Puzzles.** Single focus: the mount and one slim side plate. Theme filters as
+  index tabs. Timer and streak as small Figures. Rating change in ink with an
+  MDI arrow, never green or red.
+- **Review.** Stacked queue centred on the mount, engine line revealed under the
+  card with a 200ms height transition after answering, due count as a Figure.
+- **Training.** Opening path as a ruled breadcrumb in mono with the current ply
+  marked, practice stats as leader rows, progress as segmented ticks.
+- **Repertoire.** Indented ledger of nodes, win rate as a thin bar on a dim
+  track with the number in mono, repeated deviations flagged by severity spine
+  entries with the replacement move on the right.
+- **Library.** Dense table, filter row above as one plate, result notation,
+  sticky header, selection bar that slides up from the bottom.
+- **Settings.** Left sub-nav and a single ruled sheet of sections; each setting
+  is a leader row with its control on the right.
+- **Admin.** Same primitives, denser, no decorative moves except the rule.
+- **Auth.** Two columns: a quiet real position on the Mount with etched
+  coordinates (decorative, no claims, no testimonials, no fake numbers), and the
+  form plate. Mobile shows the form only.
+
+## Anti-tells (reject on sight)
+
+A reviewer fails a milestone for any of these.
+
+1. Gradient text, or any purple, indigo or teal glow.
+2. A row of four identical stat tiles with a tiny sparkline and a green "+12%".
+3. A grid of equal icon, title and blurb cards.
+4. Pill chips and `rounded-2xl` on everything.
+5. Glass cards with backdrop blur. Blur lives only on the status and tab bars.
+6. Border beams, shimmer buttons, aurora, meteors, sparkles, magnetic buttons,
+   spotlight cursor effects, marquee logos.
+7. Emoji, lucide icons, or mixed icon weights.
+8. Centred everything, hero-style headings inside the app.
+9. Stock shadcn look: default zinc greys, default radius, default focus ring.
+10. Copy such as "Unlock", "Supercharge", "Seamless", "Elevate", or any
+    exclamation mark. Tone stays precise, adult, a little severe.
+11. Loading shimmer sweeps and bouncing dots.
+12. Colour used for decoration, or severity colours on non-severity data.
+13. Fabricated numbers, testimonials or logos.
+14. A new font, a changed colour token or a touched piece.
+15. Nested cards, kickers above headings, dashes in UI copy.
+
+## Library Policy
+
+- **Base:** shadcn/ui (MIT) copied into `app/components/ui/`, then restyled.
+- **Allowed extras, free tier only:** individual free Arc UI items, and
+  individual Magic UI or Motion Primitives items, copied as source, converted to
+  Tailwind v4 tokens and `UiIcon`, with the licence checked and recorded in the
+  milestone Notes. Arc Pro is excluded.
+- **Animation:** the `motion` package for layout, shared and spring animation.
+- **Charts:** keep the existing charting approach; any new chart goes through
+  the shared chart frame. Add no second chart library unless a milestone shows
+  the existing one cannot do the job.
+- **Never:** lucide-react, a second icon set, a UI kit that ships its own theme
+  tokens, a font package, anything that renders chess pieces.
+- Every new dependency is justified in the milestone Notes with size and
+  licence.
+
+## Accessibility
+
+Both themes meet WCAG AA for text and 3:1 for UI edges, measured against the
+locked tokens. Elevation never carries meaning alone. Focus rings are always
+visible. Board, move list, tabs, menus, dialogs and the palette are fully
+keyboard operable. Every animation honours `prefers-reduced-motion`. Targets
+are at least 32px on desktop and 44px on touch.
 
 ## Do's and Don'ts
 
-### Do:
+### Do
 
-- **Do** grade the ground in four steps and separate with 1px seams.
-- **Do** set every number in tabular monospace.
-- **Do** use Signal Blue only for selection, focus, the one primary action, and
-  data marks.
-- **Do** keep severity colour identical across rail, move list, graph, and cards.
-- **Do** label synthetic data with the `Sample` badge and honest copy, every
-  time and in both themes.
-- **Do** keep one primary action per screen.
-- **Do** give the board the width first and stack panels beneath it.
-- **Do** craft pending, offline, empty, and failed states to the same standard
-  as success.
-- **Do** treat keyboard operability of the board, move list, and dialogs as
-  required, not optional.
+- Build every surface from the elevation, radius and motion tokens.
+- Let one number per region be loud and everything else quiet.
+- Use leader rows, ledger rules and scoresheet structure as the voice.
+- Craft pending, offline, empty and failed states to the same standard as
+  success.
+- Check both themes side by side on every change.
 
-### Don't:
+### Don't
 
-- **Don't** use shadows, glow, glass, or gradients as decoration. The area fill
-  under a data line is the only permitted gradient.
-- **Don't** put a kicker or eyebrow above a heading.
-- **Don't** use colour outside the accent and the severity ramp.
-- **Don't** nest cards, or build a screen out of same-size icon-plus-heading
-  tiles.
-- **Don't** use a dashed border for anything other than a genuinely empty state.
-- **Don't** fabricate ratings, accuracy figures, benchmarks, or player records.
-  A sample number must announce itself as one.
-- **Don't** put a verdict on a position the engine did not evaluate. The engine
-  is the referee; a half-measured loss is a made-up number.
-- **Don't** let a scroll helper move the page. Scrolling a list scrolls the list.
+- Don't change a colour token, add a font, or touch the piece icon font.
+- Don't use severity colours outside centipawn loss.
+- Don't add decoration that carries no information.
+- Don't fabricate data, and don't verdict a position the engine did not
+  evaluate.
+- Don't let a scroll helper move the page.

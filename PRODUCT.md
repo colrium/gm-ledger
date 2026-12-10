@@ -11,7 +11,7 @@ web
 The primary user is a self-improving online player: an amateur or club-level
 player with a chess.com or Lichess account who plays frequently, wants to
 understand where they lose games, and cannot afford a coach for every session.
-They arrive mid-session — after a game, or during a study block — and they come
+They arrive mid-session (after a game, or during a study block) and they come
 back over months, watching their own numbers change. Secondary: a player who
 pays for premium and treats the app as a serious practice instrument.
 
@@ -36,7 +36,7 @@ The ledger framing: a personal, cumulative, engine-verified record of where
 your games were actually decided. Most chess tools answer one game at a time or
 show a rating number. GML keeps the per-move evaluations across every game the
 player has played, then mines them for patterns and hands back a short,
-prioritized set of things to work on — a review-to-goal loop that a scoreboard
+prioritized set of things to work on. A review-to-goal loop that a scoreboard
 or a single-game annotator cannot offer because neither accumulates history.
 
 ## Operating Context
@@ -65,6 +65,9 @@ Confirmed:
 - Pattern detection, improvement suggestions, coaching goals, progress
   dashboards over rating/accuracy/patterns.
 - Playable board with legal move generation, promotion, FEN in/out, undo.
+- Practice and coaching features (puzzles, spaced-repetition review,
+  repertoire, tilt coaching, profile bots, book opening training, admin, 2FA,
+  invites) are implemented. The current work stream is the UI overhaul only.
 
 Hard technical constraints future work must not violate:
 
@@ -72,6 +75,13 @@ Hard technical constraints future work must not violate:
   legality, check/mate, FEN, or PGN logic.
 - Pieces render through the `GLM-Piece-Icons-Default` icon font. No SVG, PNG, or
   sprite piece sets.
+- **Colour tokens are locked** in both themes (see `DESIGN.md`). Derived tints
+  of existing tokens are allowed, new hues are not.
+- **Fonts are owned by the product owner.** No font is added, swapped or
+  installed by agents. Components read `--font-sans` and `--font-mono`.
+- UI icons are `@mdi/js` via `@mdi/react` only.
+- UI components follow the library policy in `DESIGN.md` (shadcn/ui base, free
+  items only, no Arc Pro, no lucide).
 - Tailwind v4 utility-first; React Server Components by default, `"use client"`
   only where interaction requires it.
 
@@ -87,18 +97,18 @@ Confirmed product decisions:
 
 ## Brand Commitments
 
-- Name and wordmark: **GML — Grand Master Ledger**. "Ledger" is the product's
+- Name and wordmark: **GML, Grand Master Ledger**. "Ledger" is the product's
   organising idea and must not be quietly renamed to something sportier.
 - Tone: precise, adult, unhurried, and a little severe. This is an instrument,
   not a game, and not a gamified streak app. No confetti, no trophies, no
   congratulation for opening the app.
-- **The visual world is the category standard, played straight** (decided by the
-  user, 2026-10-02): the familiar dark chess-analysis arrangement — board
-  centred, eval rail beside it, move list and engine lines in the panel column —
-  executed at the highest craft level, without irony, skeuomorphic set
-  dressing, or smuggled quirk. Craft bar: Lichess's analysis board, Chess.com's
-  game review, and SCID's depth-over-comfort. Convention is the commitment;
-  nothing about the arrangement needs re-deriving, only perfecting.
+- **The visual world is "The Night Scorebook"** (decided by the user,
+  2026-12-10, superseding the 2026-10-02 "category standard, played straight"
+  decision). The familiar arrangement stays: board, eval rail, panel column.
+  What changes is the finish: plates with real material, ledger rules, leader
+  rows, scoresheet structure, a wide gap between loud numerals and quiet text,
+  and short physical motion. Same palette, same pieces. The product must not
+  look like a template or like generic AI output; `DESIGN.md` lists the anti-tells.
 - The piece icon font and its look are a committed part of the brand's board.
 
 ## Evidence on Hand
@@ -124,10 +134,13 @@ Confirmed product decisions:
 5. **Working beats broken.** Analysis is slow and the backend is separate;
    pending, offline, empty, and failed states deserve the same craft as the
    success states.
+6. **Quiet craft.** Premium means fewer, better-made things. One loud number per
+   region, no decoration that carries no information.
 
 ## Accessibility & Inclusion
 
 Both themes ship as first-class experiences, so every surface must be legible in
-each. Keyboard operability of board navigation, the move list, and dialogs is
-required for the tool to work during a study session. No product-specific
-conformance target has been stated yet.
+each. Keyboard operability of board navigation, the move list, tabs, menus and
+dialogs is required for the tool to work during a study session. Target WCAG AA
+contrast in both themes, honour `prefers-reduced-motion`, and keep touch targets
+at 44px on mobile.

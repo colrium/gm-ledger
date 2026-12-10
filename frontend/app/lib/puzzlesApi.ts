@@ -140,4 +140,14 @@ export const puzzlesApi = {
 		),
 
 	stats: () => request<PuzzleStats>("/api/puzzles/stats"),
+
+	/**
+	 * State confidence once, before the first move. The calibration curve is
+	 * built from what the server stores here, never from local state.
+	 */
+	setConfidence: (puzzleId: string, sessionId: string, confidence: number) =>
+		request<{ confidence: number; sessionId: string }>(
+			`/api/puzzles/${encodeURIComponent(puzzleId)}/confidence`,
+			{ method: "POST", body: JSON.stringify({ sessionId, confidence }) },
+		),
 };

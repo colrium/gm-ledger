@@ -221,6 +221,25 @@ export interface BookOpeningReviewResult extends ReviewQueueItem {
   intervalDays: number;
 }
 
+export interface DailySessionItem {
+  kind: 'review' | 'book' | 'puzzle' | 'endgame';
+  title: string;
+  detail: string;
+  href: string;
+  /** Items of this kind waiting, when the server knows the count. */
+  count: number | null;
+}
+
+export interface DailySession {
+  /** The player's local day. */
+  day: string;
+  reviewDue: number;
+  bookDue: number;
+  /** Minutes the mixed session is expected to take. */
+  budgetMinutes: number;
+  items: DailySessionItem[];
+}
+
 export interface TrainingOverview {
   attempts: number;
   correct: number;
@@ -718,6 +737,98 @@ export class TrainingService {
       lastOutcome: schedule.lastOutcome,
       intervalDays: schedule.intervalDays,
     };
+  }
+
+  /**
+   * One mixed session for today: due review cards, a due book line, a puzzle
+   * and an endgame. Counts come from the tables that own them, so the runner
+   * never guesses what is waiting.
+   */
+  async dailySession(userId: string): Promise<DailySession> {
+    const now = new Date();
+    const [reviewDue, bookDue, puzzles, endgamePositions, user] =
+      await Promise.all([
+        this.prisma.reviewCard.count({
+          where: { userId, dueAt: { lte: now } },
+        }),
+        this.prisma.openingDrill.count({
+          where: {
+            userId,
+            OR: [{ dueAt: null }, { dueAt: { lte: now } }],
+          },
+        }),
+        this.prisma.puzzle.count(),
+        this.prisma.moveAnalysis.count({
+          where: {
+            ply: { gte: 60 },
+            analysis: { userId, status: 'COMPLETED' },
+          },
+        }),
+        this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { timezone: true },
+        }),
+      ]);
+
+    const items: DailySessionItem[] = [];
+    if (reviewDue > 0) {
+      items.push({
+        kind: 'review',
+        title: `${reviewDue} review card${reviewDue === 1 ? '' : 's'} due`,
+        detail: 'Positions from your own games, scheduled by the review queue.',
+        href: '/review',
+        count: reviewDue,
+      });
+    }
+    if (bookDue > 0) {
+      items.push({
+        kind: 'book',
+        title: `${bookDue} book line${bookDue === 1 ? '' : 's'} due`,
+        detail: 'Recall the opening lines you already practised.',
+        href: '/training',
+        count: bookDue,
+      });
+    }
+    if (puzzles > 0) {
+      items.push({
+        kind: 'puzzle',
+        title: 'One puzzle',
+        detail: 'A tactics position at your rating.',
+        href: '/puzzles',
+        count: 1,
+      });
+    }
+    if (endgamePositions > 0) {
+      items.push({
+        kind: 'endgame',
+        title: 'One endgame drill',
+        detail: 'Convert a winning position or hold a drawn one.',
+        href: '/endgames',
+        count: 1,
+      });
+    }
+
+    return {
+      day: this.localDay(now, user?.timezone ?? 'UTC'),
+      reviewDue,
+      bookDue,
+      budgetMinutes: 10,
+      items,
+    };
+  }
+
+  /** The player's local calendar day, `2026-12-10`. */
+  private localDay(date: Date, timezone: string): string {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(date);
+    } catch {
+      return date.toISOString().slice(0, 10);
+    }
   }
 
   /** Totals and the most recently practised lines. */

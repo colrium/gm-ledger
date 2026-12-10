@@ -6,9 +6,11 @@ import {
 	mdiAccountCog,
 	mdiBookOpenVariant,
 	mdiBookshelf,
+	mdiCalendarCheckOutline,
 	mdiChartLine,
 	mdiChessKnight,
 	mdiCogOutline,
+	mdiCompassOutline,
 	mdiFileTree,
 	mdiMagnify,
 	mdiSchool,
@@ -28,6 +30,8 @@ import { recordPathname } from "@/app/lib/routeTracking";
 import { syncTimezoneOnce } from "@/app/lib/timezone";
 import { useAccountStore } from "@/app/store/accountStore";
 import { RouteProgress } from "./RouteProgress";
+import { CommandPalette } from "@/app/components/ui/CommandPalette";
+import { ToastProvider } from "@/app/components/ui/Toast";
 
 const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
 	{ href: "/", label: "Dashboard", icon: mdiViewDashboard },
@@ -39,6 +43,8 @@ const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
 	{ href: "/puzzles", label: "Puzzles", icon: mdiTarget },
 	{ href: "/review", label: "Review", icon: mdiBookOpenVariant },
 	{ href: "/training", label: "Training", icon: mdiSchool },
+	{ href: "/session", label: "Session", icon: mdiCalendarCheckOutline },
+	{ href: "/lab", label: "Lab", icon: mdiCompassOutline },
 	{ href: "/settings", label: "Settings", icon: mdiCogOutline },
 ];
 
@@ -97,8 +103,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	}[health];
 
 	return (
+		<ToastProvider>
 		<div className="flex min-h-dvh flex-col bg-canvas md:flex-row">
 			<RouteProgress />
+			<CommandPalette items={items} />
 			{/* Nav rail on desktop. The product lives or dies on the board, so the
 			    rail is a fixed 216px column and never competes for that width. It
 			    sticks so the nav stays reachable however far the content scrolls. */}
@@ -123,7 +131,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 										aria-current={
 											active ? "page" : undefined
 										}
-										className={`flex items-center gap-2.5 rounded-[3px] px-2.5 py-2 text-[13px] font-medium transition-colors ${
+										className={`flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium transition-colors ${
 											active
 												? "bg-raised text-ink"
 												: "text-muted hover:bg-raised/60 hover:text-ink"
@@ -152,7 +160,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 						onClick={() =>
 							setTheme(theme === "dark" ? "light" : "dark")
 						}
-						className="flex w-full items-center gap-2.5 rounded-[3px] px-2.5 py-2 text-[13px] font-medium text-muted transition-colors hover:bg-raised/60 hover:text-ink"
+						className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium text-muted transition-colors hover:bg-raised/60 hover:text-ink"
 					>
 						<Icon
 							path={
@@ -249,6 +257,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				</ul>
 			</nav>
 		</div>
+		</ToastProvider>
 	);
 }
 

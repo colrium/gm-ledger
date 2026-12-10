@@ -4,6 +4,7 @@ import { PatternsService } from './patterns.service';
 import { SuggestionsService } from './suggestions.service';
 import { CoachingService } from './coaching.service';
 import { DashboardService } from './dashboard.service';
+import { InsightsService } from './insights.service';
 import { GoalsService } from './goals.service';
 import { ProgressController } from './progress.controller';
 import { GoalsController } from './goals.controller';
@@ -15,6 +16,7 @@ import { GoalsController } from './goals.controller';
     SuggestionsService,
     CoachingService,
     DashboardService,
+    InsightsService,
     GoalsService,
   ],
   controllers: [ProgressController, GoalsController],
@@ -24,6 +26,7 @@ import { GoalsController } from './goals.controller';
     SuggestionsService,
     CoachingService,
     DashboardService,
+    InsightsService,
     GoalsService,
   ],
 })

@@ -24,6 +24,19 @@ import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 export class TrainingController {
   constructor(private readonly training: TrainingService) {}
 
+  @Get('session')
+  @ApiOperation({
+    summary: 'Today\'s mixed session: review, book, puzzle and endgame',
+    description:
+      'Counts only what the tables say is waiting. The client runs the timer; ' +
+      'the server supplies the plan, never progress.',
+  })
+  @ApiResponse({ status: 200, description: 'DailySession' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  session(@Req() req: AuthenticatedRequest) {
+    return this.training.dailySession(req.user!.id);
+  }
+
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @Get('book-openings')
   @ApiOperation({

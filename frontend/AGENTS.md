@@ -55,11 +55,32 @@ app/
     types.ts             # chess.js-derived types, piece codes, themes
     ChessGameContext.tsx # React context wrapping a chess.js Chess instance
   components/
-    Chessboard/          # board rendering, pieces, promotion, panels
+    Chessboard/          # board rendering, pieces, promotion, panels, heat
     Game/                # composed game view
+    Endgames/            # endgame conversion drills
+    Guess/               # guess-your-move practice
+    Report/              # weekly share card
+    Scouting/            # opponent repertoire and prep sheet
+    Session/             # daily session runner
+    Vision/              # coordinate and knight-path drills
+    ui/                  # primitives, incl. metric card, gauge, palette
   store/                 # zustand stores
   utils/                 # socket client + helpers
+  lib/                   # typed API clients (insightsApi among them)
 ```
+
+## UI system
+
+- Tokens live in `app/globals.css`: ink-black surfaces, one blue accent,
+  board tones (`--board-light`, `--board-dark`, `--board-edge`) for the board
+  and colour badges, and radii of 20/16/12 for cards, panels and controls.
+  Use the radius tokens, not raw pixel radii. The title rule is `.accent-rule`.
+- Dashboard primitives are in `app/components/ui/` (metric card, sparkline,
+  gauge, activity heatmap, animated counter, toast, tooltip, drawer, kbd,
+  command palette). The shell mounts the palette and the toast region.
+- Arc is not vendored. If it is added later, its copied files must import MDI
+  icons instead of `lucide-react`, and the 12/16/20 radius overrides stay.
+  Prefer the existing `DataTable` over swapping in Arc's table.
 
 The `ChessProvider`/`useChessGame` context owns the `chess.js` `Chess`
 instance. Components consume `fen`, `history`, `makeMove`, etc. from the

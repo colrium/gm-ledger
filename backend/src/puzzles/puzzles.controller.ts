@@ -20,7 +20,8 @@ import {
   type PuzzleStats,
   type PublicPuzzle,
 } from './puzzles.service';
-import { NextPuzzleQueryDto, PuzzleAttemptDto, PuzzleHintDto } from './dto/puzzle.dto';
+import { NextPuzzleQueryDto, PuzzleAttemptDto, PuzzleConfidenceDto, PuzzleHintDto } from './dto/puzzle.dto';
+import { ConfidenceService, type CalibrationReport } from './confidence.service';
 import { type AuthenticatedRequest } from '../auth/auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 
@@ -28,7 +29,10 @@ import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
 @ApiBearerAuth('bearer')
 @Controller('puzzles')
 export class PuzzlesController {
-  constructor(private readonly puzzles: PuzzlesService) {}
+  constructor(
+    private readonly puzzles: PuzzlesService,
+    private readonly confidence: ConfidenceService,
+  ) {}
 
   @Get('next')
   @ApiOperation({
@@ -91,6 +95,41 @@ export class PuzzlesController {
     @Req() req: AuthenticatedRequest,
   ): Promise<HintResult> {
     return this.puzzles.hint(req.user!.id, id, { sessionId: dto.sessionId });
+  }
+
+  @Post(':id/confidence')
+  @ApiOperation({
+    summary: 'State how sure you are before the first move of a solve',
+    description:
+      'One value per session, accepted only while the session is active and ' +
+      'before the first move. The calibration curve compares it with outcome.',
+  })
+  @ApiResponse({ status: 201, description: '{ confidence, sessionId }' })
+  @ApiResponse({ status: 400, description: 'Bad value or solve already started', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 404, description: 'Unknown session', type: ErrorEnvelopeDto })
+  setConfidence(
+    @Param('id') id: string,
+    @Body() dto: PuzzleConfidenceDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ confidence: number; sessionId: string }> {
+    return this.confidence.set(req.user!.id, id, {
+      sessionId: dto.sessionId,
+      confidence: dto.confidence,
+    });
+  }
+
+  @Get('calibration')
+  @ApiOperation({
+    summary: 'Stated confidence against the measured solve rate',
+    description:
+      'Five 20-point buckets plus a Brier score. Sessions without a stated ' +
+      'confidence are not in the curve.',
+  })
+  @ApiResponse({ status: 200, description: 'CalibrationReport' })
+  @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
+  calibration(@Req() req: AuthenticatedRequest): Promise<CalibrationReport> {
+    return this.confidence.report(req.user!.id);
   }
 
   @Get('stats')

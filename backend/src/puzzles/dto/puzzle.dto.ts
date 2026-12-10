@@ -57,6 +57,20 @@ export class PuzzleAttemptDto {
   move!: string;
 }
 
+export class PuzzleConfidenceDto {
+  @ApiProperty({ description: 'Session id returned by GET /api/puzzles/next' })
+  @IsString()
+  @MinLength(1)
+  sessionId!: string;
+
+  @ApiProperty({ minimum: 0, maximum: 100, example: 70 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  confidence!: number;
+}
+
 export class PuzzleHintDto {
   @ApiProperty({ description: 'Session id returned by GET /api/puzzles/next' })
   @IsString()

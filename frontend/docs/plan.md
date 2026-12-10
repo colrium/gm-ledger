@@ -2464,3 +2464,276 @@ with the same line, and the queue became "Nothing due. The next line returns 9
 Dec 2026.". The primary action went back to "Next line", and Your practice
 moved to 23 moves and 2 lines done. Those dev drills now carry tomorrow due
 dates. The hosted app needs a backend deploy before these routes exist there.
+
+---
+
+## Milestone 40: Tournament hall at night, and the Arc-style foundation
+
+The product needed one night-time tournament look and a small kit of dense
+dashboard primitives. Arc is a shadcn-registry library, so its useful patterns
+were rebuilt here with the existing MDI icon rule instead of pulling a second
+icon package.
+
+**Approach**: keep the token architecture (`:root` variables mapped through
+`@theme inline`) and change values, not structure. Ink-black surfaces graded in
+four steps, one blue accent, board tones used only by the board and by colour
+badges. Radii are 20 on cards, 16 on panels and 12 on controls. Hairline rules
+separate regions; every number is tabular.
+
+**Arc decision**: the Arc MCP server was not available in this environment, and
+`shadcn init` rewrites `globals.css`. The registry foundation was therefore
+implemented natively: the same components (command palette, metric card,
+sparkline, gauge, activity heatmap, animated counter, toast, tooltip, drawer,
+empty state, kbd) live in `app/components/ui/` with MDI icons. No `lucide-react`
+dependency was added. If Arc is added later, copied files must swap their lucide
+imports for MDI and keep the 12/16/20 radius overrides.
+
+- [x] Tokens: ink-black canvas/panel/raised/inset, blue accent, board tones,
+      hairline seams and a severity ramp, in dark (default) and light.
+- [x] Radius tokens `--radius-card: 20px`, `--radius-panel: 16px`,
+      `--radius-control: 12px`, applied to `Card` and `Button`.
+- [x] Primitives: `MetricCard`, `Sparkline`, `Gauge`, `ActivityHeatmap`,
+      `Toast` provider, `Kbd`, `CommandPalette` (Cmd/Ctrl+K over the nav
+      routes). Each one has a caller; unused drafts were deleted.
+- [x] The shell mounts the palette and the toast region once.
+- [x] Tests: sparkline accessible name, activity heatmap table, weekly card.
+
+**Acceptance**: every new page uses ink surfaces, the blue accent and 12/16/20
+radii, and Cmd/Ctrl+K opens a working route palette from any page.
+
+**Notes** (2026-12-10): tokens changed in place in `globals.css`; the GLM piece
+font blocks were not touched. The palette only filters the route list: a second
+search source would duplicate the library and the openings picker.
+The palette and the toast region live in the shell, so no page mounts its
+own. Checks: `tsc` 0, eslint 0 errors (the two known DataTable
+warnings), vitest green for the touched files, `next build` green, 22 routes.
+
+---
+
+## Milestone 41: Board heatmap
+
+Your blunder squares, drawn on a board instead of listed.
+
+**Approach**: the backend aggregates destination squares (`GET
+/api/progress/heatmap`); the client only scales them. `Chessboard` gained
+optional `heat` (0..1 per square) and `hidePieces` props, plus a
+`square-heat-layer` whose intensity is a CSS variable. The panel on `/progress`
+draws a bare board with the tint and lists the four worst squares with counts
+and a link to a sample game.
+
+- [x] `insightsApi.heatmap` plus typed rows.
+- [x] `Chessboard` heat overlay and pieces-off mode; the square label says
+      "error square", so the state is not colour-only.
+- [x] `HeatmapPanel` on `/progress` (also linked from `/lab`), with loading,
+      empty and error states.
+- [x] Tests: the rules are covered on the server; the overlay is geometry,
+      verified by typecheck and build.
+
+**Acceptance**: a player with analysed games sees a board whose dark squares are
+their habits, and can open the game behind the worst one.
+
+**Notes** (2026-12-10): the board has no pieces on purpose: the heat is a map,
+not a position. The tint uses `color-mix` over `--blunder`, so both themes keep
+contrast. Not viewed in a browser.
+
+---
+
+## Milestone 42: Endgame lab
+
+Drills from your own endgames, with win and draw conversion practice.
+
+**Approach**: the server owns the drill and the engine scores the guess; the
+client only forms the UCI. `Chessboard` in controlled `position` mode plus
+`onMoveAttempt` is the same pattern as the puzzle trainer.
+
+- [x] `insightsApi.endgame` next/attempt/stats.
+- [x] `/endgames`: win/draw toggle, board, source game link, result line naming
+      the game move and the engine's preference, conversion rate strip.
+- [x] Degraded states: no analysed endgame, backend offline, illegal click.
+- [x] Tests: server rules (`judgeEndgame`, `qualifies`, `conversionRate`).
+
+**Acceptance**: a player opens `/endgames`, gets a position from their own game,
+plays a move that keeps the goal, and sees the rate update.
+
+**Notes** (2026-12-10): the goal is a score threshold (+0.8 to keep a win,
+inside 0.8 to hold a draw), because several moves can convert. Engine depth is
+12 so a guess answers quickly, and one drill per game keeps the queue varied.
+Not viewed in a browser.
+
+---
+
+## Milestone 43: Opponent scouting
+
+Enter a username, get their repertoire plus a prep sheet.
+
+**Approach**: the backend imports a public sample through the existing platform
+import and builds the report; the client renders it. No engine run, so the scan
+answers as fast as an import. Prep lines are the opponent's repeated movetext,
+replayed with chess.js on the server.
+
+- [x] `insightsApi.scout`.
+- [x] `/scouting` form, one request per submit, loading copy that names the
+      first-scan import, and the backend's own error message.
+- [x] Report: notes, games per colour, best and worst repeat openings, prep
+      sheet with numbered SAN, repertoire table, link to `/training`.
+- [x] Tests: server aggregation and movetext replay.
+
+**Acceptance**: a signed-in player scans a rival and reads the openings they
+repeat and the lines to prepare.
+
+**Notes** (2026-12-10): strengths and weaknesses need two games in a line, so a
+one-game 100% line is not called a habit. The sample lands in the bot archive,
+so scouting never pollutes the library or progress. Not viewed in a browser.
+
+---
+
+## Milestone 44: Guess your move
+
+Replay your game to your first error, find a better move, then compare.
+
+**Approach**: `GET /api/guess/:gameId/position` returns the position and the move
+you played but never the engine answer. The guess is posted and the server
+scores all three candidates. "Better" needs a 20 centipawn margin over the move
+played.
+
+- [x] `insightsApi.guess` games/position/attempt.
+- [x] `/guess` with a game picker, the board, and a result naming all three
+      moves with their scores.
+- [x] The board locks after the answer; "Another game" and a review link follow.
+- [x] Tests: server comparison rules.
+
+**Acceptance**: a player with an analysed game finds a better move and sees how
+it compares with their move and the engine's.
+
+**Notes** (2026-12-10): the stop is the first stored `INACCURACY`, `MISTAKE` or
+`BLUNDER` in ply order; a `GOOD` move is not a lesson. The board sends UCI. Not
+viewed in a browser.
+
+---
+
+## Milestone 45: Confidence calibration
+
+State confidence before each puzzle, then see the curve.
+
+**Approach**: `PuzzleSolveSession.confidence` is written once, before the first
+move. `GET /api/puzzles/calibration` buckets terminal sessions into five bands
+and reports a Brier score. The client draws bars, not a chart library.
+
+- [x] `puzzlesApi.setConfidence`; the solver shows five confidence buttons for
+      an active, unsolved session and disables them after the save.
+- [x] `CalibrationPanel` on `/progress`: stated bar, actual marker, gap, Brier
+      score and the server's summary sentence.
+- [x] Empty state that says how to start a curve.
+- [x] Tests: server buckets and Brier score.
+
+**Acceptance**: a player states confidence, solves, and later sees whether they
+are over- or under-confident.
+
+**Notes** (2026-12-10): the server refuses a confidence after the first move, so
+the curve cannot be adjusted in hindsight. Sessions without a stated confidence
+are excluded, not counted as zero. Not viewed in a browser.
+
+---
+
+## Milestone 46: Rating forecast
+
+"Road to 1400", with a projected date from the measured trend.
+
+**Approach**: least squares over stored rating snapshots, on the server. The
+client asks for a target and renders the line, slope, fit and date; a flat,
+short or negative trend shows the server's reason instead of a false date.
+
+- [x] `insightsApi.forecast`, `ForecastPanel` with 1200/1400/1600/1800 targets,
+      a gauge for current progress and a sparkline of the readings.
+- [x] Fit warning when the line explains little of the variance.
+- [x] Tests: server projection cases.
+
+**Acceptance**: a player with a rising trend sees a date, and a player without
+one sees why.
+
+**Notes** (2026-12-10): three distinct days are needed. A projection caps at
+three years, and a slope under one rating point per week is called flat.
+
+---
+
+## Milestone 47: Daily session runner
+
+One timed session mixing due review cards, a book line, a puzzle and an
+endgame, plus a streak heatmap.
+
+**Approach**: `GET /api/training/session` supplies what is actually due. The
+client owns the 10 minute clock and a per-visit tick list; it never reports
+progress the server did not store. The calendar comes from
+`GET /api/progress/activity`.
+
+- [x] `insightsApi.session` and `activity`; `DailySessionRunner` with start,
+      pause, reset and a "time is up" state.
+- [x] Items link to their trainer and can be ticked off locally.
+- [x] Streak, longest streak, total actions and the heatmap calendar.
+- [x] `/session` page and a nav row (plus `/lab`).
+- [x] Tests: server plan rules; the calendar component.
+
+**Acceptance**: a player opens `/session`, starts the clock and works through
+what is due, with the streak visible.
+
+**Notes** (2026-12-10): the tick list is local on purpose. A server-side session
+ledger would claim completion that the trainers already record in their own
+tables; the calendar is the measured view. Not viewed in a browser.
+
+---
+
+## Milestone 48: Weekly report
+
+A shareable image of your week, built only from measured facts.
+
+**Approach**: `GET /api/progress/weekly` returns the seven-day facts. One pure
+model (`weeklyCardModel`) feeds both the screen and a fixed 1080x1350 canvas, so
+the image cannot say more than the report. No new dependency.
+
+- [x] `insightsApi.weekly`; `WeeklyReportCard` with record, accuracy, training
+      reps and rating movement.
+- [x] "Download image" draws the same model to a PNG.
+- [x] Missing measures print "not measured" / "no reading", never zero.
+- [x] Tests: the model, including the missing-measure case.
+
+**Acceptance**: a player downloads a card whose figures match the report.
+
+**Notes** (2026-12-10): the canvas uses system fonts and fixed coordinates, so
+the file is identical everywhere. The downloaded image itself was not opened in
+this pass.
+
+---
+
+## Milestone 49: Vision drills
+
+Coordinate and knight-path trainers on a bare board.
+
+**Approach**: both drills are client-only practice. Knight jumps come from
+chess.js: a lone knight on an otherwise empty board (kings parked in the
+corners) and `moves({ square })` answers, which keeps the rules engine the only
+source.
+
+- [x] `/vision` with a 30 second coordinate drill (score and attempts) and a
+      knight-path drill (move count, shortest path, best result).
+- [x] The bare board renders squares only, with file/rank labels on the a-file.
+- [x] `/lab` index links every new surface.
+- [x] Tests: knight legality is chess.js's; the drill UI was not unit tested.
+
+**Acceptance**: a player runs both drills and gets a score without a backend.
+
+**Notes** (2026-12-10): the coordinate board is a plain grid because it needs no
+position; no pieces are rendered. Results are per visit and are not stored, so
+the streak does not count vision practice. Not viewed in a browser.
+
+---
+
+## Verification (2026-12-10)
+
+- `tsc --noEmit`: 0.
+- `eslint app`: 0 errors (2 known DataTable warnings).
+- `vitest run`: all suites pass; the new files add 6 tests.
+- `next build`: green with 22 routes (`/session`, `/endgames`, `/scouting`,
+  `/guess`, `/vision`, `/report`, `/lab` among them).
+- Not checked: no browser click-through of the new pages, and no live backend
+  run. Each surface was verified by types, unit tests for its pure logic and
+  the build.

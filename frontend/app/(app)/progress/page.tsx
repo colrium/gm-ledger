@@ -10,6 +10,9 @@ import {
 } from "@/app/components/progress/CoachingGoals";
 import { PuzzleDrillCard } from "@/app/components/progress/PuzzleDrillCard";
 import { DashboardInsights } from "@/app/components/progress/DashboardInsights";
+import { HeatmapPanel } from "@/app/components/progress/HeatmapPanel";
+import { ForecastPanel } from "@/app/components/progress/ForecastPanel";
+import { CalibrationPanel } from "@/app/components/progress/CalibrationPanel";
 import { useGoalsStore } from "@/app/store/goalsStore";
 import { useAccountStore } from "@/app/store/accountStore";
 import { Button, Message, PageTitle, Spinner } from "@/app/components/ui";
@@ -159,6 +162,11 @@ export default function ProgressPage() {
 
 			<ProgressDashboard refreshToken={refreshToken} />
 
+			<div className="grid gap-4 lg:grid-cols-2">
+				<ForecastPanel refreshToken={refreshToken} />
+				<HeatmapPanel refreshToken={refreshToken} />
+			</div>
+
 			<DashboardInsights refreshToken={refreshToken} onRetry={refresh} />
 
 			{coachLoading && (
@@ -201,6 +209,8 @@ export default function ProgressPage() {
 			)}
 
 			<PuzzleDrillCard />
+
+			<CalibrationPanel refreshToken={refreshToken} />
 
 			{goalsLoading && (
 				<p className="flex items-center gap-2 text-xs text-dim">

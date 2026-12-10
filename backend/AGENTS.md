@@ -45,7 +45,13 @@ src/
   analysis/               # per-game analysis orchestration + persistence
   progress/               # progress snapshots/timeline aggregation
   platforms/              # chess.com + Lichess adapters, account linking, sync
+  endgames/               # conversion drills from the player's own endgames
+  scouting/               # opponent repertoire + prep sheet from public games
+  guess/                  # guess-your-move judging against the engine
 ```
+
+Read-only insight reports (heatmap, rating forecast, activity calendar, weekly
+report) live in `progress/insights.service.ts` with pure builders beside it.
 
 ## Local development
 

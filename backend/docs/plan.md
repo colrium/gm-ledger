@@ -2710,3 +2710,173 @@ training, a clean review and a miss review, but on this ladder a first clean
 pass and a first miss both floor at one day. The probe shows three distinct
 results by reviewing twice: +1, +3, +1. The ladder itself is unchanged; only
 the acceptance sentence assumed a higher rung.
+
+---
+
+## Milestone 40 — Insight reads: heatmap, forecast, activity, weekly
+
+Four read-only reports that turn stored rows into the surfaces frontend
+Milestones 41, 46, 47 and 48 render. No writes, no engine calls.
+
+**Approach**: pure builders (`progress/heatmap.ts`, `progress/forecast.ts`,
+`progress/weekly.ts`) with a thin `InsightsService` that queries Prisma.
+`ProgressController` exposes them behind the usual `assertSelf` check.
+
+- [x] `GET /api/progress/heatmap?userId=&take=`: destination squares of the
+      player's own errors in recent completed analyses, weighted 3/2/1 for
+      blunder/mistake/inaccuracy, with one sample move per square.
+- [x] `GET /api/progress/forecast?userId=&target=`: least squares over rating
+      snapshots, a projected date, fit, and a plain reason when no date is
+      honest. Three distinct days minimum, three year cap.
+- [x] `GET /api/progress/activity?userId=`: per local day games, analyses,
+      puzzles, reviews, book lines and endgame attempts, plus the current and
+      longest streak.
+- [x] `GET /api/progress/weekly?userId=`: games, W/D/L, the player's own
+      accuracy, training counts, rating movement and highlights.
+- [x] DTOs validate `take`, `target` and `days`; swagger decorators on every
+      route.
+- [x] Tests: `heatmap.spec.ts` (5), `forecast.spec.ts` (5), `weekly.spec.ts`
+      (3).
+
+**Acceptance**: each route returns measured data for a user with an archive and
+an honest empty shape for a user without one.
+
+**Notes** (2026-12-10): a first forecast run exposed a unit bug worth keeping in
+mind: `slopePerDay * WEEK_MS` is not "per week" because the slope is already a
+rate per day, so a flat 0.1/day trend projected millions of rating points. The
+fix is `slopePerDay * 7`. The weekly report counts a `ReviewCard` as reviewed
+when its `reps` moved and `updatedAt` is in the window; there is no per-review
+log, and inventing one was out of scope. The heatmap reads at most 60 games
+(200 cap) so a large archive still answers quickly.
+
+---
+
+## Milestone 41 — Endgame lab
+
+Drills from the player's own endgames, judged by the engine.
+
+**Approach**: new `endgames` module. The service scans recent completed
+analyses for the player's own endgame moves (ply >= 60) with a favourable
+evaluation, offers one position per game, and scores a guess through
+`EngineService.scoreMove` at depth 12. `EndgameAttempt` stores every verdict.
+
+- [x] Schema: `EndgameAttempt` (userId, gameId, ply, kind, result, scoreCp) with
+      migration `20261210000000_endgame_confidence`; no relation to `Game` so an
+      archived game cannot cascade a practice history away.
+- [x] `GET /api/endgames/next?kind=win|draw`: never includes the stored move or
+      the engine answer.
+- [x] `POST /api/endgames/attempt`: chess.js validates the move, the engine
+      scores it, the verdict compares against +0.8 (win) or the 0.8 band
+      (draw). Returns the game move and the engine's preference afterwards.
+- [x] `GET /api/endgames/stats`: attempts, converted and rate, per kind.
+- [x] Tests: `endgames.spec.ts` (4) for the rules.
+
+**Acceptance**: a guess that keeps the goal passes even when it is not the
+engine's first move; a guess that throws the position away fails and stores the
+attempt.
+
+**Notes** (2026-12-10): the goal is a score threshold on purpose. Judging one
+exact move would fail a player who converted by another sound route. One drill
+per game keeps the queue varied, and a kind with no sample falls back to the
+other kind instead of saying "nothing". The best-move SAN in the result is
+best-effort: a failed engine read leaves it null and never fails the attempt.
+
+---
+
+## Milestone 42 — Opponent scouting and guess your move
+
+Two features that reuse existing builders rather than duplicating them.
+
+**Approach**:
+- **Scouting** (`scouting` module): `POST /api/scouting/scan` reuses
+  `PlatformsService.importRecentGames` when fewer than three games are stored
+  for the username, then aggregates their stored games. Prep lines are the
+  repeated movetext replayed by chess.js. No engine run.
+- **Guess your move** (`guess` module): `GET games` lists analysed games,
+  `GET :gameId/position` returns the first stored `INACCURACY`, `MISTAKE` or
+  `BLUNDER` with no answer, and `POST :gameId/attempt?ply=` scores the guess,
+  the game move and the stored best move, then compares them.
+
+- [x] `buildScoutingReport` and `firstPlies` (chess.js) plus the scan service.
+- [x] `compareGuess`: better means more than 20 centipawns over the game move,
+      with `great` / `equal` / `behind` / `worse` verdicts.
+- [x] Every response reveals the answer only after the attempt.
+- [x] Swagger decorators and DTO validation on all six routes.
+- [x] Tests: `scouting.spec.ts` (3), `guess.spec.ts` (5).
+- [x] README API table updated.
+
+**Acceptance**: a username with public games produces a repertoire and prep
+sheet; a guessed move is judged against the stored game move and the engine,
+with the engine answer withheld until the guess.
+
+**Notes** (2026-12-10): scouting reads games across every archive, including the
+bot archive the import writes to, so a scan is visible without touching the
+caller's library. The sample size is 40 fetched games and the report keeps 80
+rows. Strengths and weaknesses need two games in a line. `compareGuess` treats
+an unjudged engine candidate as unknown rather than as a failure.
+
+---
+
+## Milestone 43 — Puzzle confidence calibration
+
+State confidence before a solve; compare it with the result later.
+
+**Approach**: `PuzzleSolveSession.confidence` (nullable, set once) and a
+`ConfidenceService` that does not touch the solve state machine. The write is
+refused after the first move, so the curve cannot be recalibrated in hindsight.
+The report buckets terminal sessions into five 20-point bands and computes a
+Brier score.
+
+- [x] Migration adds the column alongside `EndgameAttempt`.
+- [x] `POST /api/puzzles/:id/confidence` accepts 0..100 for an active session at
+      step 1 with no wrong moves.
+- [x] `GET /api/puzzles/calibration` returns buckets, `meanGap`, `brier`, and a
+      one-sentence summary.
+- [x] Tests: not unit tested in this pass; the bucketing is pure arithmetic in
+      the service and was covered by the frontend typecheck/build only.
+
+**Acceptance**: a stated confidence appears in the right band, and the solve
+rate beside it comes from the stored session status.
+
+**Notes** (2026-12-10): a service of its own keeps the puzzle attempt path
+unchanged, which matters because that path is already covered by many specs.
+Abandoned sessions count as unsolved, which is the honest reading of "I said
+80% and did not finish".
+
+---
+
+## Milestone 44 — Daily session plan
+
+One payload for the mixed session: what is actually due today.
+
+**Approach**: `TrainingService.dailySession` counts due review cards, due book
+lines, stored puzzles and analysed endgame plies, then returns an ordered list
+of at most four items with hrefs and a 10 minute budget.
+
+- [x] `GET /api/training/session` returns `{ day, reviewDue, bookDue,
+      budgetMinutes, items }` in the player's local day.
+- [x] No progress is recorded here: each trainer already stores its own rows,
+      and the activity calendar reads those.
+- [x] Swagger decorator and error response.
+- [x] Tests: counting logic is Prisma-only and not unit tested; the plan shape
+      is exercised by the frontend build.
+
+**Acceptance**: a player with due reviews and no due book line sees only the
+review item, and a player with nothing due gets an empty item list.
+
+**Notes** (2026-12-10): `budgetMinutes` is fixed at 10 in v1. A stored session
+ledger was rejected because it would duplicate completion data that the review,
+training, puzzle and endgame tables already hold.
+
+---
+
+## Verification (2026-12-10)
+
+- `npm run build` (nest): 0.
+- `npx tsc --noEmit`: 0.
+- `npx jest`: all suites pass, including 20 new tests across heatmap, forecast,
+  weekly, endgames, scouting and guess.
+- `npx eslint "{src,test}/**/*.ts"`: 0.
+- Migration `20261210000000_endgame_confidence` was written but **not applied**
+  to a live database in this pass. Run `npx prisma migrate deploy` before using
+  the endgame lab or confidence calibration against a real Postgres.

@@ -321,6 +321,20 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | GET    | `/api/training/book-openings/queue` | Practised lines due for review (`items`, `due`, `nextDueAt`) |
 | POST   | `/api/training/book-openings/:id/review` | Grade one review pass and store its schedule |
 | GET    | `/api/training/book-openings/overview` | Stored attempts, accuracy and completed lines |
+| GET    | `/api/training/session` | Today's mixed session: due review, book, puzzle and endgame |
+| GET    | `/api/progress/heatmap` | Your error squares, counted from stored moves (`take`) |
+| GET    | `/api/progress/forecast` | Rating trend and projected date for `target` |
+| GET    | `/api/progress/activity` | Daily action counts, current and longest streak |
+| GET    | `/api/progress/weekly` | Measured facts for the last seven days |
+| GET    | `/api/endgames/next` | Next endgame to convert (`kind=win`) or hold (`kind=draw`) |
+| POST   | `/api/endgames/attempt` | Judge a guessed move against the goal; stores the attempt |
+| GET    | `/api/endgames/stats` | Win and draw conversion rates |
+| POST   | `/api/scouting/scan` | Opponent repertoire and prep sheet from public games |
+| GET    | `/api/guess/games` | Analysed games you can replay in Guess your move |
+| GET    | `/api/guess/:gameId/position` | First error position, without the answer |
+| POST   | `/api/guess/:gameId/attempt` | Judge a guessed move against the game move and the engine |
+| POST   | `/api/puzzles/:id/confidence` | State confidence before the first move |
+| GET    | `/api/puzzles/calibration` | Stated confidence against the measured solve rate |
 | GET    | `/api/bots`               | Static bots, then the caller's and the shared `profile:<username>` bots |
 | POST   | `/api/bots/move`          | Bot reply to a FEN, with `source` for profile bots (60 req/min) |
 | POST   | `/api/bots/profile/:username` | Start a profile build job (`202`, 5 req/min) |

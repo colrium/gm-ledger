@@ -14,6 +14,12 @@
    same severity semantics on paper-white panels with darker ink.
    ============================================================================ */
 
+/*
+   "Tournament hall at night": ink-black surfaces graded in four steps, one
+   cool blue accent, and board tones that appear only on the board and on the
+   badges that name a colour. Hairline rules separate regions; the radii are
+   20 on cards, 16 on panels and 12 on controls.
+*/
 :root,
 :root.dark {
 	color-scheme: dark;
@@ -30,15 +36,21 @@
 
 	/* Ink. */
 	--text: #e7eaef;
+    --ink: #e7eaef;
 	--muted: #9ba5b2;
 	--dim: #848f9c;
 
-	/* Selection, focus and the one primary action. */
+	/* Blue: selection, focus and the one primary action. */
 	--accent: #4c8dff;
 	--accent-strong: #6ba1ff;
 	--accent-ink: #08090c;
 	--accent-soft: rgb(76 141 255 / 0.14);
 	--accent-line: rgb(76 141 255 / 0.42);
+
+	/* Board, shared with the badges that name a colour. */
+	--board-light: #c3c8d0;
+	--board-dark: #8a93a1;
+	--board-edge: #2f3542;
 
 	/* Severity ramp: identical hue steps in both themes. */
 	--best: #3fb27f;
@@ -58,8 +70,6 @@
 	--danger: var(--blunder);
 
 	/* Board: near-monochrome so pieces and the last-move mark read first. */
-	--board-light: #c3c8d0;
-	--board-dark: #8a93a1;
 	--board-mark: #4c8dff;
 	--board-mark-soft: rgb(76 141 255 / 0.3);
 	/* Coordinates sit on either square, so one tone must clear 3:1 on both. */
@@ -86,6 +96,7 @@
 	--seam-strong: #c2c8d0;
 
 	--text: #14181d;
+    --ink: #14181d;
 	--muted: #56606d;
 	--dim: #6b7683;
 
@@ -94,6 +105,10 @@
 	--accent-ink: #ffffff;
 	--accent-soft: rgb(31 99 214 / 0.1);
 	--accent-line: rgb(31 99 214 / 0.4);
+
+	--board-light: #edeff2;
+	--board-dark: #9aa3af;
+	--board-edge: #2f3542;
 
 	--best: #1f7a55;
 	--excellent: #4c7a1e;
@@ -104,8 +119,6 @@
 	--mistake: #b4521b;
 	--blunder: #b32d26;
 
-	--board-light: #edeff2;
-	--board-dark: #9aa3af;
 	--board-mark: #1f63d6;
 	--board-mark-soft: rgb(31 99 214 / 0.22);
 	--board-coord: #2f3542;
@@ -141,8 +154,14 @@
 	--color-board-light: var(--board-light);
 	--color-board-dark: var(--board-dark);
 	--color-board-coord: var(--board-coord);
+	--color-board-edge: var(--board-edge);
 	--color-eval-white: var(--eval-white);
 	--color-eval-black: var(--eval-black);
+
+	/* Generous on cards, tighter on controls. */
+	--radius-card: 20px;
+	--radius-panel: 16px;
+	--radius-control: 12px;
 
 	--color-background: var(--canvas);
 	--color-foreground: var(--text);
@@ -272,6 +291,22 @@
 		font-variant-numeric: tabular-nums;
 		font-size: 13px;
 		letter-spacing: -0.01em;
+	}
+
+	/* A ledger rule: one hairline that reaches the edge of its panel. */
+	.ledger-rule {
+		border-top: 1px solid var(--seam);
+	}
+
+	/* Accent rule used under a page title. */
+	.accent-rule {
+		height: 1px;
+		background: linear-gradient(
+			90deg,
+			var(--accent-line),
+			var(--seam) 60%,
+			transparent
+		);
 	}
 }
 

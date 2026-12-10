@@ -10,6 +10,12 @@ import { ProgressService } from './progress.service';
 import { CoachingService } from './coaching.service';
 import { DashboardService } from './dashboard.service';
 import { SummaryQueryDto, TimelineQueryDto } from './dto/progress.dto';
+import { InsightsService } from './insights.service';
+import {
+  ActivityQueryDto,
+  ForecastQueryDto,
+  HeatmapQueryDto,
+} from './insights.dto';
 import { IsString } from 'class-validator';
 import { assertSelf, type AuthenticatedRequest } from '../auth/auth.guard';
 import { ErrorEnvelopeDto } from '../common/error-envelope.dto';
@@ -33,6 +39,7 @@ export class ProgressController {
     private readonly progressService: ProgressService,
     private readonly coaching: CoachingService,
     private readonly dashboardService: DashboardService,
+    private readonly insights: InsightsService,
   ) {}
 
   @Get('timeline')
@@ -82,6 +89,66 @@ export class ProgressController {
   getCoaching(@Query() query: UserQueryDto, @Req() req: AuthenticatedRequest) {
     assertSelf(query.userId, req);
     return this.coaching.report(query.userId);
+  }
+
+  @Get('heatmap')
+  @ApiOperation({
+    summary: 'Your own blunder, mistake and inaccuracy squares',
+    description:
+      'Counted from the destination squares of your stored analysed moves. ' +
+      'The board tints with this payload; the client never builds it.',
+  })
+  @ApiResponse({ status: 200, description: 'HeatmapReport' })
+  @ApiResponse({ status: 401, description: AUTH_ERRORS[0].description, type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
+  heatmap(@Query() query: HeatmapQueryDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(query.userId, req);
+    return this.insights.heatmap(query.userId, query.take ?? 60);
+  }
+
+  @Get('forecast')
+  @ApiOperation({
+    summary: 'Rating trend and the projected date for a target rating',
+    description:
+      'Least-squares fit over stored rating snapshots. No date is offered ' +
+      'when the trend is flat, negative or too short.',
+  })
+  @ApiResponse({ status: 200, description: 'RatingForecast' })
+  @ApiResponse({ status: 401, description: AUTH_ERRORS[0].description, type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
+  forecast(@Query() query: ForecastQueryDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(query.userId, req);
+    return this.insights.forecast(query.userId, query.target ?? 1400);
+  }
+
+  @Get('activity')
+  @ApiOperation({
+    summary: 'Daily training activity and the current streak',
+    description:
+      'Games, analyses, solved puzzles, reviews, book lines and endgame ' +
+      'attempts per local day. This feeds the streak heatmap.',
+  })
+  @ApiResponse({ status: 200, description: 'ActivityReport' })
+  @ApiResponse({ status: 401, description: AUTH_ERRORS[0].description, type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
+  activity(@Query() query: ActivityQueryDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(query.userId, req);
+    return this.insights.activity(query.userId);
+  }
+
+  @Get('weekly')
+  @ApiOperation({
+    summary: 'Measured facts for the last seven days',
+    description:
+      'Games, results, accuracy, training counts, rating movement and the ' +
+      'streak. The weekly share card renders only these fields.',
+  })
+  @ApiResponse({ status: 200, description: 'WeeklyReport' })
+  @ApiResponse({ status: 401, description: AUTH_ERRORS[0].description, type: ErrorEnvelopeDto })
+  @ApiResponse({ status: 403, description: AUTH_ERRORS[1].description, type: ErrorEnvelopeDto })
+  weekly(@Query() query: UserQueryDto, @Req() req: AuthenticatedRequest) {
+    assertSelf(query.userId, req);
+    return this.insights.weekly(query.userId);
   }
 
   @Post('backfill')

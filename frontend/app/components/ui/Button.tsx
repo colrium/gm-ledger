@@ -24,7 +24,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 	size?: Size;
 }
 
-/** Standard web button: 1px seam, no radius, no shadow. */
+/** Standard web button: 1px seam, 12px radius, no shadow. */
 export function Button({
 	variant = "secondary",
 	size = "md",
@@ -35,7 +35,7 @@ export function Button({
 	return (
 		<button
 			type={type}
-			className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[3px] font-medium transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-45 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+			className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] font-medium transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-45 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
 			{...rest}
 		/>
 	);

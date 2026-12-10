@@ -47,6 +47,13 @@ interface ChessboardProps {
 	highlightedSquares?: string[];
 	/** Extra classes for squares keyed by notation (e.g. engine suggestions). */
 	squareClasses?: Record<string, string>;
+	/**
+	 * Blunder heat per square, 0..1, from the stored heatmap. Rendered as a
+	 * tint under the pieces, so the board shows where errors happen.
+	 */
+	heat?: Record<string, number>;
+	/** Draw the squares only: the heatmap reads as a board, not a position. */
+	hidePieces?: boolean;
 	onMovePlayed?: (san: string) => void;
 	/**
 	 * Controlled play: a legal click is reported instead of applied to the
@@ -188,7 +195,7 @@ function PlayerPanel({
 						{initials(player.name)}
 					</span>
 				)}
-				<div className="min-w-0">
+				<div className="min-w-0 flex-1">
 					<div
 						className="flex flex-row items-center gap-2"
 						aria-hidden="true"
@@ -239,9 +246,9 @@ function PlayerPanel({
 			</div>
 
 			{player.badges && player.badges.length > 0 && (
-				<div className="board-player-badges" role="list" aria-label="Themes">
+				<div className="board-player-badges hidden lg:flex " role="list" aria-label="Themes">
 					{player.badges.map((badge) => (
-						<span key={badge} role="listitem" className="board-player-badge">
+						<span key={badge} role="listitem" className={`px-2 py-0.25 border rounded-full lowercase bg-accent/5 text-[0.625rem] ${colour === "w" ? "text-gray-700 border-gray-200 " : "text-gray-100 border-gray-600 "} `}>
 							{badge}
 						</span>
 					))}
@@ -272,6 +279,8 @@ interface SquareProps {
 	legalTarget: boolean;
 	/** This square holds the king that was just checkmated. */
 	checkmated: boolean;
+	/** 0..1 error density for this square; 0 draws no tint. */
+	heat: number;
 	showCoordinates: boolean;
 	showRankLabel: boolean;
 	showFileLabel: boolean;
@@ -293,6 +302,7 @@ const Square = memo(function Square({
 	selected,
 	legalTarget,
 	checkmated,
+	heat,
 	showCoordinates,
 	showRankLabel,
 	showFileLabel,
@@ -315,7 +325,7 @@ const Square = memo(function Square({
 			data-square={notation}
 			role="button"
 			tabIndex={0}
-			aria-label={ariaLabel}
+			aria-label={heat > 0 ? `${ariaLabel}, error square` : ariaLabel}
 			onKeyDown={(e) => {
 				if (e.key === "Enter" || e.key === " ") {
 					e.preventDefault();
@@ -352,6 +362,13 @@ const Square = memo(function Square({
 					?.focus();
 			}}
 		>
+			{heat > 0 && (
+				<span
+					className="square-heat-layer"
+					aria-hidden="true"
+					style={{ "--heat": heat } as React.CSSProperties}
+				/>
+			)}
 			{legalTarget && !pieceType && <div className="legal-move-dot" />}
 			{legalTarget && pieceType && <div className="legal-move-capture" />}
 			{pieceType && pieceColor && (
@@ -390,6 +407,8 @@ export function Chessboard({
 	lastMove = [],
 	highlightedSquares = [],
 	squareClasses = {},
+	heat = {},
+	hidePieces = false,
 	onMovePlayed,
 	onMoveAttempt,
 	playerDetails,
@@ -610,12 +629,13 @@ export function Chessboard({
 							<Square
 								key={notation}
 								notation={notation}
-								pieceType={piece?.type ?? null}
-								pieceColor={piece?.color ?? null}
+								pieceType={hidePieces ? null : (piece?.type ?? null)}
+								pieceColor={hidePieces ? null : (piece?.color ?? null)}
 								className={classes}
 								selected={selectedSquare === notation}
 								legalTarget={isLegalTarget}
 								checkmated={checkmatedKing === notation}
+								heat={heat[notation] ?? 0}
 								showCoordinates={showCoordinates}
 								showRankLabel={
 									showCoordinates && file === fileOrder[0]
@@ -640,6 +660,8 @@ export function Chessboard({
 			clearSelection,
 			fileOrder,
 			handleClick,
+			heat,
+			hidePieces,
 			highlightedSquares,
 			lastMoveSet,
 			legalTargetSet,

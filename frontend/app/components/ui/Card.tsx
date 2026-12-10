@@ -1,9 +1,9 @@
 import React from "react";
 
 /**
- * Panel: the one container in this product. Flat ground, a 1px seam, no
- * shadow and no radius large enough to read as a "card". Cards are avoided
- * as page structure; panels hold regions of one surface.
+ * Panel: the one container in this product. Flat ink ground, a 1px seam and
+ * a 16px radius. A card (20px) is the raised variant used for a measured
+ * figure, not for page structure.
  */
 export function Panel({
 	className = "",
@@ -15,7 +15,7 @@ export function Panel({
 	as?: "section" | "div" | "aside";
 }) {
 	return (
-		<Tag className={`rounded-[4px] border border-seam bg-panel ${className}`}>
+		<Tag className={`rounded-[var(--radius-panel)] border border-seam bg-panel ${className}`}>
 			{children}
 		</Tag>
 	);

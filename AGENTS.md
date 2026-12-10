@@ -52,6 +52,24 @@ Two apps live in this repo:
    comments, documentation, and agent responses. Use direct sentences, commas,
    colons, or parentheses when they communicate the idea more clearly.
 
+## UI system: "tournament hall at night"
+
+- Ink-black surfaces (canvas, panel, raised, inset), one blue accent and a
+  severity ramp. Board tones (`--board-light`, `--board-dark`,
+  `--board-edge`) appear only on the board and on badges that name a colour.
+- Radii: 20 on cards, 16 on panels, 12 on controls (`--radius-card`,
+  `--radius-panel`, `--radius-control`). Hairline seams, never shadows.
+- Numbers are tabular; counters tick, panels ease in, pieces never bounce.
+  Respect `prefers-reduced-motion`.
+- The dashboard primitives (metric card, sparkline, gauge, activity heatmap,
+  animated counter, toast, tooltip, drawer, command palette, kbd) live in
+  `frontend/app/components/ui/` and use MDI icons.
+- Arc is a shadcn-registry library. This repo did **not** vendor it: the same
+  patterns were rebuilt natively so no `lucide-react` or second icon package
+  enters the tree. If Arc is added later, swap its lucide imports for MDI in
+  every copied file, keep the 12/16/20 radius overrides, and record the change
+  in `frontend/AGENTS.md`.
+
 ## Documentation system (per app)
 
 Each app directory contains:

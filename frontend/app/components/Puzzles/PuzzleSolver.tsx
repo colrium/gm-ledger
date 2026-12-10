@@ -89,6 +89,10 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 	} | null>(null);
 	const [hintLoading, setHintLoading] = useState(false);
 	const [hintError, setHintError] = useState<string | null>(null);
+	/** Calibration: the stated confidence, before the first move. */
+	const [confidence, setConfidence] = useState<number | null>(null);
+	const [confidenceSaved, setConfidenceSaved] = useState(false);
+	const [confidenceError, setConfidenceError] = useState<string | null>(null);
 	const [reload, setReload] = useState(0);
 	const wrongTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/** Bumped whenever a different puzzle loads; stale replies are dropped. */
@@ -110,6 +114,9 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 		setHintError(null);
 		setSession(null);
 		setElapsedMs(0);
+		setConfidence(null);
+		setConfidenceSaved(false);
+		setConfidenceError(null);
 
 		puzzlesApi
 			.next({
@@ -175,6 +182,23 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 		},
 		[],
 	);
+
+	const saveConfidence = async (value: number) => {
+		if (!puzzle || !session || confidenceSaved) return;
+		setConfidence(value);
+		setConfidenceError(null);
+		try {
+			await puzzlesApi.setConfidence(puzzle.id, session.sessionId, value);
+			setConfidenceSaved(true);
+		} catch (err) {
+			setConfidence(null);
+			setConfidenceError(
+				err instanceof PuzzleApiError
+					? err.message
+					: "Confidence could not be saved.",
+			);
+		}
+	};
 
 	const flashWrong = (square: string) => {
 		setWrongSquare(square);
@@ -430,6 +454,34 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 								</select>
 							</label>
 						</div>
+
+						{/* Calibration: one confidence value per solve, before the first move. */}
+						{puzzle && session && !solved && (
+							<div className="flex flex-col gap-1.5 border-t border-seam pt-3">
+								<span className="text-xs font-medium text-muted">
+									How sure are you of the first move?
+								</span>
+								<div className="flex flex-wrap gap-1.5">
+									{[20, 40, 60, 80, 100].map((value) => (
+										<Button
+											key={value}
+											size="sm"
+											variant={confidence === value ? "primary" : "secondary"}
+											disabled={confidenceSaved || submitting}
+											onClick={() => void saveConfidence(value)}
+										>
+											{value}%
+										</Button>
+									))}
+								</div>
+								<p className="text-[11px] text-dim">
+									{confidenceSaved
+										? "Saved. This solve now counts on your calibration curve."
+										: "Stated before your move, compared with the result later."}
+								</p>
+								{confidenceError && <Message kind="err">{confidenceError}</Message>}
+							</div>
+						)}
 
 						<div className="flex flex-col gap-2">
 							<div className="flex flex-wrap items-center gap-2">

@@ -15,6 +15,8 @@ const session = {
 
 vi.mock("next/navigation", () => ({
 	usePathname: () => pathname.current,
+	// The command palette in the shell needs a router instance.
+	useRouter: () => ({ push: vi.fn() }),
 }));
 
 vi.mock("@/app/hooks/useBackendHealth", () => ({

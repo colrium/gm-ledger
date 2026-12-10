@@ -170,26 +170,26 @@ function PlayerPanel({
 }) {
 	const facts = gameFacts(game);
 	const colourName = colour === "w" ? "White" : "Black";
-	const emphasis = player.emphasis ? "board-player-panel--emphasis " : "";
+	const emphasis = player.emphasis ? "board-player-panel--emphasis" : "";
 
 	return (
 		<section
-			className={`board-player-panel ${emphasis}${colour === "w" ? "bg-white! text-black! " : "bg-black! text-white"}!`}
+			className={`mx-auto my-[0.35rem] flex min-h-[3.4rem] w-full max-w-[min(720px,100%)] items-center gap-3 rounded-[3px] border border-seam bg-raised px-[0.55rem] py-[0.45rem] max-[420px]:gap-[0.45rem] max-[420px]:px-[0.4rem] ${emphasis} ${colour === "w" ? "bg-white! text-black!" : "bg-black! text-white!"}`}
 			aria-label={`${colourName} player details`}
 		>
-			<div className={`board-player-identity `}>
+			<div className="flex min-w-0 flex-[1_1_9rem] items-center gap-2">
 				{player.avatarUrl ? (
 					<Image
 						src={player.avatarUrl}
 						alt={player.label ?? colourName}
-						className="board-player-avatar"
+						className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-seam-strong bg-inset text-[0.7rem] font-bold text-muted object-cover"
 						width={32}
 						height={32}
 						unoptimized
 					/>
 				) : (
 					<span
-						className={`board-player-avatar ${colour === "w" ? "bg-gray-300! border-gray-400! text-black! " : "bg-gray-600 text-white"}`}
+						className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full border text-[0.7rem] font-bold ${colour === "w" ? "border-gray-400 bg-gray-300 text-black" : "border-seam-strong bg-gray-600 text-white"}`}
 						aria-hidden="true"
 					>
 						{initials(player.name)}
@@ -221,14 +221,14 @@ function PlayerPanel({
 					>
 						{captured.length > 0 && (
 							<span
-								className="board-captured-pieces"
+								className="inline-flex max-w-[7.5rem] items-center gap-[0.05rem] overflow-hidden"
 								aria-label={`Captured ${colour === "w" ? "black" : "white"} pieces`}
 							>
 								{captured.map((piece, index) => (
 									<span
 										key={`${piece}-${index}`}
 										aria-hidden="true"
-										className={`piece-icon default-theme ${PIECE_ICON_CLASS[piece]} board-captured-piece board-captured-${colour === "w" ? "b" : "w"} piece-${colour === "w" ? "black" : "white"}`}
+										className={`piece-icon default-theme ${PIECE_ICON_CLASS[piece]} board-captured-${colour === "w" ? "b" : "w"} piece-${colour === "w" ? "black" : "white"} text-base leading-none`}
 									/>
 								))}
 							</span>
@@ -246,7 +246,11 @@ function PlayerPanel({
 			</div>
 
 			{player.badges && player.badges.length > 0 && (
-				<div className="board-player-badges hidden lg:flex " role="list" aria-label="Themes">
+				<div
+					className="hidden max-w-[40%] flex-wrap items-center gap-[0.2rem] lg:flex"
+					role="list"
+					aria-label="Themes"
+				>
 					{player.badges.map((badge) => (
 						<span key={badge} role="listitem" className={`px-2 py-0.25 border rounded-full lowercase bg-accent/5 text-[0.625rem] ${colour === "w" ? "text-gray-700 border-gray-200 " : "text-gray-100 border-gray-600 "} `}>
 							{badge}
@@ -255,14 +259,19 @@ function PlayerPanel({
 				</div>
 			)}
 
-			<div className="board-player-gameplay">
+			<div className="flex min-w-0 items-center justify-end gap-[0.35rem]">
 				{player.clock && (
-					<span className="board-player-clock">{player.clock}</span>
+					<span className="border-l border-seam pl-[0.35rem] font-mono text-xs font-semibold text-ink">
+						{player.clock}
+					</span>
 				)}
 			</div>
 
 			{facts.length > 0 && (
-				<p className="board-game-facts" title={facts.join(" · ")}>
+				<p
+					className="m-0 hidden max-w-[42%] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-right text-[0.7rem] leading-[1.25] text-dim sm:block"
+					title={facts.join(" · ")}
+				>
 					{facts.join(" · ")}
 				</p>
 			)}
@@ -386,10 +395,14 @@ const Square = memo(function Square({
 			{showCoordinates && (
 				<>
 					{showRankLabel && (
-						<div className="square-rank-label">{rank}</div>
+						<div className="pointer-events-none absolute left-[0.4cqw] top-[0.35cqw] font-mono text-[1.35cqw] font-semibold leading-none tracking-[0.02em] text-board-coord">
+							{rank}
+						</div>
 					)}
 					{showFileLabel && (
-						<div className="square-file-label">{file}</div>
+						<div className="pointer-events-none absolute bottom-[0.35cqw] right-[0.4cqw] font-mono text-[1.35cqw] font-semibold leading-none tracking-[0.02em] text-board-coord">
+							{file}
+						</div>
 					)}
 				</>
 			)}
@@ -603,7 +616,7 @@ export function Chessboard({
 	const grid = useMemo(
 		() =>
 			rankOrder.map((rank) => (
-				<div key={rank} className="chessboard-rank">
+				<div key={rank} className="grid grid-cols-[repeat(8,1fr)]">
 					{fileOrder.map((file) => {
 						const notation = squareNotation(file, rank);
 						const piece = board[8 - rank][FILES.indexOf(file)];
@@ -612,9 +625,9 @@ export function Chessboard({
 
 						const classes = [
 							"chessboard-square",
-							isDark ? "square-dark" : "square-light",
+							"relative flex h-full w-full cursor-pointer select-none items-center justify-center transition-[background-color,box-shadow] duration-[var(--step-duration)] ease-[var(--ease-step)]",
+							isDark ? "bg-board-dark" : "bg-board-light",
 							selectedSquare === notation && "square-selected",
-							isLegalTarget && "square-legal-move",
 							lastMoveSet.has(notation) && "square-last-move",
 							checkedKing === notation && "square-in-check",
 							checkmatedKing === notation && "square-checkmated",
@@ -688,9 +701,9 @@ export function Chessboard({
 					captured={material[topColour].captured}
 				/>
 			)}
-			<div className="chessboard-container">
+			<div className="w-full max-w-full">
 				<div
-					className={`chessboard orientation-${orientation} theme-${theme}`}
+					className={`chessboard @container relative mx-auto grid aspect-square w-full max-w-[min(720px,100%)] grid-rows-[repeat(8,1fr)] overflow-hidden border border-seam-strong orientation-${orientation} theme-${theme}`}
 				>
 					{grid}
 					{boardOverlay}

@@ -7,6 +7,7 @@ import { Chessboard } from "@/app/components/Chessboard/Chessboard";
 import {
 	Badge,
 	Button,
+	LeaderRow,
 	Message,
 	Panel,
 	PanelBody,
@@ -94,12 +95,13 @@ export function GuessYourMove() {
 	);
 
 	return (
-		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid w-full grid-cols-1 gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)] xl:items-start">
 			<div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-20">
 				{position ? (
 					<Chessboard
 						position={position.fen}
 						orientation={position.playerColor}
+						mounted
 						disabled={Boolean(result)}
 						playableColor={position.playerColor}
 						playerDetails={{
@@ -139,7 +141,7 @@ export function GuessYourMove() {
 						<select
 							value={gameId ?? ""}
 							onChange={(event) => setGameId(event.target.value)}
-							className="h-9 w-full rounded-[var(--radius-control)] border border-seam bg-inset px-2 text-sm text-ink"
+							className="h-9 w-full rounded-[var(--radius-control)] border border-seam bg-inset px-2 text-sm text-ink hover:border-seam-strong focus:border-accent"
 						>
 							{games.map((game) => (
 								<option key={game.id} value={game.id}>
@@ -189,26 +191,20 @@ export function GuessYourMove() {
 									<Message kind={result.better ? "info" : "err"}>
 										{result.message}
 									</Message>
-									<dl className="grid grid-cols-3 gap-3 border-t border-seam pt-3 text-sm">
-										<div>
-											<dt className="text-[11px] text-dim">Your guess</dt>
-											<dd className="font-mono text-ink">
-												{result.guessSan ?? "?"} ({result.guessPawns ?? "?"})
-											</dd>
-										</div>
-										<div>
-											<dt className="text-[11px] text-dim">You played</dt>
-											<dd className="font-mono text-ink">
-												{result.playedSan} ({result.playedPawns ?? "?"})
-											</dd>
-										</div>
-										<div>
-											<dt className="text-[11px] text-dim">Engine</dt>
-											<dd className="font-mono text-ink">
-												{result.bestSan ?? "?"} ({result.bestPawns ?? "?"})
-											</dd>
-										</div>
-									</dl>
+									<div className="flex flex-col gap-2 border-t border-seam pt-3">
+										<LeaderRow
+											label="Your guess"
+											value={`${result.guessSan ?? "?"} (${result.guessPawns ?? "?"})`}
+										/>
+										<LeaderRow
+											label="You played"
+											value={`${result.playedSan} (${result.playedPawns ?? "?"})`}
+										/>
+										<LeaderRow
+											label="Engine"
+											value={`${result.bestSan ?? "?"} (${result.bestPawns ?? "?"})`}
+										/>
+									</div>
 									<div className="flex flex-wrap gap-2">
 										{games && games.length > 1 && (
 											<Button

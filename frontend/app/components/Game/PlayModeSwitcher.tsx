@@ -18,7 +18,7 @@ export function PlayModeSwitcher({ mode }: { mode: PlayMode }) {
 		<div
 			role="group"
 			aria-label="Play mode"
-			className="flex w-fit overflow-hidden rounded-[3px] border border-seam"
+			className="flex w-fit overflow-hidden rounded-[var(--radius-tight)] border border-seam"
 		>
 			{MODES.map((item, i) => {
 				const active = item.id === mode;

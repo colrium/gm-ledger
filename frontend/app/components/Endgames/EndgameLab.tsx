@@ -7,6 +7,7 @@ import { Chessboard } from "@/app/components/Chessboard/Chessboard";
 import {
 	Badge,
 	Button,
+	LeaderRow,
 	Message,
 	Panel,
 	PanelBody,
@@ -97,12 +98,13 @@ export function EndgameLab() {
 	const winRate = stats?.byKind.find((row) => row.kind === kind)?.rate ?? null;
 
 	return (
-		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid w-full grid-cols-1 gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)] xl:items-start">
 			<div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-20">
 				{drill ? (
 					<Chessboard
 						position={drill.fen}
 						orientation={drill.playerColor}
+						mounted
 						disabled={submitting || Boolean(result)}
 						playableColor={drill.playerColor}
 						playerDetails={{
@@ -162,24 +164,30 @@ export function EndgameLab() {
 					</PanelHeader>
 					<PanelBody className="flex flex-col gap-3">
 						<div
-							className="flex gap-1"
+							className="flex gap-1 rounded-[var(--radius-control)] border border-seam bg-inset p-1 shadow-[var(--lift-0)]"
 							role="group"
 							aria-label="Endgame goal"
 						>
-							<Button
-								size="sm"
-								variant={kind === "win" ? "primary" : "secondary"}
-								onClick={() => setKind("win")}
-							>
-								Win
-							</Button>
-							<Button
-								size="sm"
-								variant={kind === "draw" ? "primary" : "secondary"}
-								onClick={() => setKind("draw")}
-							>
-								Draw
-							</Button>
+							{(
+								[
+									["win", "Win"],
+									["draw", "Draw"],
+								] as const
+							).map(([value, label]) => (
+								<button
+									key={value}
+									type="button"
+									aria-pressed={kind === value}
+									onClick={() => setKind(value)}
+									className={`h-8 flex-1 rounded-[var(--radius-tight)] text-[13px] font-medium transition-colors duration-[var(--duration-fast)] ${
+										kind === value
+											? "bg-raised text-ink shadow-[var(--lift-1)]"
+											: "text-muted hover:text-ink"
+									}`}
+								>
+									{label}
+								</button>
+							))}
 						</div>
 
 						{drill ? (
@@ -230,20 +238,13 @@ export function EndgameLab() {
 						</div>
 
 						{stats && (
-							<dl className="grid grid-cols-2 gap-3 border-t border-seam pt-3">
-								<div>
-									<dt className="text-[11px] text-dim">Your conversion</dt>
-									<dd className="font-mono text-sm text-ink">
-										{winRate === null ? "No attempts yet" : `${winRate}%`}
-									</dd>
-								</div>
-								<div>
-									<dt className="text-[11px] text-dim">Attempts</dt>
-									<dd className="font-mono text-sm text-ink">
-										{stats.attempts}
-									</dd>
-								</div>
-							</dl>
+							<div className="flex flex-col gap-2 border-t border-seam pt-3">
+								<LeaderRow
+									label="Your conversion"
+									value={winRate === null ? "No attempts yet" : `${winRate}%`}
+								/>
+								<LeaderRow label="Attempts" value={stats.attempts} />
+							</div>
 						)}
 					</PanelBody>
 				</Panel>

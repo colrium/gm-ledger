@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess, type Move, type Square } from "chess.js";
 import { Chessboard } from "../Chessboard/Chessboard";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiRefresh } from "@mdi/js";
 import {
 	Badge,
 	Button,
+	Figure,
 	Message,
 	Panel,
 	PanelBody,
@@ -342,7 +343,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 	};
 
 	return (
-		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid w-full grid-cols-1 gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)] xl:items-start">
 			<div
 				className={`flex w-full min-w-0 flex-col gap-3 ${puzzle ? "lg:sticky lg:top-20" : ""}`}
 			>
@@ -351,6 +352,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						position={fen}
 						orientation={puzzle.playerColor}
 						showCoordinates
+						mounted
 						disabled={loading || submitting || Boolean(solved)}
 						playableColor={puzzle.playerColor}
 						playerDetails={
@@ -366,7 +368,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						onMoveAttempt={onMoveAttempt}
 					/>
 				) : (
-					<div className="flex aspect-square w-full max-w-[640px] items-center justify-center rounded-[3px] border border-seam bg-panel">
+					<div className="flex aspect-square w-full max-w-[640px] items-center justify-center rounded-[var(--radius-panel)] border border-seam bg-panel">
 						{loading ? (
 							<span className="flex items-center gap-2 text-xs text-dim">
 								<Spinner size="sm" label="Loading puzzle" />
@@ -415,33 +417,47 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 						Puzzle
 					</PanelHeader>
 					<PanelBody className="flex flex-col gap-3">
-						<div className="grid grid-cols-2 gap-3">
-							<label className="flex flex-col gap-1.5">
-								<span className="text-xs font-medium text-muted">
+						<div className="flex flex-col gap-3">
+							<div>
+								<span className="mb-1.5 block text-xs font-medium text-muted">
 									Theme
 								</span>
-								<select
-									value={theme}
-									onChange={(e) => setTheme(e.target.value)}
-									className="h-9 w-full rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink hover:border-seam-strong focus:border-accent focus:outline-none"
+								<div
+									role="tablist"
+									aria-label="Puzzle theme filters"
+									className="flex gap-1 overflow-x-auto border-b border-seam [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 								>
-									{themeOptions.map((option) => (
-										<option key={option} value={option}>
-											{option === "all"
-												? "All themes"
-												: puzzleThemeLabel(option)}
-										</option>
-									))}
-								</select>
-							</label>
-							<label className="flex flex-col gap-1.5">
+									{themeOptions.map((option) => {
+										const active = option === theme;
+										return (
+											<button
+												key={option}
+												type="button"
+												role="tab"
+												aria-selected={active}
+												onClick={() => setTheme(option)}
+												className={`-mb-px border-b-2 px-2.5 py-1.5 text-[13px] whitespace-nowrap transition-colors duration-[var(--duration-fast)] ${
+													active
+														? "border-accent font-medium text-ink"
+														: "border-transparent text-dim hover:text-muted"
+												}`}
+											>
+												{option === "all"
+													? "All themes"
+													: puzzleThemeLabel(option)}
+											</button>
+										);
+									})}
+								</div>
+							</div>
+							<label className="flex w-44 flex-col gap-1.5">
 								<span className="text-xs font-medium text-muted">
 									Rating
 								</span>
 								<select
 									value={band}
 									onChange={(e) => setBand(e.target.value)}
-									className="h-9 w-full rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink hover:border-seam-strong focus:border-accent focus:outline-none"
+									className="h-9 w-full rounded-[var(--radius-control)] border border-seam bg-inset px-2 text-sm text-ink hover:border-seam-strong focus:border-accent"
 								>
 									{BANDS.map((option) => (
 										<option
@@ -461,17 +477,26 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 								<span className="text-xs font-medium text-muted">
 									How sure are you of the first move?
 								</span>
-								<div className="flex flex-wrap gap-1.5">
+								<div
+									role="group"
+									aria-label="Confidence"
+									className="flex gap-1 rounded-[var(--radius-control)] border border-seam bg-inset p-1 shadow-[var(--lift-0)]"
+								>
 									{[20, 40, 60, 80, 100].map((value) => (
-										<Button
+										<button
 											key={value}
-											size="sm"
-											variant={confidence === value ? "primary" : "secondary"}
+											type="button"
+											aria-pressed={confidence === value}
 											disabled={confidenceSaved || submitting}
 											onClick={() => void saveConfidence(value)}
+											className={`h-8 flex-1 rounded-[var(--radius-tight)] font-mono text-xs tabular-nums transition-colors duration-[var(--duration-fast)] disabled:cursor-not-allowed disabled:opacity-45 ${
+												confidence === value
+													? "bg-raised font-semibold text-ink shadow-[var(--lift-1)]"
+													: "text-muted hover:text-ink"
+											}`}
 										>
 											{value}%
-										</Button>
+										</button>
 									))}
 								</div>
 								<p className="text-[11px] text-dim">
@@ -542,7 +567,7 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 							<dl className="grid grid-cols-3 gap-3 border-t border-seam pt-3">
 								<div>
 									<dt className="text-[11px] text-dim">This solve</dt>
-									<dd className="font-mono text-sm font-medium text-ink">
+									<dd className="font-mono text-[32px] leading-none font-medium text-ink tabular-nums">
 										<time
 											dateTime={`PT${Math.floor(elapsedMs / 1000)}S`}
 											aria-label={`Elapsed ${durationLabel(elapsedMs)}`}
@@ -580,8 +605,8 @@ export function PuzzleSolver({ initialTheme }: { initialTheme?: string }) {
 									<dt className="text-[11px] text-dim">
 										Streak
 									</dt>
-									<dd className="text-sm font-medium text-ink">
-										{stats.streak}
+									<dd>
+										<Figure value={stats.streak} size="m" />
 									</dd>
 								</div>
 								<div>

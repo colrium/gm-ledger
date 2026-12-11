@@ -93,9 +93,11 @@ function PlayerRow({
 			<dt className="flex items-center gap-2 text-xs text-dim">
 				<span
 					aria-hidden="true"
-					className={`h-2.5 w-2.5 rounded-full border border-seam ${
-						colour === "White" ? "bg-white" : "bg-ink"
-					}`}
+					className="h-2.5 w-2.5 rounded-full border border-seam"
+					style={{
+						background:
+							colour === "White" ? "var(--eval-white)" : "var(--ink)",
+					}}
 				/>
 				{colour}
 			</dt>

@@ -2,29 +2,27 @@
 
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiChevronRight } from "@mdi/js";
-import { Badge } from "@/app/components/ui";
-import {
-	endReasonLabel,
-	resultLabel,
-	resultToneClass,
-} from "@/app/lib/gameResult";
+import { Badge, ResultMark } from "@/app/components/ui";
+import { endReasonLabel, resultLabel } from "@/app/lib/gameResult";
 import type { GameSummary } from "@/app/lib/api";
 
 /** The library's one analysis vocabulary, shared with the analysis panel. */
 export function AnalysisCell({ game }: { game: GameSummary }) {
+	// Status is never severity coloured: ink and outline carry it, and the
+	// running state alone takes the accent.
 	switch (game.analysisStatus) {
 		case "COMPLETED":
-			return <Badge tone="best">Analyzed</Badge>;
+			return <Badge>Analyzed</Badge>;
 		case "RUNNING":
 			return <Badge tone="accent">Running</Badge>;
 		case "PENDING":
 			return <Badge>Queued</Badge>;
 		case "FAILED":
-			return <Badge tone="blunder">Failed</Badge>;
+			return <Badge>Failed</Badge>;
 		case "CANCELLED":
-			return <Badge tone="inaccuracy">Cancelled</Badge>;
+			return <Badge>Cancelled</Badge>;
 		default:
 			return <span className="text-xs text-dim">Not yet</span>;
 	}
@@ -82,15 +80,23 @@ export const gameColumns: ColumnDef<GameSummary, unknown>[] = [
 		id: "result",
 		header: "Result",
 		enableSorting: false,
-		cell: ({ row }) => (
-			<span
-				className={`whitespace-nowrap text-xs font-medium ${resultToneClass(
-					row.original.result,
-				)}`}
-			>
-				{resultLabel(row.original.result) ?? "Not available"}
-			</span>
-		),
+		cell: ({ row }) => {
+			const result = row.original.result;
+			const mark =
+				result === "WIN" ? (
+					<ResultMark result="win" />
+				) : result === "DRAW" ? (
+					<ResultMark result="draw" />
+				) : result === "LOSS" || result === "TIMEOUT" || result === "FORFEIT" ? (
+					<ResultMark result="loss" />
+				) : null;
+			return (
+				<span className="inline-flex items-center gap-2 whitespace-nowrap text-xs text-muted">
+					{mark}
+					{resultLabel(result) ?? "Not available"}
+				</span>
+			);
+		},
 	},
 	{
 		id: "detail",

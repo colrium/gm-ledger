@@ -6,6 +6,7 @@ import {
 	Badge,
 	Button,
 	Input,
+	LeaderRow,
 	Message,
 	Panel,
 	PanelBody,
@@ -103,16 +104,13 @@ export function ScoutingPanel() {
 							<p className="text-sm text-ink">
 								{report.notes.join(" · ")}
 							</p>
-							<div className="grid gap-3 sm:grid-cols-2">
+							<div className="flex flex-col gap-2.5">
 								{report.colors.map((side) => (
-									<div key={side.color} className="rounded-[var(--radius-control)] border border-seam bg-raised/40 p-3">
-										<p className="panel-label">
-											As {side.color === "w" ? "White" : "Black"}
-										</p>
-										<p className="mt-1 font-mono text-lg text-ink">
-											{side.games}
-										</p>
-									</div>
+									<LeaderRow
+										key={side.color}
+										label={`As ${side.color === "w" ? "White" : "Black"}`}
+										value={`${side.games} games`}
+									/>
 								))}
 							</div>
 							{(report.strengths.length > 0 || report.weaknesses.length > 0) && (
@@ -156,7 +154,7 @@ export function ScoutingPanel() {
 						</PanelHeader>
 						<PanelBody className="flex flex-col gap-4">
 							{report.prep.map((line) => (
-								<div key={line.color} className="flex flex-col gap-1">
+								<div key={line.color} className="flex flex-col gap-1 border-b border-seam pb-3 last:border-b-0 last:pb-0">
 									<p className="text-xs font-medium text-muted">
 										As {line.color === "w" ? "White" : "Black"}: {line.opening}{" "}
 										<span className="text-dim">({line.games} games)</span>

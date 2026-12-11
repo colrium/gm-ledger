@@ -73,13 +73,16 @@ app/
 
 - Tokens live in `app/globals.css`: ink-black surfaces, one blue accent,
   board tones (`--board-light`, `--board-dark`, `--board-edge`) for the board
-  and colour badges, and radii of 20/16/12 for cards, panels and controls.
-  Use the radius tokens, not raw pixel radii. The title rule is `.accent-rule`.
+  and colour badges, elevation tokens (`--lift-0` to `--lift-2` and
+  `--float` for buttons and popups; resting plates carry no shadow, only a
+  hairline seam border) and concentric radii of tight 3, control 6, panel 10, surface
+  14 and board 0. Use the radius tokens, not raw pixel radii. The title rule
+  is `.accent-rule` and the double ledger rule is the `LedgerRule` component.
 - Dashboard primitives are in `app/components/ui/` (metric card, sparkline,
   gauge, activity heatmap, animated counter, toast, tooltip, drawer, kbd,
   command palette). The shell mounts the palette and the toast region.
 - Arc is not vendored. If it is added later, its copied files must import MDI
-  icons instead of `lucide-react`, and the 12/16/20 radius overrides stay.
+  icons instead of `lucide-react`, and the concentric radii stay.
   Prefer the existing `DataTable` over swapping in Arc's table.
 
 The `ChessProvider`/`useChessGame` context owns the `chess.js` `Chess`

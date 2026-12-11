@@ -55,7 +55,7 @@
 	left: 50%;
 	transform: translate(-50%, -50%);
 	transition: top var(--step-duration) var(--ease-step);
-	font-family: var(--font-geist-mono), ui-monospace, monospace;
+	font-family: var(--font-mono), ui-monospace, monospace;
 	font-variant-numeric: tabular-nums;
 	font-size: 10px;
 	font-weight: 600;

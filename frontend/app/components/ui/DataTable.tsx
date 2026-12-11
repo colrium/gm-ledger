@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	flexRender,
 	getCoreRowModel,
@@ -14,7 +14,7 @@ import {
 	type RowSelectionState,
 	type SortingState,
 } from "@tanstack/react-table";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import {
 	mdiChevronLeft,
 	mdiChevronRight,
@@ -22,6 +22,7 @@ import {
 	mdiSortDescending,
 } from "@mdi/js";
 import { Input } from "./Input";
+import { Checkbox } from "./Checkbox";
 import { Spinner } from "./Spinner";
 
 export type DataTableRowSelection = RowSelectionState;
@@ -202,6 +203,7 @@ export function DataTable<TData>({
 
 	// Announce page and filter changes without moving focus.
 	const [announcement, setAnnouncement] = useState("");
+	const [scrolled, setScrolled] = useState(false);
 	useEffect(() => {
 		if (loading) {
 			setAnnouncement("Loading rows.");
@@ -236,28 +238,33 @@ export function DataTable<TData>({
 						/>
 					)}
 					{toolbar}
-					{enableSelection && selectedCount > 0 && (
-						<p className="font-mono text-xs text-dim">
-							{selectedCount} selected
-						</p>
-					)}
 				</div>
 			)}
 
 			{notice && <div className="px-3 pb-3">{notice}</div>}
 
-			<div className="overflow-x-auto">
+			<div
+				className={`max-h-[70vh] overflow-auto ${
+					scrolled ? "shadow-[0_1px_0_var(--seam-strong)]" : ""
+				}`}
+				onScroll={(event) =>
+					setScrolled(event.currentTarget.scrollTop > 4)
+				}
+			>
 				<table
 					className="w-full border-collapse text-sm"
 					aria-label={label}
 					aria-busy={loading || undefined}
 				>
-					<thead className="border-y border-seam">
+					<thead className="border-y border-seam bg-panel">
 						{table.getHeaderGroups().map((headerGroup) => (
 							<tr key={headerGroup.id} className="text-dim">
 								{enableSelection && (
-									<th scope="col" className="w-8 px-3 py-2">
-										<input
+									<th
+										scope="col"
+										className="sticky top-0 z-10 w-8 bg-panel px-3 py-2"
+									>
+										<Checkbox
 											type="checkbox"
 											aria-label="Select all rows on this page"
 											checked={table.getIsAllPageRowsSelected()}
@@ -285,7 +292,7 @@ export function DataTable<TData>({
 														? "descending"
 														: "none"
 											}
-											className="px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
+											className="sticky top-0 z-10 px-3 py-2 text-left text-[11px] font-medium uppercase tracking-[0.08em]"
 										>
 											{header.isPlaceholder ? null : header.column.getCanSort() &&
 												enableSorting ? (
@@ -333,11 +340,20 @@ export function DataTable<TData>({
 								</td>
 							</tr>
 						) : rows.length === 0 ? (
-							<tr>
-								<td colSpan={columnCount} className="px-3 py-8 text-center text-xs text-dim">
-									{empty ?? "No rows."}
-								</td>
-							</tr>
+							<>
+								<tr>
+									<td colSpan={columnCount} className="px-3 py-6 text-xs text-dim">
+										{empty ?? "No rows."}
+									</td>
+								</tr>
+								{[0, 1, 2].map((i) => (
+									<tr key={i} aria-hidden="true">
+										<td colSpan={columnCount} className="px-3 py-2">
+											<span className="skeleton-breath block h-4 rounded-[var(--radius-control)] bg-raised" />
+										</td>
+									</tr>
+								))}
+							</>
 						) : (
 							rows.map((row) => (
 								<tr
@@ -375,14 +391,21 @@ export function DataTable<TData>({
 											}
 											: undefined
 									}
-									className={`transition-colors hover:bg-raised/60 ${
+									style={
+										row.getIsSelected()
+											? {
+													boxShadow:
+														"inset 2px 0 0 var(--accent)",
+												}
+											: undefined
+									}
+									className={`transition-colors duration-[var(--duration-fast)] hover:bg-raised ${
 										onRowClick ? "cursor-pointer" : ""
 									}`}
 								>
 									{enableSelection && (
-										<td className="w-8 px-3 py-2">
-											<input
-												type="checkbox"
+										<td className="h-10 w-8 px-3 py-2">
+											<Checkbox
 												aria-label={`Select row ${row.index + 1}`}
 												checked={row.getIsSelected()}
 												disabled={!row.getCanSelect()}
@@ -391,7 +414,7 @@ export function DataTable<TData>({
 										</td>
 									)}
 									{row.getVisibleCells().map((cell) => (
-										<td key={cell.id} className="px-3 py-2">
+										<td key={cell.id} className="h-10 px-3 py-2">
 											{flexRender(
 												cell.column.columnDef.cell,
 												cell.getContext(),
@@ -432,7 +455,7 @@ export function DataTable<TData>({
 									pageSize: Number(e.target.value),
 								})
 							}
-							className="h-7 rounded-[3px] border border-seam bg-inset px-1 text-xs text-ink"
+							className="h-7 rounded-[var(--radius-control)] border border-seam bg-inset px-1 text-xs text-ink"
 						>
 							{pageSizes.map((size) => (
 								<option key={size} value={size}>
@@ -445,7 +468,7 @@ export function DataTable<TData>({
 						type="button"
 						onClick={() => goToPage(pageIndex - 1)}
 						disabled={!canPrevious || loading}
-						className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-seam px-2 text-xs text-muted transition-colors hover:text-ink disabled:opacity-40"
+						className="inline-flex h-7 items-center gap-1 rounded-[var(--radius-control)] border border-seam px-2 text-xs text-muted transition-colors hover:text-ink disabled:opacity-40"
 					>
 						<Icon path={mdiChevronLeft} size="0.75rem" className="shrink-0" />
 						Previous
@@ -454,13 +477,31 @@ export function DataTable<TData>({
 						type="button"
 						onClick={() => goToPage(pageIndex + 1)}
 						disabled={!canNext || loading}
-						className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-seam px-2 text-xs text-muted transition-colors hover:text-ink disabled:opacity-40"
+						className="inline-flex h-7 items-center gap-1 rounded-[var(--radius-control)] border border-seam px-2 text-xs text-muted transition-colors hover:text-ink disabled:opacity-40"
 					>
 						Next
 						<Icon path={mdiChevronRight} size="0.75rem" className="shrink-0" />
 					</button>
 				</div>
 			</div>
+
+			{enableSelection && selectedCount > 0 && (
+				<div
+					role="status"
+					className="slide-up-in plate fixed inset-x-4 bottom-20 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-[var(--radius-panel)] border-seam-strong bg-panel px-4 py-2.5 shadow-[var(--float)] md:bottom-4"
+				>
+					<span className="font-mono text-sm text-ink tabular-nums">
+						{selectedCount} selected
+					</span>
+					<button
+						type="button"
+						onClick={() => table.resetRowSelection()}
+						className="text-xs font-medium text-accent hover:underline"
+					>
+						Clear selection
+					</button>
+				</div>
+			)}
 
 			<p role="status" aria-live="polite" className="sr-only">
 				{announcement}

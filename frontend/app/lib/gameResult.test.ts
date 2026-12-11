@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endReasonLabel, resultLabel, resultToneClass } from "./gameResult";
+import { endReasonLabel, resultLabel } from "./gameResult";
 
 describe("resultLabel", () => {
 	it("labels stored results and leaves missing ones blank", () => {
@@ -8,12 +8,6 @@ describe("resultLabel", () => {
 		expect(resultLabel("DRAW")).toBe("Draw");
 		expect(resultLabel(null)).toBeNull();
 		expect(resultLabel(undefined)).toBeNull();
-	});
-
-	it("tones a win and a loss differently", () => {
-		expect(resultToneClass("WIN")).toBe("text-best");
-		expect(resultToneClass("LOSS")).toBe("text-blunder");
-		expect(resultToneClass("DRAW")).toBe("text-muted");
 	});
 });
 

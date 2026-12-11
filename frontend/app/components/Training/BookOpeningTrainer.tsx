@@ -6,16 +6,18 @@ import { Chessboard } from "../Chessboard/Chessboard";
 import { OpeningWalkthrough } from "./OpeningWalkthrough";
 import { ReviewQueue } from "./ReviewQueue";
 import { formatLine, lastMoveSquares, squaresForSan } from "@/app/lib/sanLine";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiChevronLeft, mdiRefresh } from "@mdi/js";
 import {
 	Badge,
 	Button,
 	Input,
+	LeaderRow,
 	Message,
 	Panel,
 	PanelBody,
 	PanelHeader,
+	SegmentedTicks,
 	Spinner,
 } from "@/app/components/ui";
 import {
@@ -382,13 +384,14 @@ export function BookOpeningTrainer() {
 	}
 
 	return (
-		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid w-full grid-cols-1 gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)] xl:items-start">
 			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
 				{drill ? (
 					<Chessboard
 						position={fen}
 						orientation={color}
 						showCoordinates
+						mounted
 						disabled={loading || submitting || completed}
 						playableColor={color}
 						lastMove={lastMove}
@@ -401,7 +404,7 @@ export function BookOpeningTrainer() {
 						onMoveAttempt={onMoveAttempt}
 					/>
 				) : (
-					<div className="flex aspect-square w-full max-w-[640px] items-center justify-center rounded-[3px] border border-seam bg-panel">
+					<div className="flex aspect-square w-full max-w-[640px] items-center justify-center rounded-[var(--radius-panel)] border border-seam bg-panel">
 						{loading ? (
 							<span className="flex items-center gap-2 text-xs text-dim">
 								<Spinner size="sm" label="Loading book opening" />
@@ -534,7 +537,7 @@ export function BookOpeningTrainer() {
 											</div>
 											<ul
 												aria-label="Opening families"
-												className="max-h-48 overflow-y-auto rounded-[3px] border border-seam"
+												className="max-h-48 overflow-y-auto rounded-[var(--radius-tight)] border border-seam"
 											>
 												{listLoading ? (
 													<li className="px-2.5 py-2 text-xs text-dim">
@@ -593,7 +596,7 @@ export function BookOpeningTrainer() {
 											<ul
 												role="listbox"
 												aria-label="Book openings"
-												className="max-h-48 overflow-y-auto rounded-[3px] border border-seam"
+												className="max-h-48 overflow-y-auto rounded-[var(--radius-tight)] border border-seam"
 											>
 										{listLoading ? (
 											<li className="px-2.5 py-2 text-xs text-dim">
@@ -681,17 +684,42 @@ export function BookOpeningTrainer() {
 						{drill ? (
 							<>
 								<div>
-									<p className="text-sm font-medium text-ink">{drill.name}</p>
+									<nav aria-label="Opening path">
+										<ol className="flex flex-wrap items-baseline gap-x-1.5 font-mono text-[11px] text-dim tabular-nums">
+											{drill.name.split(": ").map((segment, i, all) => (
+												<li key={segment} className="flex items-baseline gap-1.5">
+													{i > 0 && <span aria-hidden="true">/</span>}
+													<span
+														aria-current={i === all.length - 1 ? "step" : undefined}
+														className={i === all.length - 1 ? "text-accent" : undefined}
+													>
+														{segment}
+													</span>
+												</li>
+											))}
+											<li aria-hidden="true" className="text-dim">
+												· {completed ? "complete" : `move ${played + 1} of ${yourMoves}`}
+											</li>
+										</ol>
+									</nav>
+									<p className="mt-1.5 text-sm font-medium text-ink">{drill.name}</p>
 									<p className="mt-1 text-xs text-muted">
 										You are {colourName(color)}. The server applies the
 										opponent&apos;s book replies after your move.
 									</p>
 								</div>
-								<div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-seam pt-3">
-									<span className="text-xs text-muted">{progress}</span>
-									<span className="font-mono text-[11px] text-dim">
-										{drill.plies} plies in the book line
-									</span>
+								<div className="flex flex-col gap-2 border-t border-seam pt-3">
+									<div className="flex flex-wrap items-baseline justify-between gap-2">
+										<span className="text-xs text-muted">{progress}</span>
+										<span className="font-mono text-[11px] text-dim">
+											{drill.plies} plies in the book line
+										</span>
+									</div>
+									<SegmentedTicks
+										value={played}
+										max={Math.max(yourMoves, 1)}
+										label={`${played} of ${yourMoves} of your moves played`}
+									/>
 								</div>
 								<p className="text-xs leading-relaxed text-muted">
 									{completed
@@ -721,26 +749,14 @@ export function BookOpeningTrainer() {
 					<PanelBody className="flex flex-col gap-3">
 						{overview ? (
 							<>
-								<dl className="grid grid-cols-3 gap-3">
-									<div>
-										<dt className="text-[11px] text-dim">Moves tried</dt>
-										<dd className="font-mono text-sm font-medium text-ink">
-											{overview.attempts}
-										</dd>
-									</div>
-									<div>
-										<dt className="text-[11px] text-dim">Accuracy</dt>
-										<dd className="font-mono text-sm font-medium text-ink">
-											{overview.attempts > 0 ? `${overview.accuracy}%` : "–"}
-										</dd>
-									</div>
-									<div>
-										<dt className="text-[11px] text-dim">Lines done</dt>
-										<dd className="font-mono text-sm font-medium text-ink">
-											{overview.completed}
-										</dd>
-									</div>
-								</dl>
+								<div className="flex flex-col gap-2">
+									<LeaderRow label="Moves tried" value={overview.attempts} />
+									<LeaderRow
+										label="Accuracy"
+										value={overview.attempts > 0 ? `${overview.accuracy}%` : "–"}
+									/>
+									<LeaderRow label="Lines done" value={overview.completed} />
+								</div>
 								{overview.lines.length > 0 && (
 									<p className="text-[11px] text-dim">
 										Pick a line to train it again.

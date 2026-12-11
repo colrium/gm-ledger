@@ -19,6 +19,7 @@ import { TrainingModule } from './training/training.module';
 import { EndgamesModule } from './endgames/endgames.module';
 import { ScoutingModule } from './scouting/scouting.module';
 import { GuessModule } from './guess/guess.module';
+import { VisionModule } from './vision/vision.module';
 import { AuthModule } from './auth/auth.module';
 import { AdminModule } from './admin/admin.module';
 import { AuthGuard } from './auth/auth.guard';
@@ -56,6 +57,7 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
     EndgamesModule,
     ScoutingModule,
     GuessModule,
+    VisionModule,
     OpeningsModule,
     GamesModule,
     AnalysisModule,

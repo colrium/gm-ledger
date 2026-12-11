@@ -1,5 +1,5 @@
 import Link from "next/link";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import {
 	mdiArrowRight,
 	mdiBookOpenPageVariant,
@@ -42,7 +42,7 @@ const TOOLS = [
 		href: "/vision",
 		label: "Vision drills",
 		icon: mdiEyeOutline,
-		detail: "Coordinate speed and knight-path practice on a bare board.",
+		detail: "Coordinates, knight paths, square colour, diagonals, attack maps and blindfold recall, at server decided levels.",
 	},
 	{
 		href: "/report",
@@ -71,26 +71,31 @@ export default function LabPage() {
 				title="Lab"
 				description="The training tools that do not need their own tab. Each one reads your stored games and training rows."
 			/>
-			<div className="grid gap-3 sm:grid-cols-2">
-				{TOOLS.map((tool) => (
-					<Panel key={tool.href} as="div">
-						<PanelBody className="flex h-full flex-col gap-2">
-							<div className="flex items-center gap-2">
-								<Icon path={tool.icon} size="1.125rem" className="shrink-0 text-accent" />
-								<h2 className="text-sm font-semibold text-ink">{tool.label}</h2>
-							</div>
-							<p className="text-xs leading-relaxed text-muted">{tool.detail}</p>
-							<Link
-								href={tool.href}
-								className="mt-auto inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-							>
-								Open
-								<Icon path={mdiArrowRight} size="0.875rem" className="shrink-0" />
-							</Link>
-						</PanelBody>
-					</Panel>
-				))}
-			</div>
+			<Panel>
+				<PanelBody className="px-0 py-0">
+					<ul className="divide-y divide-seam">
+						{TOOLS.map((tool) => (
+							<li key={tool.href}>
+								<Link
+									href={tool.href}
+									className="flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-raised/60"
+								>
+									<Icon path={tool.icon} size="1.25rem" className="shrink-0 text-accent" />
+									<span className="min-w-0 flex-1">
+										<span className="block text-sm font-medium text-ink">
+											{tool.label}
+										</span>
+										<span className="mt-0.5 block text-xs leading-relaxed text-muted">
+											{tool.detail}
+										</span>
+									</span>
+									<Icon path={mdiArrowRight} size="1rem" className="shrink-0 text-dim" />
+								</Link>
+							</li>
+						))}
+					</ul>
+				</PanelBody>
+			</Panel>
 		</div>
 	);
 }

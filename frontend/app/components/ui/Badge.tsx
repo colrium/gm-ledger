@@ -12,8 +12,8 @@ const TONES: Record<Tone, string> = {
 };
 
 /**
- * Badge: a pill-shaped status chip, never a floating pill for its own sake.
- * `SAMPLE` and severity labels use it; nothing decorative does.
+ * Badge: a tight 3px status chip, never a pill. `Sample` and severity labels
+ * use it; nothing decorative does. Sample stays the inaccuracy tone.
  */
 export function Badge({
 	tone = "neutral",
@@ -29,7 +29,7 @@ export function Badge({
 	return (
 		<span
 			title={title}
-			className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-semibold tracking-[0.06em] uppercase ${TONES[tone]} ${className}`}
+			className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-[var(--radius-tight)] border px-2 text-[10px] font-semibold tracking-[0.06em] uppercase ${TONES[tone]} ${className}`}
 		>
 			{children}
 		</span>

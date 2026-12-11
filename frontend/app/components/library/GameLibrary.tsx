@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PaginationState, SortingState } from "@tanstack/react-table";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiChevronRight, mdiRefresh } from "@mdi/js";
 import {
 	api,
@@ -70,7 +70,7 @@ function Segmented<T extends string>({
 		<div
 			role="group"
 			aria-label={label}
-			className="flex overflow-hidden rounded-[3px] border border-seam"
+			className="flex overflow-hidden rounded-[var(--radius-tight)] border border-seam"
 		>
 			{options.map((option, i) => {
 				const active = option.id === value;
@@ -527,9 +527,24 @@ export function GameLibrary() {
 							columns={gameColumns}
 							data={page?.data ?? []}
 							label="Game library"
-							onRowClick={(game) =>
-								router.push(`/analyze?gameId=${game.id}`)
-							}
+							onRowClick={(game) => {
+								const href = `/analyze?gameId=${game.id}`;
+								// Shared element transition where the View
+								// Transitions API exists; a plain navigation
+								// otherwise (M58).
+								const doc = document as Document & {
+									startViewTransition?: (
+										callback: () => void,
+									) => unknown;
+								};
+								if (doc.startViewTransition) {
+									doc.startViewTransition(() =>
+										router.push(href),
+									);
+								} else {
+									router.push(href);
+								}
+							}}
 							loading={loading}
 							search={{
 								value: query,
@@ -548,7 +563,7 @@ export function GameLibrary() {
 												resetPage();
 											}}
 											aria-label="Filter by platform"
-											className="h-7 rounded-[3px] border border-seam bg-inset px-1 text-xs text-ink"
+											className="h-7 rounded-[var(--radius-control)] border border-seam bg-inset px-1 text-xs text-ink"
 										>
 											<option value="all">All</option>
 											<option value="CHESS_COM">chess.com</option>
@@ -573,7 +588,7 @@ export function GameLibrary() {
 												resetPage();
 											}}
 											aria-label="Filter by result"
-											className="h-7 rounded-[3px] border border-seam bg-inset px-1 text-xs text-ink"
+											className="h-7 rounded-[var(--radius-control)] border border-seam bg-inset px-1 text-xs text-ink"
 										>
 											{RESULTS.map((option) => (
 												<option key={option.id} value={option.id}>

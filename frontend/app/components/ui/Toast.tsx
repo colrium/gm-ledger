@@ -53,7 +53,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 					<div
 						key={row.id}
 						role="status"
-						className={`pointer-events-auto rounded-[var(--radius-control)] border bg-raised px-3 py-2 text-xs ${TONES[row.tone]}`}
+						className={`float-in pointer-events-auto rounded-[var(--radius-control)] border bg-raised px-3 py-2 text-xs shadow-[var(--lift-2)] ${TONES[row.tone]}`}
 					>
 						{row.message}
 					</div>

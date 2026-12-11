@@ -165,6 +165,7 @@
 	position: relative;
 	z-index: 1;
 	transition: transform 120ms var(--ease-step);
+	pointer-events: none;
 }
 
 .piece-white .piece-symbol {

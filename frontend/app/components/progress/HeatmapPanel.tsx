@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Chessboard } from "@/app/components/Chessboard/Chessboard";
-import { Message, Panel, PanelBody, PanelHeader, Spinner } from "@/app/components/ui";
+import { ChartFrame, Message, Panel, PanelBody, Spinner } from "@/app/components/ui";
 import { insightsApi, type HeatmapReport } from "@/app/lib/insightsApi";
 import { useAccountStore } from "@/app/store/accountStore";
 
@@ -49,16 +49,18 @@ export function HeatmapPanel({ refreshToken = 0 }: { refreshToken?: number }) {
 
 	return (
 		<Panel>
-			<PanelHeader
-				action={
-					<span className="font-mono text-[11px] tabular-nums text-dim">
-						{report ? `${report.moves} moves read` : ""}
-					</span>
-				}
-			>
-				Blunder squares
-			</PanelHeader>
-			<PanelBody className="grid gap-4 sm:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+			<PanelBody>
+				<ChartFrame
+					title="Blunder squares"
+					readout={report ? `${report.moves} moves read` : undefined}
+					caption="Tints come from the destination square of your own errors in the newest analysed games. A darker square is a habit, not a single move."
+					empty={
+						report && report.squares.length === 0
+							? "No errors are stored yet. Analyse a game and your mistakes appear here, square by square."
+							: undefined
+					}
+				>
+					<div className="grid gap-4 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
 				{!userId ? (
 					<Message kind="info">
 						Sign in to draw the map from your own games.
@@ -91,7 +93,7 @@ export function HeatmapPanel({ refreshToken = 0 }: { refreshToken?: number }) {
 					{worst.map((row) => (
 						<div
 							key={row.square}
-							className="flex items-baseline justify-between gap-3 border-b border-seam pb-2 last:border-b-0"
+							className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-seam pb-2 last:border-b-0"
 						>
 							<span className="font-mono text-sm font-semibold text-ink">
 								{row.square}
@@ -118,12 +120,9 @@ export function HeatmapPanel({ refreshToken = 0 }: { refreshToken?: number }) {
 							Open the game behind square {report.worst.square}
 						</Link>
 					)}
-					<p className="text-[11px] leading-relaxed text-dim">
-						Tints come from the destination square of your own errors in the
-						newest analysed games. A darker square is a habit, not a single
-						move.
-					</p>
-				</div>
+					</div>
+					</div>
+				</ChartFrame>
 			</PanelBody>
 		</Panel>
 	);

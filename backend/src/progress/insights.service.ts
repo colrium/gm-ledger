@@ -24,6 +24,7 @@ const emptyDay = (date: string): ActivityDay => ({
   reviews: 0,
   book: 0,
   endgames: 0,
+  vision: 0,
   total: 0,
 });
 
@@ -36,6 +37,8 @@ export interface ActivityDay {
   reviews: number;
   book: number;
   endgames: number;
+  /** Vision runs with at least 10 attempts on that day (backend M45). */
+  vision: number;
   /** Sum of every measured action on that day. */
   total: number;
 }
@@ -130,6 +133,7 @@ export class InsightsService {
       reviews,
       book,
       endgames,
+      vision,
     ] = await Promise.all([
       this.prisma.game.findMany({
         where: {
@@ -158,6 +162,10 @@ export class InsightsService {
         where: { userId, createdAt: { gte: from } },
         select: { createdAt: true },
       }),
+      this.prisma.visionResult.findMany({
+        where: { userId, attempts: { gte: 10 }, createdAt: { gte: from } },
+        select: { createdAt: true },
+      }),
     ]);
 
     const byDay = new Map<string, ActivityDay>();
@@ -177,6 +185,7 @@ export class InsightsService {
     for (const row of reviews) day(row.updatedAt).reviews++;
     for (const row of book) if (row.lastTrainedAt) day(row.lastTrainedAt).book++;
     for (const row of endgames) day(row.createdAt).endgames++;
+    for (const row of vision) day(row.createdAt).vision++;
 
     // Every day in the window is present, so the calendar keeps its shape.
     const days: ActivityDay[] = [];
@@ -190,7 +199,8 @@ export class InsightsService {
         row.puzzles +
         row.reviews +
         row.book +
-        row.endgames;
+        row.endgames +
+        row.vision;
       days.push(row);
     }
 

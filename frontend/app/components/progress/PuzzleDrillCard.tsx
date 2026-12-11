@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiTarget } from "@mdi/js";
 import { Panel, PanelBody, PanelHeader } from "@/app/components/ui";
 import { puzzlesApi, type PuzzleThemeStats } from "@/app/lib/puzzlesApi";
@@ -62,7 +62,7 @@ export function PuzzleDrillCard() {
 				</div>
 				<Link
 					href={href}
-					className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
+					className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-tight)] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
 				>
 					<Icon path={mdiTarget} size="0.875rem" className="shrink-0" />
 					Open puzzles

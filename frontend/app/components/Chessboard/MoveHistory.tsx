@@ -4,10 +4,11 @@ import { useEffect, useRef } from "react";
 import { useChessGame } from "@/app/core/ChessGameContext";
 import { Panel, PanelBody, PanelHeader } from "@/app/components/ui";
 
-/** Move list for the live board: numbered SAN pairs, current move marked. */
+/** Move list for the live board: a ruled scoresheet of SAN pairs, current move on accent ground. */
 export function MoveHistory({ onMoveClick }: { onMoveClick?: (ply: number) => void }) {
 	const { history } = useChessGame();
 	const lastRef = useRef<HTMLDivElement>(null);
+	const currentPly = history.length;
 
 	const rows: { number: number; white?: string; black?: string }[] = [];
 	history.forEach((move, index) => {
@@ -40,7 +41,11 @@ export function MoveHistory({ onMoveClick }: { onMoveClick?: (ply: number) => vo
 									<button
 										type="button"
 										onClick={() => onMoveClick?.(ply)}
-										className="h-7 rounded-[2px] px-1.5 text-left font-mono text-xs text-muted transition-colors hover:bg-raised hover:text-ink"
+										className={`h-7 rounded-[var(--radius-tight)] px-1.5 text-left font-mono text-xs transition-colors duration-[var(--duration-fast)] ${
+											ply + 1 === currentPly
+												? "bg-accent font-medium text-accent-ink"
+												: "text-muted hover:bg-raised hover:text-ink"
+										}`}
 									>
 										{san}
 									</button>
@@ -48,8 +53,8 @@ export function MoveHistory({ onMoveClick }: { onMoveClick?: (ply: number) => vo
 									<span className="h-7" />
 								);
 							return (
-								<div key={row.number} className="col-span-3 grid grid-cols-subgrid">
-									<span className="pl-1.5 font-mono text-[11px] text-dim">
+								<div key={row.number} className="col-span-3 grid grid-cols-subgrid border-b border-seam last:border-b-0">
+									<span className="pl-1.5 font-mono text-[11px] text-muted">
 										{row.number}.
 									</span>
 									{cell(

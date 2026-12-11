@@ -15,10 +15,11 @@
    ============================================================================ */
 
 /*
-   "Tournament hall at night": ink-black surfaces graded in four steps, one
-   cool blue accent, and board tones that appear only on the board and on the
-   badges that name a colour. Hairline rules separate regions; the radii are
-   20 on cards, 16 on panels and 12 on controls.
+   "The Night Scorebook" (DESIGN.md): ink-black surfaces graded in four
+   steps, one cool blue accent, and board tones that appear only on the
+   board and on the badges that name a colour. Surfaces are plates with
+   elevation tokens, never ad hoc shadows. Radii are concentric:
+   tight 3, control 6, panel 10, surface 14, board 0.
 */
 :root,
 :root.dark {
@@ -82,6 +83,25 @@
 	--eval-white: #e7eaef;
 	--eval-black: #39414e;
 	--eval-divider: rgb(231 234 239 / 0.55);
+
+	/* Material (DESIGN.md): elevation, sheen, lamplight and grain. */
+	--lift-0: inset 0 1px 2px rgb(0 0 0 / 0.5);
+	--lift-1: inset 0 1px 0 rgb(255 255 255 / 0.035), 0 0 0 1px var(--seam);
+	--lift-2: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.4),
+		0 0 0 1px var(--seam-strong);
+	--float: inset 0 1px 0 rgb(255 255 255 / 0.06),
+		0 16px 40px -12px rgb(0 0 0 / 0.65), 0 0 0 1px var(--seam-strong);
+	--plate-sheen: linear-gradient(
+		180deg,
+		color-mix(in oklab, var(--panel) 96%, white),
+		var(--panel) 38%
+	);
+	--lamplight: radial-gradient(
+		120% 55% at 50% -12%,
+		color-mix(in oklab, var(--panel) 80%, white 6%),
+		transparent 70%
+	);
+	--grain-opacity: 0.025;
 }
 
 :root.light {
@@ -126,6 +146,25 @@
 	--eval-white: #ffffff;
 	--eval-black: #6b7683;
 	--eval-divider: rgb(20 24 29 / 0.45);
+
+	/* Material in light: the lighting model inverts, it does not copy. */
+	--lift-0: inset 0 1px 2px rgb(20 24 29 / 0.08);
+	--lift-1: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 1px var(--seam);
+	--lift-2: inset 0 1px 0 rgb(255 255 255 / 0.9),
+		0 1px 2px rgb(20 24 29 / 0.1), 0 0 0 1px var(--seam-strong);
+	--float: inset 0 1px 0 rgb(255 255 255 / 0.9),
+		0 16px 40px -12px rgb(20 24 29 / 0.18), 0 0 0 1px var(--seam-strong);
+	--plate-sheen: linear-gradient(
+		180deg,
+		color-mix(in oklab, var(--panel) 96%, black),
+		var(--panel) 38%
+	);
+	--lamplight: radial-gradient(
+		120% 55% at 50% -12%,
+		color-mix(in oklab, var(--panel) 84%, black 5%),
+		transparent 70%
+	);
+	--grain-opacity: 0.035;
 }
 
 @theme inline {
@@ -158,10 +197,14 @@
 	--color-eval-white: var(--eval-white);
 	--color-eval-black: var(--eval-black);
 
-	/* Generous on cards, tighter on controls. */
-	--radius-card: 20px;
-	--radius-panel: 16px;
-	--radius-control: 12px;
+	/* Concentric radii (DESIGN.md). Inner radius equals outer minus the
+	   padding between them. The board is square. */
+	--radius-tight: 3px;
+	--radius-control: 6px;
+	--radius-panel: 10px;
+	--radius-surface: 14px;
+	--radius-board: 0px;
+	--radius-card: 14px;
 
 	--color-background: var(--canvas);
 	--color-foreground: var(--text);
@@ -174,10 +217,19 @@
 
 @layer base {
 	:root {
-		/* The one authored moment: a shared easing so the eval marker, the
-		   graph cursor and the move-list cell move as one sweep. */
+		/* Motion tokens (DESIGN.md). The step easing is the shared sweep for
+		   the eval marker, graph cursor and move list cell. */
 		--ease-step: cubic-bezier(0.2, 0, 0, 1);
+		--ease-out: cubic-bezier(0.2, 0, 0, 1);
+		--ease-spring: linear(0, 0.42 12%, 0.82 26%, 1.04 40%, 1.02 55%, 1 70%, 1);
+		--duration-fast: 120ms;
+		--duration-base: 200ms;
+		--duration-slow: 320ms;
+		--duration-draw: 560ms;
 		--step-duration: 160ms;
+		/* Spacing rhythm: 32px between regions, 20px inside plates. */
+		--space-rhythm: 32px;
+		--space-plate: 20px;
 	}
 
 	html {
@@ -186,13 +238,34 @@
 	}
 
 	body {
-		background: var(--canvas);
+		background-color: var(--canvas);
+		background-image: var(--lamplight);
+		background-attachment: fixed;
 		color: var(--text);
-		font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+		font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
 		font-size: 14px;
 		line-height: 1.55;
 		-webkit-font-smoothing: antialiased;
 		text-rendering: optimizeLegibility;
+	}
+
+	/* Static grain tile applied once. It breaks the flat digital look and
+	   kills banding in the lamplight. Hidden under higher contrast. */
+	body::after {
+		content: "";
+		position: fixed;
+		inset: 0;
+		z-index: 9999;
+		pointer-events: none;
+		opacity: var(--grain-opacity);
+		mix-blend-mode: overlay;
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+	}
+
+	@media (prefers-contrast: more) {
+		body::after {
+			display: none;
+		}
 	}
 
 	/* Focus is one accent ring everywhere, never removed. */
@@ -234,7 +307,7 @@
 	}
 
 	kbd {
-		font-family: var(--font-geist-mono), ui-monospace, monospace;
+		font-family: var(--font-mono), ui-monospace, monospace;
 	}
 
 	/* Scrollbars are part of the design system, not the browser's default. */
@@ -287,7 +360,7 @@
 	}
 
 	.data {
-		font-family: var(--font-geist-mono), ui-monospace, monospace;
+		font-family: var(--font-mono), ui-monospace, monospace;
 		font-variant-numeric: tabular-nums;
 		font-size: 13px;
 		letter-spacing: -0.01em;
@@ -307,6 +380,148 @@
 			var(--seam) 60%,
 			transparent
 		);
+	}
+
+	/* Plate body (DESIGN.md): sheen over the solid panel token, a hairline
+	   1px seam edge, and no shadow. The solid layer under the sheen keeps
+	   every plate and popup fully opaque. */
+	.plate {
+		background: var(--plate-sheen), var(--panel);
+		border: 1px solid var(--seam);
+		box-shadow: none;
+	}
+
+	.plate-inset {
+		box-shadow: var(--lift-0);
+	}
+
+	/* Ledger rule draw: the double rule under a page title draws left to
+	   right once on load. The global reduced motion rule collapses it. */
+	@keyframes ledger-draw {
+		from {
+			transform: scaleX(0);
+		}
+		to {
+			transform: scaleX(1);
+		}
+	}
+
+	.ledger-rule-draw {
+		transform-origin: left center;
+		animation: ledger-draw var(--duration-draw) var(--ease-out) both;
+	}
+
+	/* Page enter: plates fade up 6px with a 40ms stagger, six at most.
+	   Reduced motion collapses this through the global rule above. */
+	@keyframes page-enter {
+		from {
+			opacity: 0;
+			transform: translateY(6px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	.page-enter > * {
+		animation: page-enter var(--duration-slow) var(--ease-out) both;
+	}
+
+	.page-enter > *:nth-child(2) {
+		animation-delay: 40ms;
+	}
+
+	.page-enter > *:nth-child(3) {
+		animation-delay: 80ms;
+	}
+
+	.page-enter > *:nth-child(4) {
+		animation-delay: 120ms;
+	}
+
+	.page-enter > *:nth-child(5) {
+		animation-delay: 160ms;
+	}
+
+	.page-enter > *:nth-child(6) {
+		animation-delay: 200ms;
+	}
+
+	/* Button loading rule: one indeterminate stroke along the bottom edge. */
+	@keyframes button-loading {
+		from {
+			transform: translateX(-110%);
+		}
+		to {
+			transform: translateX(320%);
+		}
+	}
+
+	.button-loading-rule {
+		animation: button-loading 1.1s var(--ease-out) infinite;
+	}
+
+	/* Float entrance for menus, dialogs, sheets and the palette. */
+	@keyframes float-in {
+		from {
+			opacity: 0;
+			transform: scale(0.98);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1);
+		}
+	}
+
+	.float-in {
+		animation: float-in 160ms var(--ease-out) both;
+	}
+
+	@keyframes slide-up-in {
+		from {
+			opacity: 0;
+			transform: translateY(12px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	.slide-up-in {
+		animation: slide-up-in var(--duration-base) var(--ease-out) both;
+	}
+
+	/* Height reveal for an answer panel: grid rows animate 0fr to 1fr. */
+	.reveal-rows {
+		display: grid;
+		grid-template-rows: 0fr;
+		transition: grid-template-rows var(--duration-base) var(--ease-out);
+	}
+
+	.reveal-rows.open {
+		grid-template-rows: 1fr;
+	}
+
+	.reveal-rows > div {
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	/* Skeleton breathing: opacity only, no travelling shimmer sweep. */
+	@keyframes skeleton-breath {
+		0%,
+		100% {
+			opacity: 0.55;
+		}
+		50% {
+			opacity: 1;
+		}
+	}
+
+	.skeleton-breath {
+		animation: skeleton-breath 1.6s var(--ease-out) infinite;
 	}
 }
 

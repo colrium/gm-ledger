@@ -3,8 +3,8 @@
 import { Chess } from "chess.js";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useMemo } from "react";
-import Icon from "@mdi/react";
+import { useEffect, useMemo, useState } from "react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiCheck } from "@mdi/js";
 import {
 	Chessboard,
@@ -36,11 +36,16 @@ import {
 } from "@/app/lib/severity";
 import {
 	Badge,
+	ChartFrame,
 	Panel,
 	PanelBody,
 	PanelHeader,
 	SampleNotice,
+	SectionLabel,
+	SeveritySpine,
+	type Severity as SpineSeverity,
 	Spinner,
+	Tabs,
 } from "@/app/components/ui";
 
 // The eval graph is only meaningful once a game is loaded, so it stays out of
@@ -50,7 +55,7 @@ const EvalGraph = dynamic(
 	{
 		ssr: false,
 		loading: () => (
-			<div className="flex h-26 items-center justify-center rounded-[3px] border border-dashed border-seam">
+			<div className="flex h-26 items-center justify-center rounded-[var(--radius-tight)] border border-dashed border-seam">
 				<Spinner size="sm" label="Loading eval graph" />
 			</div>
 		),
@@ -82,9 +87,48 @@ export function AnalysisWorkspace() {
 		evals,
 		orientation,
 		goToPly,
+		next,
+		prev,
+		first,
+		last,
+		flipOrientation,
 		isSample,
 		gameDetails,
 	} = useAnalysisStore();
+	const [tab, setTab] = useState("moves");
+
+	// Keyboard stepping lives here, not in MoveNav, so the shortcuts keep
+	// working whichever index tab is showing (M55).
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			const target = e.target as HTMLElement;
+			if (
+				target.tagName === "INPUT" ||
+				target.tagName === "TEXTAREA" ||
+				target.isContentEditable
+			) {
+				return;
+			}
+			if (e.metaKey || e.ctrlKey || e.altKey) return;
+			if (e.key === "ArrowLeft") {
+				e.preventDefault();
+				prev();
+			} else if (e.key === "ArrowRight") {
+				e.preventDefault();
+				next();
+			} else if (e.key === "Home") {
+				e.preventDefault();
+				first();
+			} else if (e.key === "End") {
+				e.preventDefault();
+				last();
+			} else if (e.key === "f") {
+				flipOrientation();
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [prev, next, first, last, flipOrientation]);
 	const {
 		evalAfter,
 		evalBefore,
@@ -265,46 +309,69 @@ export function AnalysisWorkspace() {
 		: "Starting position";
 
 	return (
-		<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] lg:items-start">
+		<div
+			className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] lg:items-start"
+			style={{ viewTransitionName: "analyze-stage" } as React.CSSProperties}
+		>
 			{/* Board stage. The board always gets the width; the rail sits flush
 			    against it and drops above it on narrow screens. */}
 			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
-				<div className="flex w-full flex-col gap-3 md:flex-row">
-					<EvalBar
-						evalPawns={evalAfter}
-						className="md:hidden lg:block"
-					/>
-					<div className="relative w-full min-w-0">
-						<EvalBar
-							evalPawns={evalAfter}
-							className="hidden md:flex lg:hidden"
-						/>
-						<Chessboard
-							position={fenAtPly}
-							orientation={orientation}
-							lastMove={lastMove}
-							showCoordinates
-							playerDetails={boardPlayers}
-							boardOverlay={
-								<>
-									<BestMoveArrow
-										bestMoveUci={showBestMove ? bestMoveForCurrent : null}
-										orientation={orientation}
-										bestMoveSan={bestMoveSan}
-									/>
-									{badgeSeverity && lastMove[1] && (
-										<MoveBadge
-											square={lastMove[1]}
-											severity={badgeSeverity}
-											san={currentSan}
-											orientation={orientation}
-										/>
-									)}
-								</>
+				{/* Horizontal eval strip above the mount on narrow screens; the
+				    vertical rail forms the mount edge from lg up. */}
+				<EvalBar evalPawns={evalAfter} className="lg:hidden" />
+				<Chessboard
+					position={fenAtPly}
+					orientation={orientation}
+					lastMove={lastMove}
+					showCoordinates
+					mounted
+					mountRail={
+						<EvalBar evalPawns={evalAfter} className="hidden lg:block" />
+					}
+					playerDetails={boardPlayers}
+					boardOverlay={
+						<>
+							<BestMoveArrow
+								bestMoveUci={showBestMove ? bestMoveForCurrent : null}
+								orientation={orientation}
+								bestMoveSan={bestMoveSan}
+							/>
+							{badgeSeverity && lastMove[1] && (
+								<MoveBadge
+									square={lastMove[1]}
+									severity={badgeSeverity}
+									san={currentSan}
+									orientation={orientation}
+								/>
+							)}
+						</>
+					}
+				/>
+
+				<Panel>
+					<PanelBody>
+						<ChartFrame
+							title="Evaluation"
+							unit="pawns for white"
+							readout={
+								moves.length > 0
+									? `${moveLabel} · ${formatPawns(evalAfter)}`
+									: undefined
 							}
-						/>
-					</div>
-				</div>
+							caption={
+								moves.length > 0
+									? "Ticks on the baseline mark mistakes and blunders. Click a tick or a point to jump."
+									: undefined
+							}
+						>
+							<EvalGraph
+								points={graphPoints}
+								currentPly={Math.max(0, currentPly - 1)}
+								onSelectPly={goToPly}
+							/>
+						</ChartFrame>
+					</PanelBody>
+				</Panel>
 
 				{/* What the reviewed game feeds: the patterns behind it and the goals
 			    they become. Below the board, never competing with it. */}
@@ -399,12 +466,6 @@ export function AnalysisWorkspace() {
 			{/* Panel column: the answer to "what happened here", then the means. */}
 			<div className="flex min-w-0 flex-col gap-4">
 				<Panel>
-					<PanelHeader>Moves</PanelHeader>
-					<PanelBody>
-						<MoveNav />
-					</PanelBody>
-				</Panel>
-				<Panel>
 					<PanelHeader
 						action={
 							analyzing ? (
@@ -424,7 +485,21 @@ export function AnalysisWorkspace() {
 					>
 						Review
 					</PanelHeader>
-					<PanelBody className="flex flex-col gap-4">
+					<PanelBody>
+						<Tabs
+							activeId={tab}
+							onChange={setTab}
+							tabs={[
+								{
+									id: "moves",
+									label: "Moves",
+									content: <MoveNav />,
+								},
+								{
+									id: "engine",
+									label: "Engine",
+									content: (
+										<div className="flex flex-col gap-4">
 						{isSample && (
 							<SampleNotice>{SAMPLE_GAME_META.note}</SampleNotice>
 						)}
@@ -498,7 +573,7 @@ export function AnalysisWorkspace() {
 									)}
 								</dl>
 								{currentExplanation && (
-									<div className="rounded-[3px] border border-seam bg-inset p-3">
+									<div className="rounded-[var(--radius-tight)] border border-seam bg-inset p-3">
 										<p className="text-[10px] font-semibold tracking-[0.06em] text-dim uppercase">
 											Engine note
 										</p>
@@ -516,67 +591,88 @@ export function AnalysisWorkspace() {
 							</p>
 						)}
 
-						<EvalGraph
-							points={graphPoints}
-							currentPly={Math.max(0, currentPly - 1)}
-							onSelectPly={goToPly}
-						/>
-
-						{keyMoments.length > 0 && (
-							<div className="flex flex-col gap-2 border-t border-seam pt-3">
-								<p className="text-[10px] font-semibold tracking-[0.06em] text-dim uppercase">
-									Key moments
-								</p>
-								<ul className="divide-y divide-seam border-y border-seam">
-									{keyMoments.map((moment) => (
-										<li key={moment.ply}>
-											<button
-												type="button"
-												onClick={() =>
-													goToPly(moment.ply)
-												}
-												className="w-full px-1 py-2 text-left transition-colors hover:bg-raised"
-											>
-												<span className="flex items-baseline justify-between gap-2">
-													<span className="font-mono text-xs text-ink">
-														{Math.ceil(
-															moment.ply / 2,
+										</div>
+									),
+								},
+								{
+									id: "notes",
+									label: "Notes",
+									content: (
+										<div className="flex flex-col gap-4">
+											{keyMoments.length > 0 ? (
+												<div>
+													<SectionLabel className="mb-1">
+														Key moments
+													</SectionLabel>
+													<SeveritySpine
+														entries={keyMoments.map(
+															(moment) => ({
+																key: String(moment.ply),
+																severity: moment.severity.toLowerCase() as SpineSeverity,
+																content: (
+																	<button
+																		type="button"
+																		onClick={() =>
+																			goToPly(moment.ply)
+																		}
+																		className="w-full text-left"
+																	>
+																		<span className="flex items-baseline justify-between gap-2">
+																			<span className="font-mono text-xs text-ink">
+																				{Math.ceil(
+																					moment.ply / 2,
+																				)}
+																				{moment.ply % 2 === 1
+																					? "."
+																					: "…"}{" "}
+																				{moment.san}
+																			</span>
+																			<span
+																				className={`text-[10px] font-semibold uppercase ${SEVERITY_TEXT_CLASS[moment.severity]}`}
+																			>
+																				{
+																					SEVERITY_LABEL[
+																						moment.severity
+																					]
+																				}
+																			</span>
+																		</span>
+																		<span className="mt-1 block text-[11px] leading-relaxed text-muted">
+																			{
+																				moment.explanation
+																			}
+																		</span>
+																	</button>
+																),
+															}),
 														)}
-														{moment.ply % 2 === 1
-															? "."
-															: "…"}{" "}
-														{moment.san}
-													</span>
-													<span
-														className={`text-[10px] font-semibold uppercase ${SEVERITY_TEXT_CLASS[moment.severity]}`}
-													>
-														{
-															SEVERITY_LABEL[
-																moment.severity
-															]
-														}
-													</span>
-												</span>
-												<span className="mt-1 block text-[11px] leading-relaxed text-muted">
-													{moment.explanation}
-												</span>
-											</button>
-										</li>
-									))}
-								</ul>
-							</div>
-						)}
+													/>
+												</div>
+											) : (
+												<p className="text-sm text-muted">
+													No key moments are stored for this
+													game yet. A moment appears here when
+													an analysed move is an inaccuracy,
+													mistake or blunder with an engine
+													note.
+												</p>
+											)}
+											<div>
+												<SectionLabel className="mb-2">
+													Source
+												</SectionLabel>
+												<PgnImport />
+											</div>
+										</div>
+									),
+								},
+							]}
+						/>
 					</PanelBody>
 				</Panel>
 
 				<GameAnalysisPanel />
 				<GameDetailsPanel game={gameDetails} isSample={isSample} />
-				<Panel>
-					<PanelHeader>Source</PanelHeader>
-					<PanelBody>
-						<PgnImport />
-					</PanelBody>
-				</Panel>
 			</div>
 		</div>
 	);

@@ -335,6 +335,11 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/guess/:gameId/attempt` | Judge a guessed move against the game move and the engine |
 | POST   | `/api/puzzles/:id/confidence` | State confidence before the first move |
 | GET    | `/api/puzzles/calibration` | Stated confidence against the measured solve rate |
+| POST   | `/api/vision/results`      | Store a vision run; server validates, recomputes accuracy and decides the level (60 req/min) |
+| GET    | `/api/vision/stats`        | Per drill best score, last ten, trend, server level and rule |
+| GET    | `/api/vision/history`      | Vision runs, newest first, cursor paginated (`take`, `cursor`, `drill`) |
+| GET    | `/api/vision/blindfold/next` | Blindfold position from your analysed games (or `book`), signed token, `showMs` |
+| POST   | `/api/vision/blindfold/attempt` | Score a blindfold rebuild (correct, missing, extra) and store the run (60 req/min) |
 | GET    | `/api/bots`               | Static bots, then the caller's and the shared `profile:<username>` bots |
 | POST   | `/api/bots/move`          | Bot reply to a FEN, with `source` for profile bots (60 req/min) |
 | POST   | `/api/bots/profile/:username` | Start a profile build job (`202`, 5 req/min) |
@@ -504,6 +509,23 @@ A build replaces the stored `RepertoireNode` rows and creates one review card
 per deviation, so the lines are trained through the same `/api/review` queue as
 the player's own blunders. Rebuilding is idempotent: an existing card for the
 same position is kept. No opening explorer is queried.
+
+## Vision lab
+
+Drill results are client played and server judged for plausibility:
+`POST /api/vision/results` bounds attempts, duration and correct answers per
+drill, rejects rates no human reaches, recomputes accuracy, and returns the
+stored row with the level the server recommends. Promotion needs the last
+three runs at a level to average at least 90% with the drill minimum of total
+answers; three runs under 60% demote one step. That decision lives in one
+pure function (`src/vision/vision.ts`), so a level can never be self-declared.
+Blindfold recall serves a middlegame or endgame position from the caller's own
+analysed games at the level piece count (about 4, 6, 8, 12, 16 non-king pieces
+plus kings), or a trimmed book opening position with `source: book` when no
+analysed candidate exists. The position rides in an HMAC token signed with
+`APP_SECRET`; the attempt endpoint verifies it, scores placements square by
+square, and stores the run. A day with at least one vision result of 10 or
+more attempts counts toward the activity calendar and streak.
 
 ## Spaced review
 

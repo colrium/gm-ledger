@@ -1,24 +1,172 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
-import Icon from "@mdi/react";
-import { mdiCheck, mdiChevronRight } from "@mdi/js";
+import { useEffect, useState } from "react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
+import { mdiCheck, mdiChevronRight, mdiEyeOutline } from "@mdi/js";
 import { PgnImport } from "@/app/components/Analysis/PgnImport";
 import { ReviewDueCard } from "@/app/components/Review/ReviewDueCard";
 import { TodayTrainingPlan } from "@/app/components/progress/TrainingPlan";
 import {
 	Button,
 	EmptyState,
+	LeaderRow,
 	PageTitle,
 	Panel,
 	PanelBody,
 	PanelHeader,
+	ResultMark,
 	SampleNotice,
+	Spinner,
 } from "@/app/components/ui";
+import { api, type GameSummary } from "@/app/lib/api";
+import { useDashboardReport } from "@/app/hooks/useDashboardReport";
 import { useLinkedAccounts } from "@/app/store/accountStore";
 import { useAnalysisStore } from "@/app/store/analysisStore";
 import { useGoalsStore } from "@/app/store/goalsStore";
+
+const CLASS_LABELS: Record<string, string> = {
+	BULLET: "Bullet",
+	BLITZ: "Blitz",
+	RAPID: "Rapid",
+	CLASSICAL: "Classical",
+	CORRESPONDENCE: "Correspondence",
+	DAILY: "Daily",
+	ULTRA_BULLET: "Ultra bullet",
+	UNKNOWN: "Unknown",
+};
+
+/** Rating by time class as leader rows (M56). The dashboard payload carries
+ *  no per-class series, so there is no sparkline to draw honestly here. */
+function RatingByTimeClassPanel() {
+	const { userId, report, failed } = useDashboardReport();
+	return (
+		<Panel>
+			<PanelHeader>Rating by time class</PanelHeader>
+			<PanelBody>
+				{!userId ? (
+					<p className="text-sm text-muted">
+						Sign in and sync an account to read your ratings.
+					</p>
+				) : !report ? (
+					failed ? (
+						<p className="text-sm text-muted">
+							Ratings are unavailable while the backend is offline.
+						</p>
+					) : (
+						<span className="flex items-center gap-2 text-xs text-dim">
+							<Spinner size="sm" label="Loading ratings" />
+							Reading your archive…
+						</span>
+					)
+				) : report.ratingByTimeClass.length === 0 ? (
+					<p className="text-sm text-muted">
+						No rated games yet. Sync an account to fill this.
+					</p>
+				) : (
+					<ul className="flex flex-col gap-2.5">
+						{report.ratingByTimeClass.map((row) => (
+							<li key={row.timeClass}>
+								<LeaderRow
+									label={CLASS_LABELS[row.timeClass] ?? row.timeClass}
+									value={row.latestRating ?? "n/a"}
+									hint={`${row.games} games${
+										row.winRate !== null
+											? ` · ${(row.winRate).toFixed(1)}% win rate`
+											: ""
+									}`}
+								/>
+							</li>
+						))}
+					</ul>
+				)}
+			</PanelBody>
+		</Panel>
+	);
+}
+
+function resultMarkFor(result: GameSummary["result"]) {
+	if (result === "WIN") return <ResultMark result="win" />;
+	if (result === "DRAW") return <ResultMark result="draw" />;
+	if (result === "LOSS" || result === "TIMEOUT" || result === "FORFEIT") {
+		return <ResultMark result="loss" />;
+	}
+	return <span className="text-xs text-dim">—</span>;
+}
+
+/** Recent games as a scoresheet strip with result marks (M56). */
+function RecentGamesStrip() {
+	const [games, setGames] = useState<GameSummary[] | null>(null);
+	useEffect(() => {
+		let cancelled = false;
+		api
+			.listGamesPage({ take: 8 })
+			.then((page) => {
+				if (!cancelled) setGames(page.data);
+			})
+			.catch(() => {
+				if (!cancelled) setGames([]);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+	return (
+		<Panel>
+			<PanelHeader
+				action={
+					<Link href="/library">
+						<span className="text-xs font-medium text-accent hover:underline">
+							All games
+						</span>
+					</Link>
+				}
+			>
+				Recent games
+			</PanelHeader>
+			<PanelBody className="px-0 py-0">
+				{games === null ? (
+					<p className="px-5 py-4 text-sm text-dim">Reading your latest games…</p>
+				) : games.length === 0 ? (
+					<p className="px-5 py-4 text-sm text-muted">
+						No games are readable here yet. Sync an account or load a game
+						in the library.
+					</p>
+				) : (
+					<ul className="divide-y divide-seam">
+						{games.map((game) => (
+							<li key={game.id}>
+								<Link
+									href={`/analyze?gameId=${encodeURIComponent(game.id)}`}
+									className="flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-raised/60"
+								>
+									{resultMarkFor(game.result)}
+									<span className="min-w-0 flex-1 truncate text-sm text-ink">
+										{game.whiteUsername ?? "White"} vs{" "}
+										{game.blackUsername ?? "Black"}
+										{game.openingName && (
+											<span className="text-dim"> · {game.openingName}</span>
+										)}
+									</span>
+									{game.hasAnalysis && (
+										<span className="hidden shrink-0 text-[11px] text-dim sm:inline">
+											Analysed
+										</span>
+									)}
+									<span className="shrink-0 font-mono text-[11px] text-dim tabular-nums">
+										{game.playedAt
+											? new Date(game.playedAt).toLocaleDateString("en-GB")
+											: ""}
+									</span>
+								</Link>
+							</li>
+						))}
+					</ul>
+				)}
+			</PanelBody>
+		</Panel>
+	);
+}
 
 /**
  * The dashboard is a work surface, not a poster: it says what is loaded, what
@@ -79,16 +227,45 @@ export default function DashboardPage() {
 		},
 	];
 
+	const today = new Date().toLocaleDateString("en-GB", {
+		weekday: "short",
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+	});
+
 	return (
-		<div className="mx-auto flex w-full max-w-[1180px] flex-col gap-6 px-4 py-6 sm:px-6">
+		<div className="mx-auto flex w-full max-w-[1240px] flex-col gap-8 px-4 py-6 sm:px-6">
 			<PageTitle
 				title="Dashboard"
+				meta={today}
 				description="Import a game, read what the engine made of it, and keep the ledger of what to fix next."
+				action={
+					<Link href="/session">
+						<Button variant="primary">Today&apos;s session</Button>
+					</Link>
+				}
 			/>
 
-			<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-				<div className="flex min-w-0 flex-col gap-4">
+			<div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+				<div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
 					<TodayTrainingPlan />
+
+					<ReviewDueCard />
+
+					<Link
+						href="/vision"
+						className="plate flex items-center gap-3 rounded-[var(--radius-panel)] px-5 py-3.5 transition-colors hover:bg-raised/60"
+					>
+						<Icon path={mdiEyeOutline} size="1.25rem" className="shrink-0 text-accent" />
+						<span className="min-w-0 flex-1">
+							<span className="block text-sm font-medium text-ink">Vision drills</span>
+							<span className="mt-0.5 block text-xs text-muted">
+								Coordinates, knight paths and blindfold recall at your server level.
+							</span>
+						</span>
+						<Icon path={mdiChevronRight} size="1rem" className="shrink-0 text-dim" />
+					</Link>
 
 					<Panel>
 						<PanelHeader
@@ -189,8 +366,6 @@ export default function DashboardPage() {
 						</PanelBody>
 					</Panel>
 
-					<ReviewDueCard />
-
 					<Panel>
 						<PanelHeader
 							action={
@@ -219,17 +394,14 @@ export default function DashboardPage() {
 									/>
 								</div>
 							) : (
-								<ul className="divide-y divide-seam">
+								<ul className="flex flex-col gap-2.5 px-5 py-4">
 									{goals.slice(0, 4).map((g) => (
-										<li key={g.id} className="px-4 py-2.5">
-											<p className="text-sm text-ink">
-												{g.title}
-											</p>
-											{"detail" in g && g.detail && (
-												<p className="mt-0.5 max-w-[68ch] text-xs text-muted">
-													{g.detail}
-												</p>
-											)}
+										<li key={g.id}>
+											<LeaderRow
+												label={g.title}
+												value="Active"
+												hint={"detail" in g ? g.detail : undefined}
+											/>
 										</li>
 									))}
 								</ul>
@@ -238,6 +410,8 @@ export default function DashboardPage() {
 					</Panel>
 				</div>
 
+				<div className="flex flex-col gap-4 lg:col-span-5">
+					<RatingByTimeClassPanel />
 				<Panel className="lg:sticky lg:top-20">
 					<PanelHeader>Setup</PanelHeader>
 					<PanelBody className="px-0 py-0">
@@ -286,7 +460,10 @@ export default function DashboardPage() {
 						</ol>
 					</PanelBody>
 				</Panel>
+				</div>
 			</div>
+
+			<RecentGamesStrip />
 		</div>
 	);
 }

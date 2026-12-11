@@ -71,9 +71,8 @@ export function LineChart({
 						<span className="text-dim">1 snapshot so far</span>
 					) : (
 						<>
-							<span
-								style={{ color: delta >= 0 ? "var(--best)" : "var(--blunder)" }}
-							>
+							{/* Rating deltas are ink, never severity colours. */}
+							<span className="text-ink">
 								{delta >= 0 ? "+" : ""}
 								{fmt(delta)}
 								{unit}

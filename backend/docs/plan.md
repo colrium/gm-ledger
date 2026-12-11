@@ -2870,6 +2870,81 @@ training, puzzle and endgame tables already hold.
 
 ---
 
+## Milestone 45: Vision results, levels and blindfold positions
+
+Store vision practice, own the level rules, and serve real positions for
+blindfold recall.
+
+Prerequisites: none in the backend. Frontend M66 depends on this milestone and
+on frontend M50 to M53.
+
+**Approach**: the client plays the drills and reports a result; the server
+validates it, stores it and decides the player's recommended level, so a level
+can never be self-declared. Blindfold recall uses positions from the player's
+own analysed games, issued as a signed token, so the server scores the answer
+and the answer is never sent to the client in a reusable form beyond the FEN
+that was shown. All FEN handling goes through chess.js.
+
+- [x] Prisma: `VisionResult` (`id`, `userId`, `drill`, `level`, `mode`,
+      `attempts`, `correct`, `score`, `durationMs`, `details Json?`,
+      `createdAt`) with an index on `(userId, drill, createdAt)`. Drill enum:
+      `COORDINATES`, `KNIGHT_PATH`, `SQUARE_COLOR`, `DIAGONALS`, `ATTACK_MAP`,
+      `BLINDFOLD`. Mode enum: `TIMED`, `UNTIMED`, `ENDLESS`. Migration shipped,
+      applied migrations untouched.
+- [x] `POST /api/vision/results` with a class-validator DTO: bounded
+      `attempts`, `correct <= attempts`, `durationMs` within sane limits per
+      drill, `level` 1 to 5. The server recomputes accuracy and rejects
+      impossible rates (for example more correct answers per second than a
+      human can type). Returns the stored row and the updated level state.
+- [x] Level model in one pure function: a level is passed when the last three
+      results at that level for that drill average 90% accuracy or better with a
+      minimum number of attempts per drill. Promotion and a one step demotion
+      after three results under 60% are decided only here.
+- [x] `GET /api/vision/stats`: per drill, best score, last ten results, accuracy
+      trend, current level and the rule that decides the next one (so the UI can
+      state it honestly).
+- [x] `GET /api/vision/history`: cursor paginated, following the existing
+      pagination conventions in `backend/docs`.
+- [x] `GET /api/vision/blindfold/next?level=`: picks a middlegame or endgame
+      position from the user's own analysed games with a piece count set by
+      level (about 4, 6, 8, 12, 16 pieces plus kings), returns `{ token, fen,
+      showMs, source }` where `source` names the game, or `book` when the user
+      has no analysed games and a book opening position is used (and says so).
+      Token is an HMAC over the FEN and issue time using the existing app
+      secret.
+- [x] `POST /api/vision/blindfold/attempt`: verifies the token, scores the
+      placement square by square (correct, missing, extra), stores a
+      `VisionResult`, returns the full diff and the level state.
+- [x] Activity: a day with at least one vision result of 10 or more attempts
+      counts toward the existing activity and streak calculation. Update the
+      note that says vision practice does not count.
+- [x] Swagger decorators, validation pipe unknown property rejection, throttle
+      on the result endpoints.
+- [x] Jest: level promotion and demotion cases, impossible result rejection,
+      stats aggregation, token tamper and expiry, blindfold scoring including
+      extra pieces, activity inclusion.
+
+Files likely touched: `backend/prisma/schema.prisma`, new migration,
+`backend/src/vision/*`, `backend/src/app.module.ts`,
+`backend/src/progress/insights.service.ts` (activity), `backend/README.md`.
+
+Verification: `npm run build`, `npm test`, `npm run lint`, migration applied or
+generated, live probe as `dev` if a database is available.
+
+**Acceptance**: a client can store a result, read per drill stats and a level,
+get a blindfold position from its own games, and see vision days in the
+streak.
+
+**Notes** (2026-12-11, implementation):
+- Migration `20261211000000_vision_results` adds VisionDrill and VisionMode enums plus VisionResult with index `(userId, drill, createdAt)`. Generated with prisma migrate diff from the pre-M45 schema and applied to the local database with migrate deploy.
+- Pure rules in `src/vision/vision.ts`: per drill attempt, duration and correct-per-second ceilings, accuracy recompute, one level function. Promotion needs the last three runs at a level to average at least 90% with drill minimum total answers (30 coordinates and square colour, 15 diagonals, 6 knight path and attack map, 3 blindfold). Three runs under 60% demote one step, capped at level 5 and floored at 1.
+- Blindfold: candidates are middlegame and endgame moves (ply 20+) from the caller's own analysed games, closest non-king count to the level target (about 4, 6, 8, 12, 16 plus kings) with rotation by prior blindfold runs. The token is an HMAC over fen, level, user and expiry with the app secret, 15 minute life. The book fallback trims a book opening position to the level count through chess.js and says `book` in source. Show times 15s down to 5s by level.
+- Activity: InsightsService counts vision results with at least 10 attempts per day into the new `vision` field and the streak total. Blindfold attempts count their target pieces, so levels 4 and 5 qualify on their own.
+- Checks: `nest build` 0, eslint 0 on touched files, jest vision 18/18, full suite 58 suites and 572 tests, swagger spec green with the five routes. Live probe 2026-12-11 as dev on port 3011: stats returned all six drills with levels, one coordinates result stored (19 of 20, accuracy 95), blindfold next returned a token, fen and source naming a real game. That probe stored one coordinates row for dev in the local database.
+- Frontend M66 consumes these routes and owns the rule sentences shown to players.
+
+---
+
 ## Verification (2026-12-10)
 
 - `npm run build` (nest): 0.

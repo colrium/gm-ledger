@@ -24,6 +24,44 @@ describe("Chessboard", () => {
 		expect(screen.getAllByRole("button")).toHaveLength(64);
 	});
 
+	it("mounts on a flat plate with coordinates inside the board and keeps heat and pieces-off working", () => {
+		const { container } = render(
+			<Chessboard
+				position={STARTING_FEN}
+				mounted
+				hidePieces
+				heat={{ e4: 0.8 }}
+			/>,
+			{ wrapper },
+		);
+		const mount = screen.getByTestId("board-mount");
+		expect(mount).toBeInTheDocument();
+		// Flat plate: no shadow of its own (jsdom reports none as empty).
+		expect(["", "none"]).toContain(getComputedStyle(mount).boxShadow);
+		expect(container.querySelector(".square-heat-layer")).not.toBeNull();
+		expect(container.querySelector(".piece-icon")).toBeNull();
+		// Rank and file labels sit inside the squares themselves.
+		expect(screen.getByText("8")).toBeInTheDocument();
+		expect(screen.getByText("h")).toBeInTheDocument();
+	});
+
+	it("renders a big clock that only turns to the danger colour under ten seconds", () => {
+		render(
+			<Chessboard
+				position="7k/8/8/8/8/8/8/K7 w - - 0 1"
+				playerDetails={{
+					white: { name: "You", clockSeconds: 7 },
+					black: { name: "Bot", clockSeconds: 42 },
+				}}
+			/>,
+			{ wrapper },
+		);
+		const low = screen.getByLabelText("Clock 0:07");
+		expect(low.style.color).toContain("blunder");
+		const calm = screen.getByLabelText("Clock 0:42");
+		expect(calm.style.color).toContain("ink");
+	});
+
 	it("anchors the best-move arrow to the board, not the player panels", () => {
 		const { container } = render(
 			<Chessboard
@@ -180,7 +218,7 @@ describe("Chessboard", () => {
 		const { container } = render(<Chessboard position={matedFen} />);
 
 		const kingSquare = screen.getByRole("button", {
-			name: "White king on e1, checkmated",
+			name: /White king on e1, checkmated/,
 		});
 		expect(kingSquare.querySelector(".piece-fallen")).not.toBeNull();
 		expect(kingSquare.querySelector(".square-mate-mark")).not.toBeNull();
@@ -193,7 +231,7 @@ describe("Chessboard", () => {
 		const { container } = render(<Chessboard position={checkedFen} />);
 
 		const kingSquare = screen.getByRole("button", {
-			name: "White king on e1",
+			name: /White king on e1/,
 		});
 		expect(kingSquare.className).toContain("square-in-check");
 		expect(kingSquare.querySelector(".square-mate-mark")).toBeNull();

@@ -1,9 +1,10 @@
 import React from "react";
+import { LedgerRule } from "./LedgerRule";
 
 /**
- * Panel: the one container in this product. Flat ink ground, a 1px seam and
- * a 16px radius. A card (20px) is the raised variant used for a measured
- * figure, not for page structure.
+ * Panel: the one container in this product. A plate per DESIGN.md: panel
+ * ground with the sheen, lift 1 elevation, 10px radius, 20px padding inside
+ * through PanelBody. A plate holds rows, not plates.
  */
 export function Panel({
 	className = "",
@@ -15,7 +16,9 @@ export function Panel({
 	as?: "section" | "div" | "aside";
 }) {
 	return (
-		<Tag className={`rounded-[var(--radius-panel)] border border-seam bg-panel ${className}`}>
+		<Tag
+			className={`plate rounded-[var(--radius-panel)] ${className}`}
+		>
 			{children}
 		</Tag>
 	);
@@ -33,9 +36,9 @@ export function PanelHeader({
 }) {
 	return (
 		<div
-			className={`flex items-center justify-between gap-3 border-b border-seam px-4 py-2.5 ${className}`}
+			className={`flex items-center justify-between gap-3 border-b border-seam px-5 py-3 ${className}`}
 		>
-			<h3 className="panel-label">{children}</h3>
+			<p className="panel-label">{children}</p>
 			{action}
 		</div>
 	);
@@ -48,34 +51,43 @@ export function PanelBody({
 	className?: string;
 	children: React.ReactNode;
 }) {
-	return <div className={`p-4 ${className}`}>{children}</div>;
+	return <div className={`p-5 ${className}`}>{children}</div>;
 }
 
 /** Page heading. No kicker above it: the heading carries its own weight. */
 export function PageTitle({
 	title,
 	description,
+	meta,
 	action,
 	className = "",
 }: {
 	title: string;
 	description?: string;
+	/** Mono line beside the title area, for dates and counts. */
+	meta?: string;
 	action?: React.ReactNode;
 	className?: string;
 }) {
 	return (
-		<div
-			className={`flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${className}`}
-		>
-			<div className="min-w-0">
-				<h1 className="text-xl font-semibold tracking-tight text-ink">
-					{title}
-				</h1>
-				{description && (
-					<p className="mt-1 max-w-[70ch] text-sm text-muted">{description}</p>
-				)}
+		<div className={className}>
+			<div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+				<div className="min-w-0">
+					<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+						<h1 className="text-2xl font-semibold tracking-[-0.02em] text-ink">
+							{title}
+						</h1>
+						{meta && (
+							<span className="font-mono text-[13px] text-muted">{meta}</span>
+						)}
+					</div>
+					{description && (
+						<p className="mt-1 max-w-[70ch] text-sm text-muted">{description}</p>
+					)}
+				</div>
+				{action}
 			</div>
-			{action}
+			<LedgerRule className="mt-3" />
 		</div>
 	);
 }

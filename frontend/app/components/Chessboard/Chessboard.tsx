@@ -12,7 +12,7 @@ import React, {
 import type { ReactNode } from "react";
 import Image from "next/image";
 import { Chess, type Square } from "chess.js";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiPound } from "@mdi/js";
 import type {
 	BoardTheme,
@@ -66,6 +66,14 @@ interface ChessboardProps {
 	playerDetails?: BoardPlayerDetails;
 	/** Optional content overlaid on the board, such as an engine arrow. */
 	boardOverlay?: ReactNode;
+	/**
+	 * Mounted mode (DESIGN.md signature move 4): the board sits on a flat
+	 * mounted plate with a 20px mat, coordinates inside the board squares,
+	 * and `mountRail` (the eval rail) as the mat left edge. The plate is a
+	 * hairline seam edge with no shadow.
+	 */
+	mounted?: boolean;
+	mountRail?: ReactNode;
 }
 
 export interface BoardPlayer {
@@ -74,6 +82,12 @@ export interface BoardPlayer {
 	avatarUrl?: string | null;
 	/** A preformatted clock value, supplied by the game mode when available. */
 	clock?: string | null;
+	/**
+	 * Seconds remaining, when a mode supplies a real clock. Rendered large;
+	 * under 10 seconds it takes the danger colour because it reports danger
+	 * on the clock, the one non-severity use DESIGN.md allows.
+	 */
+	clockSeconds?: number | null;
 	label?: string | null;
 	/** Short, already humanised labels (e.g. puzzle themes) as chips. */
 	badges?: string[];
@@ -171,10 +185,14 @@ function PlayerPanel({
 	const facts = gameFacts(game);
 	const colourName = colour === "w" ? "White" : "Black";
 	const emphasis = player.emphasis ? "board-player-panel--emphasis" : "";
+	// Dim token text is illegible on the white player panel in dark theme, so
+	// the white side carries the board coordinate tone instead (both themes).
+	const dimStyle =
+		colour === "w" ? { color: "var(--board-coord)" } : undefined;
 
 	return (
 		<section
-			className={`mx-auto my-[0.35rem] flex min-h-[3.4rem] w-full max-w-[min(720px,100%)] items-center gap-3 rounded-[3px] border border-seam bg-raised px-[0.55rem] py-[0.45rem] max-[420px]:gap-[0.45rem] max-[420px]:px-[0.4rem] ${emphasis} ${colour === "w" ? "bg-white! text-black!" : "bg-black! text-white!"}`}
+			className={`mx-auto my-[0.35rem] flex min-h-[3.4rem] w-full max-w-[min(720px,100%)] items-center gap-3 rounded-[var(--radius-tight)] border border-seam bg-raised px-[0.55rem] py-[0.45rem] max-[420px]:gap-[0.45rem] max-[420px]:px-[0.4rem] ${emphasis} ${colour === "w" ? "bg-white! text-black!" : "bg-black! text-white!"}`}
 			aria-label={`${colourName} player details`}
 		>
 			<div className="flex min-w-0 flex-[1_1_9rem] items-center gap-2">
@@ -206,11 +224,11 @@ function PlayerPanel({
 							{player.name}
 						</span>
 						{typeof player.rating === "number" && (
-							<span className="text-[11px] text-dim">
+							<span className="text-[11px] text-dim" style={dimStyle}>
 								{`· ${player.rating}`}
 							</span>
 						)}
-						<span className="text-[10px] text-dim">
+						<span className="text-[10px] text-dim" style={dimStyle}>
 							{player.label ?? colourName}
 						</span>
 					</div>
@@ -236,6 +254,7 @@ function PlayerPanel({
 						{materialAdvantage > 0 && (
 							<span
 								className="font-mono text-[11px] text-dim"
+								style={dimStyle}
 								title="Material advantage"
 							>
 								+{materialAdvantage} pts
@@ -260,15 +279,34 @@ function PlayerPanel({
 			)}
 
 			<div className="flex min-w-0 items-center justify-end gap-[0.35rem]">
-				{player.clock && (
-					<span className="border-l border-seam pl-[0.35rem] font-mono text-xs font-semibold text-ink">
-						{player.clock}
+				{typeof player.clockSeconds === "number" ? (
+					<span
+						aria-label={`Clock ${Math.floor(player.clockSeconds / 60)}:${String(
+							player.clockSeconds % 60,
+						).padStart(2, "0")}`}
+						className="border-l border-seam pl-2 font-mono text-xl font-semibold tabular-nums"
+						style={{
+							color:
+								player.clockSeconds < 10
+									? "var(--blunder)"
+									: "var(--ink)",
+						}}
+					>
+						{Math.floor(player.clockSeconds / 60)}:
+						{String(player.clockSeconds % 60).padStart(2, "0")}
 					</span>
+				) : (
+					player.clock && (
+						<span className="border-l border-seam pl-[0.35rem] font-mono text-xs font-semibold text-ink">
+							{player.clock}
+						</span>
+					)
 				)}
 			</div>
 
 			{facts.length > 0 && (
 				<p
+					style={dimStyle}
 					className="m-0 hidden max-w-[42%] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-right text-[0.7rem] leading-[1.25] text-dim sm:block"
 					title={facts.join(" · ")}
 				>
@@ -326,6 +364,10 @@ const Square = memo(function Square({
 					selected ? ", selected" : ""
 				}${checkmated ? ", checkmated" : ""}`
 			: notation;
+	// Voice control users say the visible coordinate, so the accessible name
+	// starts with whatever label the square paints (axe label-in-name).
+	const visibleLabel = `${showRankLabel ? rank : ""}${showFileLabel ? file : ""}`;
+	const fullLabel = visibleLabel ? `${visibleLabel} ${ariaLabel}` : ariaLabel;
 
 	return (
 		<div
@@ -334,7 +376,7 @@ const Square = memo(function Square({
 			data-square={notation}
 			role="button"
 			tabIndex={0}
-			aria-label={heat > 0 ? `${ariaLabel}, error square` : ariaLabel}
+			aria-label={heat > 0 ? `${fullLabel}, error square` : fullLabel}
 			onKeyDown={(e) => {
 				if (e.key === "Enter" || e.key === " ") {
 					e.preventDefault();
@@ -395,12 +437,12 @@ const Square = memo(function Square({
 			{showCoordinates && (
 				<>
 					{showRankLabel && (
-						<div className="pointer-events-none absolute left-[0.4cqw] top-[0.35cqw] font-mono text-[1.35cqw] font-semibold leading-none tracking-[0.02em] text-board-coord">
+						<div aria-hidden="true" className="pointer-events-none absolute left-[0.4cqw] top-[0.35cqw] font-mono text-[1.35cqw] font-semibold leading-none tracking-[0.02em] text-board-coord">
 							{rank}
 						</div>
 					)}
 					{showFileLabel && (
-						<div className="pointer-events-none absolute bottom-[0.35cqw] right-[0.4cqw] font-mono text-[1.35cqw] font-semibold leading-none tracking-[0.02em] text-board-coord">
+						<div aria-hidden="true" className="pointer-events-none absolute bottom-[0.35cqw] right-[0.4cqw] font-mono text-[1.35cqw] font-semibold leading-none tracking-[0.02em] text-board-coord">
 							{file}
 						</div>
 					)}
@@ -426,6 +468,8 @@ export function Chessboard({
 	onMoveAttempt,
 	playerDetails,
 	boardOverlay,
+	mounted = false,
+	mountRail,
 }: ChessboardProps) {
 	const ctx = useContext(ChessGameContext);
 	const fen = position ?? ctx?.fen ?? STARTING_FEN;
@@ -692,7 +736,14 @@ export function Chessboard({
 		colour === "w" ? playerDetails?.white : playerDetails?.black;
 
 	return (
-		<div className="w-full">
+		<div
+			data-testid={mounted ? "board-mount" : undefined}
+			className={
+				mounted
+					? "plate w-full rounded-[var(--radius-surface)] border-seam-strong p-5"
+					: "w-full"
+			}
+		>
 			{playerDetails && playerFor(topColour) && (
 				<PlayerPanel
 					colour={topColour}
@@ -701,12 +752,21 @@ export function Chessboard({
 					captured={material[topColour].captured}
 				/>
 			)}
-			<div className="w-full max-w-full">
+			<div
+				className={`w-full max-w-full ${mounted ? "flex gap-3" : ""}`}
+			>
+				{mounted && mountRail}
 				<div
-					className={`chessboard @container relative mx-auto grid aspect-square w-full max-w-[min(720px,100%)] grid-rows-[repeat(8,1fr)] overflow-hidden border border-seam-strong orientation-${orientation} theme-${theme}`}
+					className={`relative mx-auto min-w-0 w-full max-w-[min(720px,100%)] ${
+						mounted ? "flex-1" : ""
+					}`}
 				>
-					{grid}
-					{boardOverlay}
+					<div
+						className={`chessboard @container relative grid aspect-square w-full grid-rows-[repeat(8,1fr)] overflow-hidden border border-seam-strong orientation-${orientation} theme-${theme}`}
+					>
+						{grid}
+						{boardOverlay}
+					</div>
 				</div>
 				{pendingPromotion && completePromotion && cancelPromotion && (
 					<PromotionDialog

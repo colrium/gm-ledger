@@ -1,6 +1,6 @@
 "use client";
 
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiClose, mdiRestore } from "@mdi/js";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -84,7 +84,10 @@ export function UserDrawer({
 
 	return (
 		<div
-			className="fixed inset-0 z-50 flex justify-end bg-black/50"
+			className="fixed inset-0 z-50 flex justify-end"
+			style={{
+				background: "rgb(0 0 0 / 0.6)",
+			}}
 			onClick={onClose}
 			role="presentation"
 		>
@@ -92,7 +95,7 @@ export function UserDrawer({
 				role="dialog"
 				aria-modal="true"
 				aria-label="User details"
-				className="flex h-full w-full max-w-md flex-col border-l border-seam-strong bg-panel shadow-[-24px_0_60px_-12px_rgb(0_0_0/0.55)]"
+				className="plate flex h-full w-full max-w-md flex-col border-l border-seam-strong bg-panel shadow-[var(--float)]"
 				onClick={(event) => event.stopPropagation()}
 			>
 				<div className="flex items-center justify-between border-b border-seam px-4 py-3">
@@ -103,7 +106,7 @@ export function UserDrawer({
 						type="button"
 						onClick={onClose}
 						aria-label="Close details"
-						className="-mr-1 rounded-[3px] p-1 text-dim transition-colors hover:bg-raised hover:text-ink"
+						className="-mr-1 rounded-[var(--radius-tight)] p-1 text-dim transition-colors hover:bg-raised hover:text-ink"
 					>
 						<Icon path={mdiClose} size="1.125rem" className="shrink-0" />
 					</button>

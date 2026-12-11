@@ -128,9 +128,11 @@ severity coloured. Use ink, dim, fill and outline instead.
 
 ## Material (the new core)
 
-Surfaces are plates, not boxes. A plate has an edge that catches light, a body
-that is slightly lit from above, and a quiet contact with what is under it.
-All of it is tonal and uses the existing greys.
+Surfaces are plates, not boxes. A plate is flat: a hairline 1px seam edge, a
+body that is slightly lit from above, and no shadow of its own. All of it is
+tonal and uses the existing greys. (Owner revision, 2026-12-11: plates carry a
+hairline border and no shadow. Popups and buttons keep their own elevation
+below, because they are not resting plates.)
 
 ### Elevation tokens
 
@@ -139,10 +141,12 @@ Define once in `globals.css`, per theme. Never write ad hoc shadows.
 | Token | Use | Dark value |
 | --- | --- | --- |
 | `--lift-0` | flat wells, inset data areas | `inset 0 1px 2px rgb(0 0 0 / 0.5)` |
-| `--lift-1` | resting plates, panels | `inset 0 1px 0 rgb(255 255 255 / 0.035), 0 0 0 1px var(--seam)` |
-| `--lift-2` | hover, active plates, menus rows | `inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px var(--seam-strong)` |
+| `--lift-1` | secondary buttons and raised controls (not resting plates) | `inset 0 1px 0 rgb(255 255 255 / 0.035), 0 0 0 1px var(--seam)` |
+| `--lift-2` | primary button, hover and active controls, menu rows | `inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px var(--seam-strong)` |
 | `--float` | popover, dialog, sheet, palette | `inset 0 1px 0 rgb(255 255 255 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.65), 0 0 0 1px var(--seam-strong)` |
-| `--mount` | the board mount only | `0 28px 56px -28px rgb(0 0 0 / 0.75), 0 0 0 1px var(--seam-strong), inset 0 1px 0 rgb(255 255 255 / 0.05)` |
+
+Resting plates use none of these tokens: a 1px hairline seam border and no
+shadow. The board mount is a resting plate too, with a seam-strong hairline.
 
 Light theme inverts the lighting model, it does not copy it: the top highlight
 becomes `inset 0 1px 0 rgb(255 255 255 / 0.9)`, shadows use
@@ -209,8 +213,8 @@ big, nothing is.
 ## Layout
 
 - **Nav rail:** 232px, with a collapsed 64px icon rail that the user can toggle
-  and that persists. Active item has a 2px accent edge on the inside left, an
-  `--lift-1` plate and an accent icon. Wordmark sits above a double rule.
+  and that persists. Active item sits on a raised ground with an accent icon
+  and no shadow or edge bar. Wordmark sits above a double rule.
 - **Status bar:** 56px, sticky, the only place `backdrop-blur-sm` is allowed.
 - **Rhythm:** 32px between regions, 20px inside plates, 12px between rows in a
   plate. Space above a heading exceeds the space below it.
@@ -236,8 +240,9 @@ a test. Use them everywhere they apply and nowhere else.
    label style and an optional sparkline beneath. Numbers roll like an
    odometer when they change (digit columns translate on the compositor).
 4. **The Mount.** The board sits on a mounted plate: 14px surface radius,
-   `--mount` elevation, 20px of mat in `--panel`, coordinates etched into the
-   mat (not drawn on the squares), the eval rail forming the mat's left edge.
+   a seam-strong hairline border and no shadow, 20px of mat in `--panel`,
+   coordinates inside the board squares (rank labels on the first file,
+   file letters on the last rank), the eval rail forming the mat's left edge.
    The board squares stay exactly as they are. Pieces stay exactly as they are.
 5. **Scoresheet.** The move list is a ruled sheet: move numbers in the margin
    column, white and black columns, a hairline under every row pair, the
@@ -275,7 +280,8 @@ looks like the shadcn default is not done.
 
 ### Plates (panels)
 
-`--panel` body, plate sheen, `--lift-1`, 10px radius, 20px padding. Header row
+`--panel` body (solid, opaque), plate sheen over it, a hairline 1px seam
+border, no shadow, 10px radius, 20px padding. Header row
 holds a label or headline on the left and at most two controls on the right,
 above a single seam. A plate holds rows, not plates. Nesting is limited to one
 inset well (`--lift-0`) for data such as the move list.
@@ -294,7 +300,9 @@ stays `--inaccuracy`.
 ### Menus, dialogs, sheets, palette
 
 `--float`, 10px radius (dialog 14px), 8px inner padding, 160ms scale from 0.98
-and opacity from 0. A dialog dims the page with `--canvas` at 70% and no blur.
+and opacity from 0. Popup surfaces are solid and opaque (`--panel` under the
+sheen, never a translucent fill). A dialog dims the page with a solid black
+scrim at 60% and no blur, so the page behind never competes with the dialog.
 
 ### Tables
 
@@ -380,8 +388,8 @@ Each page has one lead element and one primary action.
 - **Settings.** Left sub-nav and a single ruled sheet of sections; each setting
   is a leader row with its control on the right.
 - **Admin.** Same primitives, denser, no decorative moves except the rule.
-- **Auth.** Two columns: a quiet real position on the Mount with etched
-  coordinates (decorative, no claims, no testimonials, no fake numbers), and the
+- **Auth.** Two columns: a quiet real position on the Mount with coordinates
+  inside the board (decorative, no claims, no testimonials, no fake numbers), and the
   form plate. Mobile shows the form only.
 
 ## Anti-tells (reject on sight)

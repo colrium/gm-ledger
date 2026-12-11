@@ -86,8 +86,8 @@ function RunProgressBar({
 				<div
 					className={
 						pct === null
-							? "h-full w-1/3 animate-pulse rounded-full bg-accent"
-							: "h-full rounded-full bg-accent transition-[width] duration-300"
+							? "h-full w-1/3 skeleton-breath rounded-full bg-accent"
+							: "h-full rounded-full bg-accent transition-[width] duration-[var(--duration-slow)]"
 					}
 					style={pct === null ? undefined : { width: `${pct}%` }}
 				/>

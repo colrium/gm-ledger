@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Chess } from "chess.js";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiTrayArrowUp } from "@mdi/js";
 import { Button, Message, TextArea } from "@/app/components/ui";
 import { useAnalysisStore } from "@/app/store/analysisStore";

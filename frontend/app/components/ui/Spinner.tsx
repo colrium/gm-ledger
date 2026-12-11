@@ -25,7 +25,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
 	return (
 		<div
 			aria-hidden="true"
-			className={`animate-pulse rounded-[3px] bg-raised ${className}`}
+			className={`skeleton-breath rounded-[var(--radius-control)] bg-raised ${className}`}
 		/>
 	);
 }

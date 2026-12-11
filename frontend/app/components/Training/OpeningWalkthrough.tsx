@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Chess } from "chess.js";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import {
 	mdiChevronLeft,
 	mdiChevronRight,
@@ -221,12 +221,13 @@ export function OpeningWalkthrough({
 				: { label: "Play", icon: mdiPlay, onClick: () => setPlaying(true) };
 
 	return (
-		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid w-full grid-cols-1 gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)] xl:items-start">
 			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
 				<Chessboard
 					position={fen}
 					orientation={color}
 					showCoordinates
+					mounted
 					disabled
 					lastMove={marked}
 				/>
@@ -289,7 +290,7 @@ export function OpeningWalkthrough({
 
 				<div
 					aria-live="polite"
-					className={`flex min-h-9 flex-wrap items-center gap-2 rounded-[3px] border px-2.5 py-1.5 text-xs transition-colors ${
+					className={`flex min-h-9 flex-wrap items-center gap-2 rounded-[var(--radius-tight)] border px-2.5 py-1.5 text-xs transition-colors ${
 						divergencePlayed
 							? "border-accent-line bg-accent-soft text-ink"
 							: "border-seam text-muted"

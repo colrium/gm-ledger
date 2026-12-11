@@ -18,7 +18,7 @@ export function EmptyState({
 }) {
 	return (
 		<div
-			className={`flex flex-col items-start gap-2 rounded-[3px] border border-dashed border-seam px-4 py-6 ${className}`}
+			className={`flex flex-col items-start gap-2 rounded-[var(--radius-tight)] border border-dashed border-seam px-4 py-6 ${className}`}
 		>
 			<p className="text-sm font-medium text-ink">{title}</p>
 			{body && <p className="max-w-[52ch] text-sm text-muted">{body}</p>}
@@ -33,7 +33,7 @@ export function EmptyState({
  */
 export function SampleNotice({ children }: { children?: React.ReactNode }) {
 	return (
-		<div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[3px] border border-dashed border-seam-strong bg-raised px-3 py-2">
+		<div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[var(--radius-tight)] border border-dashed border-seam-strong bg-raised px-3 py-2">
 			<Badge tone="inaccuracy">Sample</Badge>
 			<p className="text-xs text-muted">
 				{children ?? "Synthetic figures shown for layout only: not a real record."}

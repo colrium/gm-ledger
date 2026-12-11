@@ -53,7 +53,7 @@ export function EvalGraph({
 	if (points.length === 0) {
 		return (
 			<div
-				className="flex items-center justify-center rounded-[3px] border border-dashed border-seam text-xs text-dim"
+				className="flex items-center justify-center rounded-[var(--radius-tight)] border border-dashed border-seam text-xs text-dim"
 				style={{ height }}
 			>
 				No evaluation data yet
@@ -106,7 +106,8 @@ export function EvalGraph({
 					/>
 				</svg>
 
-				{/* Markers are HTML so they stay perfectly round and focusable. */}
+				{/* Severity ticks on the baseline: one tick per mistake or blunder,
+				    clickable like the markers they replace. */}
 				{points.map((p, i) =>
 					p.severity && isError(p.severity) ? (
 						<button
@@ -115,10 +116,9 @@ export function EvalGraph({
 							onClick={() => onSelectPly?.(i + 1)}
 							title={`${Math.floor(p.ply / 2) + 1}${p.ply % 2 === 1 ? "." : "…"} ${p.san}: ${p.severity.toLowerCase()}`}
 							aria-label={`Jump to ${p.san}, ${p.severity.toLowerCase()}`}
-							className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-canvas transition-transform hover:scale-125"
+							className="absolute bottom-0 h-2.5 w-[3px] -translate-x-1/2 transition-transform hover:scale-y-125"
 							style={{
 								left: `${x(i)}%`,
-								top: `${y(p.evalPawns)}%`,
 								background: SEVERITY_VAR[p.severity],
 							}}
 						/>

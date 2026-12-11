@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiRefresh } from "@mdi/js";
 import {
 	Badge,

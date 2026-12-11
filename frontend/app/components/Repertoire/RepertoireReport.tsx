@@ -8,8 +8,12 @@ import {
 	Panel,
 	PanelBody,
 	PanelHeader,
+	SectionLabel,
+	SeveritySpine,
 	Spinner,
+	type Severity as SpineSeverity,
 } from "@/app/components/ui";
+import { classifyLoss } from "@/app/lib/severity";
 import {
 	RepertoireApiError,
 	repertoireApi,
@@ -21,33 +25,44 @@ const colourLabel = (colour: "w" | "b") => (colour === "w" ? "White" : "Black");
 
 function DeviationRow({ deviation }: { deviation: RepertoireDeviation }) {
 	return (
-		<li className="flex flex-col gap-1 px-4 py-3">
-			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-				<span className="text-sm font-medium text-ink">
-					{deviation.playedSan}
-				</span>
-				<span className="text-xs text-muted">
-					as {colourLabel(deviation.color)}, in {deviation.games} games
-				</span>
-				<span className="font-mono text-xs text-dim">
-					{deviation.avgCentipawnLoss}cp lost
-				</span>
-			</div>
-			<p className="text-sm text-muted">
-				{deviation.replacementSan ? (
-					<>
-						Try <span className="font-mono text-ink">{deviation.replacementSan}</span>{" "}
-						instead
-						<span className="text-dim">
-							{" "}
-							({deviation.source === "engine" ? "engine" : "your best-scoring move"})
+		<div className="flex flex-col gap-1 px-1 py-1">
+			<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+				<div className="min-w-0">
+					<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+						<span className="text-sm font-medium text-ink">
+							{deviation.playedSan}
 						</span>
-						.
-					</>
-				) : (
-					"No replacement move is stored for this position yet."
-				)}
-			</p>
+						<span className="text-xs text-muted">
+							as {colourLabel(deviation.color)}, in {deviation.games} games
+						</span>
+						<span className="font-mono text-xs text-dim">
+							{deviation.avgCentipawnLoss}cp lost
+						</span>
+					</div>
+				</div>
+				<div className="shrink-0 text-right">
+					{deviation.replacementSan ? (
+						<>
+							<p className="text-sm text-muted">
+								Try{" "}
+								<span className="font-mono text-ink">
+									{deviation.replacementSan}
+								</span>{" "}
+								instead
+							</p>
+							<p className="text-[11px] text-dim">
+								{deviation.source === "engine"
+									? "Engine replacement"
+									: "Your best-scoring move"}
+							</p>
+						</>
+					) : (
+						<p className="text-xs text-dim">
+							No replacement move is stored yet.
+						</p>
+					)}
+				</div>
+			</div>
 			<div className="flex flex-wrap gap-3 pt-1">
 				{deviation.sampleGameIds[0] && (
 					<Link
@@ -64,7 +79,7 @@ function DeviationRow({ deviation }: { deviation: RepertoireDeviation }) {
 					Train it in review →
 				</Link>
 			</div>
-		</li>
+		</div>
 	);
 }
 
@@ -218,14 +233,16 @@ export function RepertoireReport() {
 								</p>
 							</div>
 						) : (
-							<ul className="divide-y divide-seam">
-								{report.deviations.map((deviation) => (
-									<DeviationRow
-										key={`${deviation.color}:${deviation.fen}`}
-										deviation={deviation}
-									/>
-								))}
-							</ul>
+							<SeveritySpine
+								className="px-5 py-3"
+								entries={report.deviations.map((deviation) => ({
+									key: `${deviation.color}:${deviation.fen}`,
+									severity: classifyLoss(
+										deviation.avgCentipawnLoss,
+									).toLowerCase() as SpineSeverity,
+									content: <DeviationRow deviation={deviation} />,
+								}))}
+							/>
 						)}
 					</PanelBody>
 				</Panel>
@@ -234,57 +251,58 @@ export function RepertoireReport() {
 			{report && report.nodes.length > 0 && (
 				<Panel>
 					<PanelHeader>Opening nodes</PanelHeader>
-					<PanelBody className="px-0 py-0">
-						<div className="overflow-x-auto">
-							<table className="w-full text-left text-sm">
-								<thead>
-									<tr className="border-b border-seam text-[11px] uppercase tracking-wide text-dim">
-										<th scope="col" className="px-4 py-2 font-medium">
-											Move
-										</th>
-										<th scope="col" className="px-4 py-2 font-medium">
-											Colour
-										</th>
-										<th scope="col" className="px-4 py-2 font-medium">
-											Games
-										</th>
-										<th scope="col" className="px-4 py-2 font-medium">
-											Win rate
-										</th>
-										<th scope="col" className="px-4 py-2 font-medium">
-											Eval at ply 12
-										</th>
-									</tr>
-								</thead>
-								<tbody>
-									{report.nodes.slice(0, 15).map((node) => (
-										<tr
-											key={`${node.color}:${node.fen}`}
-											className="border-b border-seam last:border-0"
-										>
-											<td className="px-4 py-2 font-mono text-xs text-ink">
-												{node.san ?? "–"}
-											</td>
-											<td className="px-4 py-2 text-xs text-muted">
-												{colourLabel(node.color)}
-											</td>
-											<td className="px-4 py-2 text-xs text-muted">
-												{node.games}
-											</td>
-											<td className="px-4 py-2 text-xs text-muted">
-												{node.winRate === null ? "–" : `${node.winRate}%`}
-											</td>
-											<td className="px-4 py-2 font-mono text-xs text-muted">
-												{node.avgEvalAtPly12 === null
-													? "–"
-													: node.avgEvalAtPly12 > 0
-														? `+${node.avgEvalAtPly12.toFixed(2)}`
-														: node.avgEvalAtPly12.toFixed(2)}
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
+					<PanelBody>
+						<div className="flex flex-col gap-5">
+							{(["w", "b"] as const).map((colour) => {
+								const nodes = report.nodes.filter(
+									(node) => node.color === colour,
+								);
+								if (nodes.length === 0) return null;
+								return (
+									<div key={colour}>
+										<SectionLabel className="mb-1">
+											{colourLabel(colour)} ({nodes.length})
+										</SectionLabel>
+										<ul className="divide-y divide-seam">
+											{nodes.slice(0, 15).map((node) => (
+												<li
+													key={`${node.color}:${node.fen}`}
+													className="flex items-center gap-3 py-2 pl-4"
+												>
+													<span className="w-16 shrink-0 font-mono text-xs text-ink">
+														{node.san ?? "–"}
+													</span>
+													<span className="hidden shrink-0 text-xs text-dim sm:inline">
+														{node.games} games
+													</span>
+													<span
+														aria-hidden="true"
+														className="h-1.5 min-w-10 flex-1 overflow-hidden rounded-[var(--radius-tight)] bg-seam/50"
+													>
+														<span
+															className="block h-full bg-accent"
+															style={{
+																width: `${node.winRate ?? 0}%`,
+															}}
+														/>
+													</span>
+													<span className="w-12 shrink-0 text-right font-mono text-xs text-ink tabular-nums">
+														{node.winRate === null ? "–" : `${node.winRate}%`}
+													</span>
+													<span className="hidden w-28 shrink-0 text-right font-mono text-[11px] text-dim tabular-nums md:inline">
+														eval{" "}
+														{node.avgEvalAtPly12 === null
+															? "–"
+															: node.avgEvalAtPly12 > 0
+																? `+${node.avgEvalAtPly12.toFixed(2)}`
+																: node.avgEvalAtPly12.toFixed(2)}
+													</span>
+												</li>
+											))}
+										</ul>
+									</div>
+								);
+							})}
 						</div>
 					</PanelBody>
 				</Panel>

@@ -74,7 +74,7 @@ describe("RepertoireReport", () => {
 
 		expect(await screen.findByText(/in 3 games/)).toBeInTheDocument();
 		expect(screen.getByText("Nf3")).toBeInTheDocument();
-		expect(screen.getByText(/engine/)).toBeInTheDocument();
+		expect(screen.getByText(/Engine replacement/)).toBeInTheDocument();
 		expect(
 			screen.getByRole("link", { name: /Train it in review/ }),
 		).toHaveAttribute("href", "/review");

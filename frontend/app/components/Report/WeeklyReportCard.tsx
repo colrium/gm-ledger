@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
+import { mdiArrowDown, mdiArrowUp } from "@mdi/js";
 import {
 	Button,
+	LeaderRow,
 	Message,
-	MetricCard,
 	Panel,
 	PanelBody,
 	PanelHeader,
@@ -74,39 +76,52 @@ export function WeeklyReportCard() {
 
 	return (
 		<div className="flex w-full flex-col gap-4">
-			<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-				<MetricCard
-					label="Record"
-					value={`${report.wins}–${report.losses}`}
-					hint={`${report.draws} draw${report.draws === 1 ? "" : "s"} from ${report.games} games`}
-				/>
-				<MetricCard
-					label="Accuracy"
-					value={report.averageAccuracy === null ? "—" : report.averageAccuracy}
-					unit={report.averageAccuracy === null ? undefined : "%"}
-					hint="Mean of your analysed games this week"
-				/>
-				<MetricCard
-					label="Training"
-					value={training}
-					unit="reps"
-					hint={`${report.puzzlesSolved} puzzles · ${report.reviewPasses} reviews · ${report.bookPasses} book · ${report.endgameAttempts} endgames`}
-				/>
-				<MetricCard
-					label="Rating"
-					value={
-						report.ratingDelta === null
-							? "—"
-							: `${report.ratingDelta > 0 ? "+" : ""}${report.ratingDelta}`
-					}
-					hint={
-						report.ratingEnd === null
-							? "No rating reading in the window"
-							: `${report.ratingStart} to ${report.ratingEnd}`
-					}
-					tone={report.ratingDelta !== null && report.ratingDelta > 0 ? "good" : "neutral"}
-				/>
-			</div>
+			<Panel>
+				<PanelBody className="flex flex-col gap-2.5">
+					<LeaderRow
+						label="Record"
+						value={`${report.wins}W ${report.draws}D ${report.losses}L`}
+						hint={`${report.draws} draw${report.draws === 1 ? "" : "s"} from ${report.games} games`}
+					/>
+					<LeaderRow
+						label="Accuracy"
+						value={
+							report.averageAccuracy === null
+								? "not measured"
+								: `${report.averageAccuracy}%`
+						}
+						hint="Mean of your analysed games this week"
+					/>
+					<LeaderRow
+						label="Training"
+						value={`${training} reps`}
+						hint={`${report.puzzlesSolved} puzzles · ${report.reviewPasses} reviews · ${report.bookPasses} book · ${report.endgameAttempts} endgames`}
+					/>
+					<LeaderRow
+						label="Rating"
+						value={
+							report.ratingDelta === null ? (
+								"no reading"
+							) : (
+								<span className="inline-flex items-center gap-1">
+									{report.ratingDelta > 0 && (
+										<Icon path={mdiArrowUp} size="0.875rem" />
+									)}
+									{report.ratingDelta < 0 && (
+										<Icon path={mdiArrowDown} size="0.875rem" />
+									)}
+									{`${report.ratingDelta > 0 ? "+" : ""}${report.ratingDelta}`}
+								</span>
+							)
+						}
+						hint={
+							report.ratingEnd === null
+								? "No rating reading in the window"
+								: `${report.ratingStart} to ${report.ratingEnd}`
+						}
+					/>
+				</PanelBody>
+			</Panel>
 
 			<Panel>
 				<PanelHeader

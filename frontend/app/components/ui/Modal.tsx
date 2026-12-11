@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiClose } from "@mdi/js";
 
 export interface ModalProps {
@@ -13,12 +13,25 @@ export interface ModalProps {
 }
 
 export function Modal({ open, title, onClose, children, footer }: ModalProps) {
+	const dialogRef = React.useRef<HTMLDivElement>(null);
+	const wasOpenRef = React.useRef(false);
 	useEffect(() => {
-		if (!open) return;
+		if (!open) {
+			wasOpenRef.current = false;
+			return;
+		}
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === "Escape") onClose();
 		};
 		window.addEventListener("keydown", onKey);
+		// Move focus into the dialog once, when it opens. Re-running on every
+		// render would steal keystrokes from the field being typed into.
+		if (!wasOpenRef.current) {
+			wasOpenRef.current = true;
+			dialogRef.current
+				?.querySelector<HTMLElement>("button, input, [href], [tabindex]")
+				?.focus();
+		}
 		return () => window.removeEventListener("keydown", onKey);
 	}, [open, onClose]);
 
@@ -26,15 +39,20 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
 
 	return (
 		<div
-			className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+			className="fixed inset-0 z-50 flex items-center justify-center p-4"
+			style={{
+				background:
+					"rgb(0 0 0 / 0.6)",
+			}}
 			onClick={onClose}
 			role="presentation"
 		>
 			<div
+				ref={dialogRef}
 				role="dialog"
 				aria-modal="true"
 				aria-label={title}
-				className="w-full max-w-md rounded-[5px] border border-seam-strong bg-panel shadow-[0_24px_60px_-12px_rgb(0_0_0/0.55)]"
+				className="float-in plate w-full max-w-md rounded-[var(--radius-surface)] border-seam-strong bg-panel shadow-[var(--float)]"
 				onClick={(e) => e.stopPropagation()}
 			>
 				<div className="flex items-center justify-between border-b border-seam px-4 py-3">
@@ -43,7 +61,7 @@ export function Modal({ open, title, onClose, children, footer }: ModalProps) {
 						type="button"
 						onClick={onClose}
 						aria-label="Close"
-						className="-mr-1 rounded-[3px] p-1 text-dim transition-colors hover:bg-raised hover:text-ink"
+						className="-mr-1 rounded-[var(--radius-tight)] p-1 text-dim transition-colors hover:bg-raised hover:text-ink"
 					>
 						<Icon path={mdiClose} size="1.125rem" className="shrink-0" />
 					</button>

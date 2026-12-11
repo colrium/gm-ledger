@@ -1,6 +1,6 @@
 "use client";
 
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiLogout } from "@mdi/js";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -292,7 +292,7 @@ export function AccountPanel() {
 						cancels any earlier one.
 					</p>
 					{recovery ? (
-						<div className="flex flex-wrap items-center gap-2 rounded-[3px] border border-seam bg-inset px-3 py-2">
+						<div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-tight)] border border-seam bg-inset px-3 py-2">
 							<code className="font-mono text-sm tracking-[0.2em] text-ink">
 								{recovery.code}
 							</code>

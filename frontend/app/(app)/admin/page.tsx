@@ -1,6 +1,6 @@
 "use client";
 
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import {
 	mdiAccountCancelOutline,
 	mdiAccountCheckOutline,
@@ -323,7 +323,7 @@ export default function AdminPage() {
 					).map(([label, value]) => (
 						<div
 							key={label}
-							className="rounded-[3px] border border-seam bg-panel px-3 py-2"
+							className="rounded-[var(--radius-tight)] border border-seam bg-panel px-3 py-2"
 						>
 							<dt className="text-[11px] uppercase tracking-[0.06em] text-dim">
 								{label}
@@ -371,7 +371,7 @@ export default function AdminPage() {
 							onChange={(event) =>
 								setRole(event.target.value as "" | AdminRole)
 							}
-							className="h-9 rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
+							className="h-9 rounded-[var(--radius-tight)] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
 						>
 							<option value="">All roles</option>
 							<option value="ADMIN">Admins</option>
@@ -387,7 +387,7 @@ export default function AdminPage() {
 							onChange={(event) =>
 								setStatus(event.target.value as AdminStatus)
 							}
-							className="h-9 rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
+							className="h-9 rounded-[var(--radius-tight)] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
 						>
 							<option value="all">All statuses</option>
 							<option value="active">Active</option>
@@ -533,7 +533,7 @@ export default function AdminPage() {
 												</Badge>
 											</td>
 											<td className="py-2.5 pr-3">
-												<Badge tone={user.disabled ? "blunder" : "best"}>
+												<Badge tone="neutral">
 													{user.disabled ? "Disabled" : "Active"}
 												</Badge>
 											</td>

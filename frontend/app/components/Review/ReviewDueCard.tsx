@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Button, Panel, PanelBody, PanelHeader, Spinner } from "@/app/components/ui";
+import { Button, Figure, Panel, PanelBody, PanelHeader, Spinner } from "@/app/components/ui";
 import { reviewApi } from "@/app/lib/reviewApi";
 
 /**
@@ -51,7 +51,7 @@ export function ReviewDueCard() {
 			>
 				Review queue
 			</PanelHeader>
-			<PanelBody className="flex flex-wrap items-center gap-3">
+			<PanelBody className="flex flex-wrap items-end justify-between gap-3">
 				{state === "loading" && (
 					<span className="flex items-center gap-2 text-xs text-dim">
 						<Spinner size="sm" label="Loading review count" />
@@ -60,12 +60,14 @@ export function ReviewDueCard() {
 				)}
 				{state === "ready" && (
 					<>
-						<p className="text-sm text-ink">
-							<span className="font-mono text-lg font-semibold">{due}</span>{" "}
-							{due === 1 ? "card" : "cards"} due today.
-						</p>
+						<Figure
+							value={due ?? 0}
+							unit={due === 1 ? "card due" : "cards due"}
+							caption="Due today from your analysed games."
+							size="m"
+						/>
 						<Link href="/review">
-							<Button size="sm" variant={due && due > 0 ? "primary" : "secondary"}>
+							<Button size="sm">
 								{due && due > 0 ? "Start review" : "Open review"}
 							</Button>
 						</Link>

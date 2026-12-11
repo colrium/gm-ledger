@@ -165,7 +165,7 @@ export function TwoFactorPanel({
 						Add this secret to your authenticator app, then enter the
 						first 6-digit code. The secret is shown once.
 					</p>
-					<div className="flex flex-wrap items-center gap-2 rounded-[3px] border border-seam bg-inset px-3 py-2">
+					<div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-tight)] border border-seam bg-inset px-3 py-2">
 						<code className="font-mono text-sm tracking-[0.15em] text-ink">
 							{start.secret}
 						</code>
@@ -227,7 +227,7 @@ export function TwoFactorPanel({
 						Each works once in place of a code. Keep them somewhere
 						offline; anyone with one can finish a sign-in.
 					</p>
-					<pre className="rounded-[3px] border border-seam bg-inset p-3 font-mono text-xs leading-relaxed text-ink">
+					<pre className="rounded-[var(--radius-tight)] border border-seam bg-inset p-3 font-mono text-xs leading-relaxed text-ink">
 						{recoveryCodes.join("\n")}
 					</pre>
 					<Button size="sm" variant="secondary" onClick={() => void copyCodes()}>

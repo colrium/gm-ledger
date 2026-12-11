@@ -1,6 +1,6 @@
 "use client";
 
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiMagnify } from "@mdi/js";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -76,14 +76,18 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
 			<button
 				type="button"
 				aria-label="Close command palette"
-				className="absolute inset-0 bg-black/60"
+				className="absolute inset-0"
+				style={{
+					background:
+						"rgb(0 0 0 / 0.6)",
+				}}
 				onClick={close}
 			/>
 			<div
 				role="dialog"
 				aria-modal="true"
 				aria-label="Command palette"
-				className="relative w-full max-w-md overflow-hidden rounded-[var(--radius-card)] border border-seam-strong bg-panel"
+				className="float-in plate relative w-full max-w-md overflow-hidden rounded-[var(--radius-panel)] border-seam-strong bg-panel shadow-[var(--float)]"
 			>
 				<div className="flex items-center gap-2 border-b border-seam px-3">
 					<Icon path={mdiMagnify} size="1rem" className="shrink-0 text-dim" />
@@ -121,7 +125,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
 								aria-selected={index === active}
 								onMouseEnter={() => setActive(index)}
 								onClick={() => go(item.href)}
-								className={`flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-sm ${
+								className={`flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 py-2 text-left text-sm ${
 									index === active
 										? "bg-raised text-ink"
 										: "text-muted hover:bg-raised/60 hover:text-ink"

@@ -13,6 +13,7 @@ function PlayInner() {
 
 	return (
 		<div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-6">
+			<h1 className="sr-only">Play</h1>
 			<div className="flex flex-col gap-4">
 				<PlayModeSwitcher mode={mode} />
 				{/* Keyed so switching mode starts from a clean chess.js instance

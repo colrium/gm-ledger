@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiLinkVariant, mdiRefresh, mdiTrashCanOutline } from "@mdi/js";
 import {
 	api,
@@ -222,7 +222,7 @@ export function PlatformConnect() {
 						<div
 							role="group"
 							aria-label="Platform"
-							className="flex overflow-hidden rounded-[3px] border border-seam"
+							className="flex overflow-hidden rounded-[var(--radius-tight)] border border-seam"
 						>
 							{PLATFORMS.map((p, i) => {
 								const active = platform === p.id;

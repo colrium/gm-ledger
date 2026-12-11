@@ -87,7 +87,7 @@ describe("PatternCards", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: /weaknesses/i })).toBeVisible();
+    expect(screen.getByText(/weaknesses/i)).toBeVisible();
     expect(screen.getByText("Blunders cluster on f7")).toBeVisible();
     expect(screen.getByText(/4 blunders landed on f7/i)).toBeVisible();
     expect(screen.getByText(/repeated blind spot/i)).toBeVisible();

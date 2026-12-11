@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useDashboardReport } from "@/app/hooks/useDashboardReport";
 import {
 	Button,
+	ChartFrame,
 	Message,
 	Panel,
 	PanelBody,
@@ -67,21 +68,15 @@ function hourLabel(hour: number): string {
 }
 
 /** A thin proportion bar; the number beside it stays the source of truth. */
-function Meter({
-	value,
-	tone = "accent",
-}: {
-	value: number | null;
-	tone?: "accent" | "best";
-}) {
+function Meter({ value }: { value: number | null }) {
 	const width = value === null ? 0 : Math.max(0, Math.min(100, value));
 	return (
-		<div className="h-1.5 w-full overflow-hidden rounded-full bg-raised" aria-hidden="true">
+		<div className="h-1.5 w-full overflow-hidden rounded-[var(--radius-tight)] bg-raised" aria-hidden="true">
 			<div
-				className="h-full rounded-full"
+				className="h-full rounded-[var(--radius-tight)]"
 				style={{
 					width: `${width}%`,
-					background: tone === "best" ? "var(--best)" : "var(--accent)",
+					background: "var(--accent)",
 				}}
 			/>
 		</div>
@@ -126,7 +121,7 @@ export function DashboardInsights({
 	}
 	if (!report) {
 		return (
-			<p className="flex items-center gap-2 text-xs text-dim">
+			<p className="flex items-center gap-2 text-xs text-muted">
 				<Spinner size="sm" label="Loading dashboard insights" />
 				Reading your archive…
 			</p>
@@ -203,7 +198,7 @@ export function DashboardInsights({
 											</span>
 										</div>
 										<div className="mt-1.5">
-											<Meter value={row.accuracy ?? null} tone="best" />
+											<Meter value={row.accuracy ?? null} />
 										</div>
 										<p className="mt-1 text-[10px] text-dim">
 											{row.moves} moves, {row.avgCentipawnLoss.toFixed(1)} cp average loss
@@ -282,49 +277,63 @@ export function DashboardInsights({
 				</Panel>
 
 				<Panel>
-					<PanelHeader>Best hours to play</PanelHeader>
 					<PanelBody>
-						{hourGames === 0 ? (
-							<PanelEmpty>No dated games yet.</PanelEmpty>
-						) : (
-							<>
-								<div
-									className="flex h-20 items-end gap-[2px]"
-									role="img"
-									aria-label="Win rate by local hour of day"
-								>
-									{report.hours.map((hour) => {
-										const height =
-											hour.winRate === null ? 0 : Math.max(4, hour.winRate);
-										const isBest = report.bestHour?.hour === hour.hour;
-										return (
-											<div key={hour.hour} className="flex-1" aria-hidden="true">
-												<div
-													className="w-full rounded-t-[1px]"
-													style={{
-														height: `${height}%`,
-														background: isBest ? "var(--best)" : "var(--accent)",
-														opacity: hour.winRate === null ? 0.15 : 0.75,
-													}}
-												/>
-											</div>
-										);
-									})}
-								</div>
-								<div className="mt-1 flex justify-between font-mono text-[10px] text-dim">
-									<span>00</span>
-									<span>06</span>
-									<span>12</span>
-									<span>18</span>
-									<span>23</span>
-								</div>
-								<p className="mt-2 text-xs text-muted">
-									{report.bestHour
-										? `Best hour: ${hourLabel(report.bestHour.hour)} with ${report.bestHour.winRate}% over ${report.bestHour.games} decisive games.`
-										: "Not enough decisive games at any hour yet."}
-								</p>
-							</>
-						)}
+						<ChartFrame
+							title="Best hours to play"
+							unit="win rate by local hour"
+							caption={
+								report.bestHour
+									? `Best hour: ${hourLabel(report.bestHour.hour)} with ${report.bestHour.winRate}% over ${report.bestHour.games} decisive games.`
+									: "Not enough decisive games at any hour yet."
+							}
+							empty={
+								hourGames === 0
+									? "No dated games yet. Hour of day is read from each game's played date in your timezone."
+									: undefined
+							}
+						>
+							{/* 24 column strip (M57). Each column is full height with
+							    the bar growing from its base, so a percentage height
+							    resolves against the strip instead of an auto height. */}
+							<div
+								data-testid="best-hours-strip"
+								className="grid h-20 grid-cols-[repeat(24,1fr)] items-end gap-[2px]"
+								role="img"
+								aria-label="Win rate by local hour of day"
+							>
+								{report.hours.map((hour) => {
+									const isBest = report.bestHour?.hour === hour.hour;
+									return (
+										<div
+											key={hour.hour}
+											className="flex h-full flex-col justify-end"
+											aria-hidden="true"
+										>
+											<div
+												className="w-full rounded-t-[var(--radius-tight)]"
+												style={{
+													height: `${hour.winRate ?? 0}%`,
+													background: "var(--accent)",
+													opacity:
+														hour.winRate === null
+															? 0.15
+															: isBest
+																? 1
+																: 0.55,
+												}}
+											/>
+										</div>
+									);
+								})}
+							</div>
+							<div className="mt-1 flex justify-between font-mono text-[10px] text-dim">
+								<span>00</span>
+								<span>06</span>
+								<span>12</span>
+								<span>18</span>
+								<span>23</span>
+							</div>
+						</ChartFrame>
 					</PanelBody>
 				</Panel>
 
@@ -371,14 +380,18 @@ export function DashboardInsights({
 				</Panel>
 
 				<Panel>
-					<PanelHeader>Puzzle rating trend</PanelHeader>
 					<PanelBody>
-						{report.puzzle.trend.length === 0 ? (
-							<PanelEmpty>
-								Solve a puzzle to start the trend. The rating is rebuilt from
-								your rated solves.
-							</PanelEmpty>
-						) : (
+						<ChartFrame
+							title="Puzzle rating trend"
+							unit="rating"
+							readout={`${report.puzzle.solved} solved · rating ${report.puzzle.rating}`}
+							caption="The rating is rebuilt from your rated solves."
+							empty={
+								report.puzzle.trend.length === 0
+									? "Solve a puzzle to start the trend."
+									: undefined
+							}
+						>
 							<LineChart
 								series={report.puzzle.trend.map((point) => ({
 									x: point.date,
@@ -386,15 +399,7 @@ export function DashboardInsights({
 								}))}
 								height={110}
 							/>
-						)}
-						<p className="mt-2 text-xs text-dim">
-							{report.puzzle.solved} puzzle{report.puzzle.solved === 1 ? "" : "s"}{" "}
-							solved, current rating{" "}
-							<span className="font-mono tabular-nums text-ink">
-								{report.puzzle.rating}
-							</span>
-							.
-						</p>
+						</ChartFrame>
 					</PanelBody>
 				</Panel>
 

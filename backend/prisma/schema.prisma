@@ -91,6 +91,7 @@ model User {
   repertoireNodes RepertoireNode[]
   openingDrills OpeningDrill[]
   endgameAttempts EndgameAttempt[]
+  visionResults VisionResult[]
   totpRecoveryCodes TotpRecoveryCode[]
   totpChallenges TotpChallenge[]
   invitesCreated Invite[] @relation("InviteCreator")
@@ -580,6 +581,43 @@ model PlayerProfile {
 enum EndgameKind {
   WIN
   DRAW
+}
+
+enum VisionDrill {
+  COORDINATES
+  KNIGHT_PATH
+  SQUARE_COLOR
+  DIAGONALS
+  ATTACK_MAP
+  BLINDFOLD
+}
+
+enum VisionMode {
+  TIMED
+  UNTIMED
+  ENDLESS
+}
+
+/// One stored vision drill run. The server recomputes accuracy from
+/// `attempts` and `correct` when a row is created, and owns the level the
+/// player is recommended next, so a level can never be self-declared.
+model VisionResult {
+  id          String      @id @default(cuid())
+  userId      String
+  drill       VisionDrill
+  level       Int
+  mode        VisionMode
+  attempts    Int
+  correct     Int
+  score       Int         @default(0)
+  durationMs  Int         @default(0)
+  details     Json?
+  createdAt   DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, drill, createdAt])
+  @@index([userId, createdAt])
 }
 
 enum UserRole {

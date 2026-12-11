@@ -60,11 +60,3 @@ export function endReasonLabel(reason: string | null | undefined): string | null
 	// Unknown vocabulary: show the platform's own words, capitalised.
 	return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
-
-export function resultToneClass(
-	result: GameResult | null | undefined,
-): string {
-	if (result === "WIN") return "text-best";
-	if (result === "LOSS") return "text-blunder";
-	return "text-muted";
-}

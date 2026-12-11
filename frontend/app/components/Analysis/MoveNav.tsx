@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import {
 	mdiChevronLeft,
 	mdiChevronRight,
@@ -32,36 +32,8 @@ export function MoveNav() {
 		evals,
 	} = useAnalysisStore();
 
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => {
-			const target = e.target as HTMLElement;
-			if (
-				target.tagName === "INPUT" ||
-				target.tagName === "TEXTAREA" ||
-				target.isContentEditable
-			) {
-				return;
-			}
-			if (e.metaKey || e.ctrlKey || e.altKey) return;
-			if (e.key === "ArrowLeft") {
-				e.preventDefault();
-				prev();
-			} else if (e.key === "ArrowRight") {
-				e.preventDefault();
-				next();
-			} else if (e.key === "Home") {
-				e.preventDefault();
-				first();
-			} else if (e.key === "End") {
-				e.preventDefault();
-				last();
-			} else if (e.key === "f") {
-				flipOrientation();
-			}
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [prev, next, first, last, flipOrientation]);
+	// Arrow-key stepping is bound in AnalysisWorkspace so it works from every
+	// index tab, not only while the Moves tab is showing (M55).
 
 	const severities = useMemo(
 		() => plySeverities(evals, moves.length),
@@ -128,17 +100,16 @@ export function MoveNav() {
 				title={
 					severity ? `${SEVERITY_LABEL[severity]} move` : undefined
 				}
-				className={`flex h-7 items-center gap-1.5 rounded-[2px] px-1.5 font-mono text-xs transition-colors duration-100 ${
+				className={`relative flex h-7 items-center gap-1.5 rounded-[var(--radius-tight)] pr-1.5 pl-2.5 font-mono text-xs transition-colors duration-[var(--duration-fast)] ${
 					active
 						? "bg-accent text-accent-ink"
 						: "text-muted hover:bg-raised hover:text-ink"
 				}`}
 			>
-				{san}
-				{severity && severity !== "BEST" && severity !== "GOOD" && (
+				{severity && severity !== "BEST" && (
 					<span
 						aria-hidden="true"
-						className="h-1.5 w-1.5 shrink-0 rounded-full"
+						className="absolute top-1 bottom-1 left-0 w-[2px] shrink-0"
 						style={{
 							background: active
 								? "currentColor"
@@ -146,6 +117,7 @@ export function MoveNav() {
 						}}
 					/>
 				)}
+				{san}
 			</button>
 		);
 	};
@@ -162,7 +134,7 @@ export function MoveNav() {
 			disabled={disabled}
 			aria-label={label}
 			title={label}
-			className="flex h-8 w-8 items-center justify-center rounded-[3px] border border-seam bg-raised text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+			className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-seam bg-raised text-muted shadow-[var(--lift-1)] transition-colors duration-[var(--duration-fast)] hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 		>
 			<Icon path={path} size="0.9375rem" className="shrink-0" />
 		</button>
@@ -173,19 +145,19 @@ export function MoveNav() {
 
 	return (
 		<div className="flex flex-col gap-2">
-			<div className="flex items-center gap-1">
+			<div className="flex flex-wrap items-center gap-1">
 				{transport(mdiPageFirst, "First move", first, atStart)}
 				{transport(mdiChevronLeft, "Previous move", prev, atStart)}
 				{transport(mdiChevronRight, "Next move", next, atEnd)}
 				{transport(mdiPageLast, "Last move", last, atEnd)}
-				<div className="ml-auto flex items-center gap-1">
+				<div className="ml-auto flex flex-wrap items-center gap-1">
 					<button
 						type="button"
 						onClick={() => jumpToError(-1)}
 						disabled={!hasPrevError}
 						aria-label="Previous mistake"
 						title="Previous mistake or blunder"
-						className="flex h-8 items-center gap-1 rounded-[3px] border border-seam bg-raised px-2 text-[11px] text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+						className="flex h-8 items-center gap-1 rounded-[var(--radius-control)] border border-seam bg-raised px-2 text-[11px] text-muted shadow-[var(--lift-1)] transition-colors duration-[var(--duration-fast)] hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						<Icon path={mdiChevronLeft} size="0.8125rem" className="shrink-0" />
 						mistake
@@ -196,7 +168,7 @@ export function MoveNav() {
 						disabled={!hasNextError}
 						aria-label="Next mistake"
 						title="Next mistake or blunder"
-						className="flex h-8 items-center gap-1 rounded-[3px] border border-seam bg-raised px-2 text-[11px] text-muted transition-colors hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+						className="flex h-8 items-center gap-1 rounded-[var(--radius-control)] border border-seam bg-raised px-2 text-[11px] text-muted shadow-[var(--lift-1)] transition-colors duration-[var(--duration-fast)] hover:border-seam-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						mistake
 						<Icon path={mdiChevronRight} size="0.8125rem" className="shrink-0" />
@@ -206,7 +178,7 @@ export function MoveNav() {
 						onClick={flipOrientation}
 						aria-label="Flip board"
 						title="Flip board (F)"
-						className="flex h-8 w-8 items-center justify-center rounded-[3px] border border-seam bg-raised text-muted transition-colors hover:border-seam-strong hover:text-ink"
+						className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-seam bg-raised text-muted shadow-[var(--lift-1)] transition-colors duration-[var(--duration-fast)] hover:border-seam-strong hover:text-ink"
 					>
 						<Icon path={mdiSwapVertical} size="0.9375rem" className="shrink-0" />
 					</button>
@@ -215,7 +187,7 @@ export function MoveNav() {
 
 			<div
 				ref={listRef}
-				className="max-h-72 min-h-24 overflow-y-auto rounded-[3px] border border-seam bg-inset p-1"
+				className="plate-inset max-h-72 min-h-24 overflow-y-auto rounded-[var(--radius-control)] border border-seam bg-inset p-1"
 			>
 				{rows.length === 0 ? (
 					<p className="px-2 py-6 text-center text-xs text-dim">
@@ -226,9 +198,9 @@ export function MoveNav() {
 						{rows.map((row) => (
 							<div
 								key={row.number}
-								className="col-span-3 grid grid-cols-subgrid"
+								className="col-span-3 grid grid-cols-subgrid border-b border-seam last:border-b-0"
 							>
-								<span className="pl-1.5 font-mono text-[11px] text-dim">
+								<span className="pl-1.5 font-mono text-[11px] text-muted">
 									{row.number}.
 								</span>
 								{cell(row.white, (row.number - 1) * 2)}
@@ -239,11 +211,11 @@ export function MoveNav() {
 				)}
 			</div>
 
-			<p className="text-[11px] text-dim">
-				<kbd className="rounded-[2px] border border-seam px-1">←</kbd>{" "}
-				<kbd className="rounded-[2px] border border-seam px-1">→</kbd>{" "}
+			<p className="text-[11px] text-muted">
+				<kbd className="rounded-[var(--radius-tight)] border border-seam px-1">←</kbd>{" "}
+				<kbd className="rounded-[var(--radius-tight)] border border-seam px-1">→</kbd>{" "}
 				step ·{" "}
-				<kbd className="rounded-[2px] border border-seam px-1">F</kbd>{" "}
+				<kbd className="rounded-[var(--radius-tight)] border border-seam px-1">F</kbd>{" "}
 				flip
 			</p>
 		</div>

@@ -170,7 +170,7 @@ export default function ProgressPage() {
 			<DashboardInsights refreshToken={refreshToken} onRetry={refresh} />
 
 			{coachLoading && (
-				<p className="flex items-center gap-2 text-xs text-dim">
+				<p className="flex items-center gap-2 text-xs text-muted">
 					<Spinner size="sm" label="Loading coaching data" />
 					Reading your analyzed games…
 				</p>
@@ -213,7 +213,7 @@ export default function ProgressPage() {
 			<CalibrationPanel refreshToken={refreshToken} />
 
 			{goalsLoading && (
-				<p className="flex items-center gap-2 text-xs text-dim">
+				<p className="flex items-center gap-2 text-xs text-muted">
 					<Spinner size="sm" label="Loading goals" />
 					Reading your goals…
 				</p>

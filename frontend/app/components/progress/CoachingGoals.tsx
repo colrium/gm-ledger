@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import {
 	mdiBookOpenVariant,
 	mdiChartLine,
@@ -138,7 +138,7 @@ export function PatternCards({
 										{sampleGameId && (
 											<Link
 												href={`/analyze?gameId=${encodeURIComponent(sampleGameId)}`}
-												className="inline-flex h-8 items-center gap-1.5 rounded-[3px] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
+												className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-tight)] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
 											>
 												<Icon path={mdiMagnify} size="0.8125rem" className="shrink-0" />
 												Review a game
@@ -148,7 +148,7 @@ export function PatternCards({
 											<Link
 												href={`/puzzles?theme=${encodeURIComponent(weakness.coaching.drillTheme)}`}
 												aria-label={`Drill ${puzzleThemeLabel(weakness.coaching.drillTheme)} in the puzzle trainer`}
-												className="inline-flex h-8 items-center gap-1.5 rounded-[3px] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
+												className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-tight)] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
 											>
 												<Icon path={mdiTarget} size="0.8125rem" className="shrink-0" />
 												Drill this
@@ -233,7 +233,7 @@ export function SuggestionFeed({
 										<Link
 											href={`/puzzles?theme=${encodeURIComponent(s.puzzleTheme)}`}
 											aria-label={`Drill ${puzzleThemeLabel(s.puzzleTheme)} in the puzzle trainer`}
-											className="inline-flex h-8 items-center gap-1.5 rounded-[3px] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
+											className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-tight)] bg-raised px-3 text-xs font-medium text-ink transition-colors hover:bg-raised/70"
 										>
 											<Icon path={mdiTarget} size="0.8125rem" className="shrink-0" />
 											Drill this

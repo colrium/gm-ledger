@@ -108,7 +108,7 @@ export function RouteProgress() {
 		>
 			<div
 				data-testid="route-progress-bar"
-				className={`h-full bg-accent transition-[width,opacity] duration-200 ease-out ${
+				className={`h-full bg-accent transition-[width,opacity] duration-[var(--duration-base)] ease-out ${
 					visible ? "opacity-100" : "opacity-0"
 				}`}
 				style={{ width: `${value}%` }}

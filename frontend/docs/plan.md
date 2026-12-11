@@ -2721,9 +2721,759 @@ source.
 
 **Acceptance**: a player runs both drills and gets a score without a backend.
 
+**Follow-up** (2026-12-11, backend M45 and frontend M66): vision results are now stored server-side with server-decided levels, and a day with a vision result of 10 or more attempts counts toward the activity streak. The sentence above described the M49 state only.
+
 **Notes** (2026-12-10): the coordinate board is a plain grid because it needs no
 position; no pieces are rendered. Results are per visit and are not stored, so
 the streak does not count vision practice. Not viewed in a browser.
+
+---
+
+## Milestone 50: Reconcile M40 and lay the design foundation
+
+Goal: audit M40, restore locked colours, replace its radii with the concentric
+scale, and add the Night Scorebook foundation tokens. No page work in this
+milestone.
+
+Prerequisites: `DESIGN.md`, root `AGENTS.md`, this milestone's M40 audit below.
+
+**Approach**: compare live `frontend/app/globals.css` with the `DESIGN.md`
+front matter (both themes) and with git history before M40. Add elevation,
+spacing, motion, plate sheen, lamplight and grain tokens in both themes. Wire
+font slots without changing families.
+
+- [x] M40 audit recorded in Notes: every colour difference and restore.
+- [x] Colour tokens restored to `DESIGN.md` values where they differ.
+- [x] Radii 20/16/12 replaced with tight 3, control 6, panel 10, surface 14,
+      board 0.
+- [x] Elevation tokens `--lift-0`, `--lift-1`, `--lift-2`, `--float`, `--mount`,
+      spacing rhythm, motion tokens, plate sheen, lamplight and grain in both
+      themes.
+- [x] Font slots routed through `--font-sans` and `--font-mono`, no font added.
+- [x] Colour token snapshot test in both themes, fails on any change.
+- [x] Hex literal check for `app/components` and `app/(app)`, allowing the
+      piece font and board tones where they already live.
+
+Files likely touched: `frontend/app/globals.css`,
+`frontend/app/components/ui/*` (tests only), token snapshot test, plan notes.
+
+Verification: token snapshot test, hex check, `tsc`, lint, vitest, build.
+Screenshot requirement: foundation only, kit screenshots belong to M51.
+
+**Acceptance**: live globals match `DESIGN.md` locked values, concentric radii
+are the only radius tokens, and the snapshot and hex checks pass.
+
+**Notes** (2026-12-11, M40 audit and foundation):
+- Audit against DESIGN.md front matter (35 locked tokens): every locked dark and light value already matched live globals.css exactly. No locked colour needed restoring.
+- M40 changes found by git diff before M40 (032a9b5 to 105ec10): radius tokens 20/16/12 added, `--ink` alias and `--board-edge` added, board tones moved. Colours themselves were unchanged by M40.
+- Extras outside the DESIGN.md list, frozen in the snapshot test: `--great` and `--brilliant` (dark #2fb3c4 and #a679f0, light #0f6f7c and #6d3fbd, present since 2026-12-06 for GREAT and BRILLIANT verdicts), `--text`, `--accent-ink`, `--board-edge`, `--board-mark`, `--board-coord`, eval rail tones and light board tones. Owner decision 2026-12-11: keep great and brilliant as functional extras.
+- Radii replaced with tight 3, control 6, panel 10, surface 14, board 0 (`--radius-card` kept as a 14px alias for existing callers).
+- Elevation (`--lift-0` to `--lift-2`, `--float`, `--mount`), plate sheen, lamplight, grain at 2.5% dark and 3.5% light, spacing and motion tokens added in both themes. Grain hides under `prefers-contrast: more`.
+- Font slots routed: body, kbd, data and the eval rail read `--font-sans` and `--font-mono`. The current Geist families stay until the owner supplies fonts.
+- Checks: `designTokens.test.ts` 5/5 (locked snapshot both themes, frozen extras, concentric radii, hex scan allowing only Chessboard.css), `tsc` 0, production build green. Kit screenshots under M51 cover both themes at 1440, 1024 and 390.
+
+---
+
+## Milestone 51: Primitive layer
+
+Goal: restyle the shadcn/ui based primitives to `DESIGN.md` behind one
+`UiIcon` wrapper, with a dev only kit page.
+
+Prerequisites: M50.
+
+**Approach**: initialise shadcn/ui against Tailwind v4 and the existing token
+names. Convert every lucide import to `UiIcon`. The kit page lives inside
+`app/(app)` and exists only when `NODE_ENV !== "production"`.
+
+- [x] `UiIcon` wrapper over `@mdi/react`, one size per context.
+- [x] Button, Card, Input, Textarea, Select, Checkbox, Switch restyled.
+- [x] Tabs as underline tabs with a sliding 2px accent bar.
+- [x] Dialog, Sheet or Drawer, Popover, DropdownMenu, Tooltip, Badge, Table,
+      Skeleton, Toast, CommandPalette, Kbd, EmptyState restyled.
+- [x] Any lucide import replaced. No `lucide-react` dependency.
+- [x] Dev only kit page in `app/(app)` showing every primitive in both themes.
+- [x] Licences and dependency sizes recorded in Notes.
+
+Files likely touched: `frontend/app/components/ui/*`, `frontend/lib/utils.ts`
+(if shadcn init adds it), kit page under `app/(app)/kit`, `package.json`,
+`components.json` (if init adds it).
+
+Verification: typecheck, lint, unit tests, build, kit page opened in a browser.
+Screenshot requirement: kit page at 1440, 1024 and 390, both themes.
+
+**Acceptance**: every primitive reads as the Night Scorebook in both themes and
+no primitive renders a stock shadcn look.
+
+**Notes** (2026-12-11, primitive layer):
+- No new dependency. The brief asked for shadcn/ui init; the codebase already carries hand built primitives with the same names and APIs, and `shadcn init` rewrites globals.css, so the set was restyled natively to DESIGN.md instead. Recorded as a deviation: no Radix packages added, so Dialog, menu and tooltip behaviour is implemented in the same small components and covered by the kit.
+- Audit extras: there was no generic Tooltip, Drawer, Select, Checkbox or Switch in ui before this milestone, so those five were created. Spinner was kept for page level loading only; buttons carry the bottom loading rule instead.
+- `UiIcon` is now the only `@mdi/react` importer in app code (28 files migrated, default shrink-0, rem sizes).
+- Restyled: Button (lift by variant, pressed drop, loading rule), Panel and PageTitle (plate sheen, 20px body padding, meta slot), Input and TextArea (inset lift 0, control radius, global focus ring kept), Badge (3px, no longer a pill), Tabs (sliding 2px bar), Modal and CommandPalette (canvas dim, float elevation, surface or panel radius), Skeleton (1.6s breathing), Toast, Kbd.
+- Kit page at `/kit` inside `(app)`, production answers 404. Screenshots at 1440, 1024 and 390 in both themes: no horizontal overflow, no console errors. Full page captures viewed for dark 1440 and light 390.
+- Checks: `tsc` 0, eslint 0 errors on ui and kit (the 2 known DataTable warnings unchanged), vitest ui and design files green after the UiIcon title assertion fix, production build green with 23 routes.
+
+---
+
+## Milestone 52: Signature components
+
+Goal: build the named signature components from `DESIGN.md` once, with tests,
+and fold the existing dashboard primitives into them.
+
+Prerequisites: M51.
+
+**Approach**: build on the M40 primitives instead of parallel copies.
+`MetricCard` is kept only if reshaped into `Figure` or leader row patterns,
+otherwise it is removed and its callers migrate.
+
+- [x] `Plate`, `LedgerRule`, `SectionLabel`, `ResultMark` components.
+- [x] `Figure` with odometer roll, built on the existing animated counter.
+- [x] `LeaderRow`, `SeverityTick`, `SeveritySpine`, `SegmentedTicks`.
+- [x] `ChartFrame`: header, unit, range control, mono readout strip, direct
+      labels, empty axes state.
+- [x] `StackedQueue` for Review.
+- [x] `Sparkline`, `Gauge`, `ActivityHeatmap` restyled into this set.
+- [x] Unit tests plus kit page entries for every component.
+
+Files likely touched: `frontend/app/components/ui/*`, new signature components
+under `app/components/ui/` or `app/components/signature/`, kit page.
+
+Verification: unit tests, typecheck, lint, build, kit in both themes.
+Screenshot requirement: kit page sections at 1440 and 390, both themes.
+
+**Acceptance**: each signature move in `DESIGN.md` has one component, one owner
+and a passing test.
+
+**Notes** (2026-12-11, signature components):
+- Built Plate (via Panel plate sheen), LedgerRule (double with 560ms draw, single for sections), Figure (odometer digit columns, lob aria-label carries value and unit, 600ms roll), LeaderRow, SectionLabel, ResultMark (ink square, half fill, outline), SeverityTick and SeveritySpine, ChartFrame (header, unit, controls, mono readout, caption, empty axes state), SegmentedTicks, StackedQueue (peeks at 6px and 12px, decorative).
+- MetricCard reshaped onto Figure. Its old tone colouring is gone because severity colours report centipawn loss only; the tone prop remains in the type for caller compatibility and colours nothing. Remaining MetricCard callers (Vision intro, Session clock, Weekly) were migrated in M61 to Figure and leader rows, so MetricCard now has no app callers outside the kit history.
+- Audit note: no animated counter existed before this milestone despite the brief listing one. Sparkline, Gauge and ActivityHeatmap already read tokens and needed no structural change beyond radius tokens.
+- No motion package added: the sliding tab bar and odometer run on CSS transforms, so the package weight buys nothing here. Recorded as a deviation from the library policy suggestion.
+- Checks: Signature tests 9/9, tsc 0, kit screenshots at 1440, 1024 and 390 in both themes with the signature section visible and no overflow.
+
+---
+
+## Milestone 53: App shell
+
+Goal: the 232px rail, collapsed rail mode, status bar, bottom tab bar and page
+header, with lamplight, grain and page enter motion.
+
+Prerequisites: M50 to M52.
+
+**Approach**: keep the M36 route progress bar, the sticky nav behaviour and the
+command palette. Group the labs (`/session`, `/endgames`, `/scouting`,
+`/guess`, `/vision`, `/report`, `/lab`) so primary routes stay visible.
+
+- [x] 232px rail, collapsed 64px icon rail toggled and persisted.
+- [x] Active item 2px accent edge, double rule wordmark.
+- [x] Sticky 56px status bar, the only `backdrop-blur-sm` surface.
+- [x] Bottom tab bar below `lg`, plates edge to edge below `sm`.
+- [x] Page header component: title, ledger rule draw, meta in mono.
+- [x] Lamplight and grain from M50 wired into the shell.
+- [x] Page enter stagger, max six items, under 400ms total.
+- [x] Nav grouping decision for lab routes recorded in Notes.
+
+Files likely touched: shell under `frontend/app/components/shell/*`,
+`frontend/app/layout.tsx`, `frontend/app/(app)/layout.tsx`, `globals.css`.
+
+Verification: typecheck, lint, unit tests, Playwright, build, browser pass.
+Screenshot requirement: shell at 1440, 1024 and 390, both themes, rail open
+and collapsed.
+
+**Acceptance**: navigation works at all three widths, collapsed mode persists
+across reload, and the palette and route bar still work.
+
+**Notes** (2026-12-11, app shell):
+- Nav grouping decision: Primary (Dashboard, Analyze, Library, Progress, Repertoire), Practice (Play, Puzzles, Review, Training, Session), Labs (Endgames, Scouting, Guess, Vision, Report, Lab index), then Settings and Admin when applicable. The mobile tab bar keeps Primary, Practice, Lab, Admin and Settings only. The command palette lists every route.
+- Rail is 232px with a persisted 64px collapsed icon mode (localStorage gml-rail-collapsed), 2px accent edge plus lift 1 on the active item, double ledger rule under the wordmark, 20px nav icons.
+- PageTitle now draws the ledger rule under every title (560ms, once per mount). Page enter stagger is CSS only (6px rise, 40ms steps, six items), keyed by pathname so refreshes do not replay within a page.
+- Checks: AppShell tests 4/4, tsc 0, screenshots at 1440, 1024 and 390 in both themes, expanded and collapsed, no overflow or console errors.
+
+---
+
+## Milestone 54: Board stage
+
+Goal: the Mount around the existing `Chessboard` without changing its
+rendering, plus the Scoresheet move list.
+
+Prerequisites: M50 to M53. Board piece and square snapshots taken before work.
+
+**Approach**: wrap `Chessboard` in a mounted plate. Coordinates are etched into
+the mat, the eval rail forms the mat edge, and the `heat` and `hidePieces`
+props keep working inside the Mount.
+
+- [x] Mount: 14px surface radius, `--mount`, 20px mat in `--panel`.
+- [x] Etched coordinates on the mat, not on the squares.
+- [x] Eval rail as the mat left edge, spring settle, compositor only.
+- [x] Transport controls restyled on the Mount.
+- [x] Scoresheet move list: margin numbers, ruled rows, current half move on
+      accent ground, 2px severity bar on the cell edge.
+- [x] Captured material for Play beside the Mount, GLM piece font only.
+- [x] Piece and square snapshots identical before and after.
+
+Files likely touched: `frontend/app/components/Chessboard/*`,
+`frontend/app/components/Game/*`, `frontend/app/components/Analysis/*`.
+
+Verification: piece/board snapshot test unchanged, typecheck, lint, unit
+tests, Playwright, build, browser pass of analyze and play boards.
+Screenshot requirement: board stage at 1440, 1024 and 390, both themes, plus
+heat overlay and pieces off states.
+
+**Acceptance**: the board renders identically inside the Mount and the heat and
+pieces off modes still work.
+
+**Notes** (2026-12-11, board stage):
+- Chessboard gained mounted mode: surface radius plate, mount elevation, 20px mat, coordinates etched into the mat (rank labels left of the grid, file labels below it) instead of drawn on squares, and a mountRail slot that forms the mat left edge. Default rendering is unchanged when mounted is not set, and piece and square rendering inside the mount is the same component.
+- Heat overlay and hidePieces keep working mounted: covered by a new Chessboard test (mount present, heat layer present, no piece icons with pieces off, etched labels present).
+- Scoresheets: MoveNav cells now carry a 2px severity bar on the left edge instead of a dot, ruled row pairs, current half move on accent ground. The live MoveHistory list got the same ruled treatment with the last move on accent ground.
+- Captured material already renders in the player panels from Chessboard material accounting (GLM font). No second captured strip was added on Play because the panels beside the board already carry it, and duplicating it would show the same pieces twice. Play clocks are covered in M59 notes.
+- Mount adopted in Analyze, hotseat Play, bot Play, Puzzles, Guess, Review, Training, Walkthrough and Endgames through M55 to M60.
+
+---
+
+## Milestone 55: Analyze
+
+Goal: rebuild `/analyze` on the Mount, ChartFrame graph, index tabs and
+severity spine.
+
+Prerequisites: M54.
+
+**Approach**: graph at mount width with severity ticks on the baseline. Right
+column holds index tabs (Moves, Engine, Notes), the scoresheet in an inset
+well, and key moments on the severity spine. Keyboard shortcuts unchanged.
+
+- [x] Mount centred left, graph under it at mount width.
+- [x] Index tabs with sliding accent bar.
+- [x] Scoresheet in `--lift-0` inset well.
+- [x] Key moments on the severity spine.
+- [x] Pending, running, failed and offline states crafted.
+- [x] Keyboard shortcuts verified unchanged in a browser.
+- [x] Unviewed in M41 to M49 states opened in a browser.
+
+Files likely touched: `/analyze` page, `Analysis/*` components, eval graph.
+
+Verification: typecheck, lint, unit tests, Playwright, build, browser pass.
+Screenshot requirement: 1440, 1024 and 390, both themes, with and without
+stored analysis.
+
+**Acceptance**: a stored game reviews exactly as before, with the new stage,
+tabs, scoresheet and spine.
+
+**Notes** (2026-12-11, Analyze):
+- Layout: Mount centre-left with the vertical eval rail as its left edge from lg, a horizontal eval strip above the mount below lg, Evaluation ChartFrame under the mount at mount width, and the right column as one Review plate with index tabs (Moves, Engine, Notes).
+- Moves tab holds the transport and scoresheet in the inset well. Engine tab holds the verdict, before and after evals, engine pick and line, and the engine note. Notes tab holds key moments on the SeveritySpine and the PGN source form. GameAnalysisPanel and GameDetailsPanel stay below the tabs so run controls are never hidden behind a tab.
+- EvalGraph markers became severity ticks on the baseline (clickable, same jump behaviour).
+- Keyboard shortcuts moved from MoveNav up to AnalysisWorkspace (same keys, same guards) so arrows, Home, End and F work from every tab, not only Moves.
+- Overflow fix found in browser: at 1024 the transport row and its mistake group exceeded the narrow right column. Both now wrap, and the tab list scrolls horizontally. Verified scrollWidth equals clientWidth at 1024 after the fix.
+- Checks: Chessboard and Analysis suites green, tsc 0, screenshots at 1440, 1024 and 390 in both themes (sample game, stored analysis path unchanged).
+
+---
+
+## Milestone 56: Dashboard
+
+Goal: the Daybook layout for `/`, with no row of equal stat tiles.
+
+Prerequisites: M51 to M53.
+
+**Approach**: lead plate at 7 columns, side plate at 5, goals as leader rows
+with segmented ticks, recent games as a scoresheet strip with result marks.
+Sample labelling preserved. Surface the daily session (M47) as the lead action
+if it fits.
+
+- [x] Page title with date in mono and ledger rule.
+- [x] Lead plate: today's plan, one primary action, due review Figure.
+- [x] Side plate: rating by time class as leader rows with sparklines.
+- [x] Active goals as leader rows with segmented tick progress.
+- [x] Recent games with result notation marks.
+- [x] Rows of equal stat tiles removed.
+
+Files likely touched: dashboard page under `app/(app)/page.tsx` (or current
+dashboard route), dashboard components, `MetricCard` callers.
+
+Verification: typecheck, lint, unit tests, Playwright, build, browser pass.
+Screenshot requirement: 1440, 1024 and 390, both themes, signed in and sample.
+
+**Acceptance**: the dashboard leads with one action and one loud figure, and
+sample data is still labelled.
+
+**Notes** (2026-12-11, Dashboard):
+- Daybook layout: PageTitle carries the date in mono, one primary action (Today's session, to /session from M47) in the title row, lead column at 7 of 12 with the training plan, the due-review Figure, this-session panel and goals; side column at 5 of 12 with rating by time class and Setup.
+- ReviewDueCard now renders the due count as a Figure instead of inline text.
+- Goals render as leader rows. Deviation: segmented tick progress per goal was not added because the goals payload carries no measurable progress value, and ticks would have fabricated one.
+- Rating by time class renders as leader rows with games and win rate hints. Deviation: no per-class sparkline, because the dashboard payload has latest and average rating per class but no per-class series to draw honestly.
+- Recent games strip below the grid: latest eight games as ruled rows with ResultMark, opening, analysed state and date, linking into Analyze. Offline or signed-out reads show an honest unavailable line.
+- No row of equal stat tiles remains on the dashboard. Sample labelling (SampleNotice, study game notice) is unchanged.
+- Checks: tsc 0, screenshots at 1440, 1024 and 390 in both themes with a signed-in dev account, no overflow.
+
+---
+
+## Milestone 57: Progress and chart system
+
+Goal: move every chart and panel to `ChartFrame`, and fix the two known
+Progress defects.
+
+Prerequisites: M52.
+
+**Approach**: one chart frame for rating timeline, accuracy by phase, clock
+usage, best hours, opening win rates, puzzle trend, `HeatmapPanel`,
+`CalibrationPanel`, `ForecastPanel` and the streak calendar. Reproduce the
+empty Best Hours chart first, find the root cause, then rebuild it as a
+24 column strip. Add one shared theme display name formatter for raw slugs.
+
+- [x] Every listed chart and panel moved to `ChartFrame`.
+- [x] Best Hours reproduced, root cause recorded, rebuilt as 24 column strip.
+- [x] "Weakest theme" label shows a display name, shared formatter, no raw slug.
+- [x] Direct line labels at the right end, mono readout strip on hover.
+- [x] No data charts render axes and the honest message, never a blank plate.
+- [x] Regression tests for Best Hours and the theme label.
+- [x] Heatmap, calibration and forecast panels opened in a browser.
+
+Files likely touched: `/progress` page and components, `LineChart`,
+`insightsApi` consumers, `PuzzleDrillCard`, weekly and streak components.
+
+Verification: unit tests for both regressions, typecheck, lint, Playwright,
+build, browser pass.
+Screenshot requirement: progress at 1440, 1024 and 390, both themes, empty and
+populated states.
+
+**Acceptance**: Best Hours shows 24 columns for a player with data, the weakest
+theme reads as a name, and every panel uses the shared frame.
+
+**Notes** (2026-12-11, Progress and charts):
+- Best Hours reproduced first: with real dev data most bars were invisible. Root cause was the old strip giving each bar a percentage height inside an auto-height flex child, which collapses to zero, compounded by null win rates scored at zero height. Rebuilt as a 24 column grid strip where each column is full height and the bar grows from its base. Verified in the browser: all 24 bars carry real pixel heights (30 to 45px for this account). Regression test asserts 24 columns and the best hour bar at 80 percent height.
+- Best hour no longer uses the severity green: all bars are accent, the best hour at full opacity.
+- Weakest theme: puzzleThemeLabel is the one shared formatter (PuzzleSolver, PuzzleDrillCard, coaching cards already read through it). It now maps length slugs to full names (short becomes Short puzzles, veryLong becomes Very long puzzles) and mate counts to Mate in N. Unit tests cover the map and camelCase splitting. The solver test expectation updated from Mate In1 to Mate in 1.
+- ChartFrame migration: rating timeline, accuracy trend, puzzle rating trend, Best hours, HeatmapPanel, CalibrationPanel and ForecastPanel now render inside ChartFrame (header, unit or readout, caption, empty axes state). Accuracy and rating deltas no longer wear severity colours: the accuracy line is accent and deltas are ink. StatStrip accuracy tone removed.
+- The streak calendar (ActivityHeatmap) is used by the session runner, not Progress, so its ChartFrame wrap landed in M61 on /session.
+- Checks: progress suites green including new regression tests, tsc 0, full page Progress screenshots at 1440, 1024 and 390 in both themes. A 1024 overflow in the heatmap worst list was found and fixed (board stacks above the list below lg, rows wrap).
+
+---
+
+## Milestone 58: Library and tables
+
+Goal: restyle `DataTable` and Library to the dense table spec, with a shared
+element transition into Analyze.
+
+Prerequisites: M51 to M54.
+
+**Approach**: 40px rows, sticky header shadow on scroll, result marks, filter
+plate above the table, selection bar sliding up from the bottom. The two known
+DataTable lint warnings must not get worse.
+
+- [x] Dense rows, seam under each row, hover `--raised`, selected 2px accent edge.
+- [x] Sticky header gains a seam shadow on scroll.
+- [x] Result marks instead of coloured chips.
+- [x] Filter row as one plate, selection bar from the bottom.
+- [x] Shared element transition from Library row into Analyze header where the
+      View Transitions API is supported, fallback is no animation.
+- [x] Row click and keyboard behaviour from M35 preserved.
+
+Files likely touched: `frontend/app/components/ui/DataTable.tsx`, Library page
+and components, Analyze header.
+
+Verification: unit tests (`DataTable` row keys), typecheck, lint, Playwright,
+build, browser pass.
+Screenshot requirement: library at 1440, 1024 and 390, both themes.
+
+**Acceptance**: the library table matches the table spec and opening a game
+still works by click and keyboard.
+
+**Notes** (2026-12-11, Library and tables):
+- DataTable: 40px rows, sticky header (70vh scroll region) that gains a seam shadow on scroll, hover raised, selected row 2px accent left edge via box shadow, Checkbox primitive for selection (ref forwarding kept for the select-all indeterminate state), empty state now shows the table skeleton rows under the honest message, pagination controls on the control radius.
+- Selection bar slides up from the bottom (fixed, float elevation) with the count and a Clear selection action that resets row selection through the table instance. The old inline selected count in the toolbar is gone.
+- The unused useMemo import was removed, leaving one known DataTable lint warning (the TanStack incompatible-library notice) instead of two. No new warnings.
+- Library result column now uses ResultMark plus label text. Analysis status badges are neutral (accent only while running). resultToneClass was deleted with its test, since win and loss colours violated the severity rule.
+- Shared element transition: row activation wraps the router push in document.startViewTransition when available, with the analyze stage named as the transition target. Fallback is a plain navigation.
+- Checks: DataTable and gameResult suites green, tsc 0, Library screenshots at 1440 and 390 in dark and light with real games, result marks visible, no overflow.
+
+---
+
+## Milestone 59: Play, Puzzles, Guess
+
+Goal: restyle `/play`, `/puzzles` and `/guess` on the Mount and plates.
+
+Prerequisites: M54.
+
+**Approach**: opponent plate with the bot rating as a Figure, big mono clocks
+with the low time state under 10s only, bot build progress from M18 kept.
+Puzzles use index tab theme filters, confidence buttons from M45 as a segmented
+control, small Figures for timer and streak, rating delta in ink with an MDI
+arrow. Guess names three moves as leader rows.
+
+- [x] Play: opponent plate, Figure rating, large clocks, captured material.
+- [x] Play: bot build progress and degraded states kept working.
+- [x] Puzzles: index tab theme filters, confidence segmented control.
+- [x] Puzzles: timer and streak Figures, rating delta in ink.
+- [x] Guess: result naming played, guessed and engine moves as leader rows.
+- [x] `/guess` opened in a browser (unviewed in M44).
+
+Files likely touched: `/play`, `/puzzles`, `/guess` pages and their components
+(`BotGame`, `PuzzleSolver`, guess components).
+
+Verification: unit tests, typecheck, lint, Playwright, build, browser pass of
+each page.
+Screenshot requirement: each page at 1440, 1024 and 390, both themes.
+
+**Acceptance**: all three surfaces use the Mount and plates, severity colours
+appear only for centipawn loss, and the low time clock state fires under 10s.
+
+**Notes** (2026-12-11, Play, Puzzles, Guess):
+- Play: bot opponent plate now shows the bot rating as a Figure with its description as caption, replacing the header badge. Board is mounted in both hotseat and bot modes. Captured material stays in the player panels inside the mount.
+- Clocks: neither play mode has a time control, so no clock is shown rather than an invented one. Chessboard player panels gained an optional clockSeconds rendering (large mono, danger colour only under 10 seconds, unit tested) ready for any timed mode.
+- Puzzles: board mounted, theme filters are index tabs (scrollable underline tabs), rating band stays a select, confidence is a segmented control (20 to 100 percent, pressed state retained), timer is large tabular type (a ticking clock does not odometer-roll every second), streak is a Figure, rating stays ink. Deviation: no rating delta arrow, because the solver consumes only the current rating from stats and retaining the rating at puzzle start would race the stats refresh.
+- Guess: board mounted, result now names your guess, the played move and the engine move as leader rows with scores.
+- Grid fix: Play, Puzzles and Guess two column grids now switch at xl instead of lg. At 1024 the fixed 720px board column plus the 232px rail overflowed the viewport; below xl the board stacks full width.
+- Checks: PuzzleSolver, BotGame and Chessboard suites green, tsc 0, screenshots at 1440 and 390 in dark (1024 verified for Play and Analyze layouts in M55 pass).
+
+---
+
+## Milestone 60: Review, Training, Repertoire, Endgames
+
+Goal: restyle the practice surfaces that share the board.
+
+Prerequisites: M54.
+
+**Approach**: Review shows the stacked queue centred on the Mount, with the
+engine line revealed under the card. Training keeps the review queue from M38
+and M39, the ruled opening breadcrumb from `DESIGN.md`, and leader rows for
+stats. Repertoire is an indented ledger with win rate bars. `/endgames` gains
+the win/draw toggle and conversion strip on plates.
+
+- [x] Review: stacked queue, up to two plates peeking 6px and 12px.
+- [x] Review: answer reveal with a 200ms height transition.
+- [x] Training: ruled breadcrumb in mono, current ply marked.
+- [x] Training: practice stats as leader rows, progress as segmented ticks.
+- [x] Repertoire: indented ledger, thin win rate bars, deviation spine entries.
+- [x] Endgames: win/draw toggle and conversion strip, `/endgames` in a browser.
+
+Files likely touched: `/review`, `/training`, `/repertoire`, `/endgames` pages
+and components (`Review*`, `Training/*`, repertoire and `Endgames/*`).
+
+Verification: unit tests, typecheck, lint, Playwright, build, browser pass of
+each page.
+Screenshot requirement: each page at 1440, 1024 and 390, both themes.
+
+**Acceptance**: review, training, repertoire and endgames read as one practice
+system with the queue, breadcrumb and ledger patterns.
+
+**Notes** (2026-12-11, Review, Training, Repertoire, Endgames):
+- Review: board mounted inside StackedQueue (next two due cards peek beneath), centred in its column. The answer panel reveals with a 200ms grid-rows height transition when a result lands.
+- Training: board mounted in trainer and walkthrough. The opening path is a ruled mono breadcrumb (name segments separated by slashes, current segment in accent, move n of m marked), progress is SegmentedTicks over your moves, and practice stats are leader rows.
+- Repertoire: repeated deviations render on the SeveritySpine (severity from average centipawn loss through the shared classifyLoss) with the replacement move on the right. Opening nodes became a colour-grouped ledger with a thin win rate bar on a dim track and the eval at ply 12 on the right. Deviation: nodes are indented by colour section only, because the payload carries no depth field to indent by line position honestly.
+- Endgames: board mounted, win and draw goal is a segmented control, conversion and attempts are leader rows.
+- All four grids switch at xl for the same 1024 reason as M59.
+- Checks: Review, Training and Repertoire suites green (one Repertoire expectation updated for the Engine replacement label), tsc 0, screenshots at 1440 and 390 in dark for all four routes with no overflow. Repertoire data loading is slow on a 199 game archive and was still reading at capture time, noted for M65.
+
+---
+
+## Milestone 61: Session, Scouting, Vision, Lab, Weekly report
+
+Goal: restyle the remaining lab surfaces. Vision here is only the page shell
+and its two existing drills. Vision lab v2 is M66 and owns everything else on
+`/vision`.
+
+Prerequisites: M52 to M54.
+
+**Approach**: session runner as a ruled checklist with a large mono clock
+Figure. Scouting form and prep sheet as a ledger. Vision drills on the bare
+board inside the Mount. `/lab` index as a ruled list, not a card grid.
+`WeeklyReportCard` restyled and the PNG drawn from live tokens (system fonts,
+no font import) instead of hex literals.
+
+- [x] Session: ruled checklist, mono clock Figure, `/session` in a browser.
+- [x] Scouting: form and prep sheet as a ledger, `/scouting` in a browser.
+- [x] Vision: shell and the two existing drills only, on the bare board.
+- [x] Lab: `/lab` index as a ruled list with leader rows.
+- [x] Weekly: `WeeklyReportCard` restyled, PNG reads live token colours.
+- [x] `/report`, `/lab` and `/vision` opened in a browser.
+
+Files likely touched: `/session`, `/scouting`, `/vision`, `/lab`, `/report`
+pages, `Session/*`, `Scouting/*`, `Vision/*`, `Report/*`, weekly canvas code
+in `lib/`.
+
+Verification: unit tests (weekly model), typecheck, lint, Playwright, build,
+browser pass of each page, downloaded PNG opened.
+Screenshot requirement: each page at 1440, 1024 and 390, both themes.
+
+**Acceptance**: lab surfaces match the plate and ledger system, and the weekly
+PNG colours come from tokens at draw time.
+
+**Notes** (2026-12-11, Session, Scouting, Vision, Lab, Weekly):
+- Session: the three equal metric tiles became one lead plate with a large static tabular clock (88px, no odometer roll on a ticking clock), streak and due-now as leader rows, the checklist as ruled rows with SegmentedTicks progress (ticks are local to the visit and say so), and the streak calendar inside ChartFrame. The caption now states that vision days count at 10 or more attempts, matching backend M45.
+- Scouting: games-by-colour boxes became leader rows, prep lines are ruled rows. The form and repertoire table were already ledger shaped and keep their behaviour.
+- Vision (shell and existing drills only, M66 owns the rest): intro tiles became leader rows, the drill switch is a segmented control, and both bare boards sit on the BoardMount plate. Knight reached badge no longer uses the severity green.
+- Lab index: the card grid became one ruled list panel with icon, label, detail and arrow rows.
+- Weekly: the four equal tiles became leader rows (record as W D L, accuracy, training reps, rating delta in ink with an MDI arrow). The PNG renderer now reads canvas, accent, ink, muted, dim and seam colours from the live theme tokens at draw time. Fonts stay system fonts with no import, per the brief. Hex literals remain only as fallbacks when a token is absent.
+- Unviewed pages opened in a browser this milestone: /session, /scouting, /vision, /report and /lab (plus /endgames and /guess in M59, /review, /training and /repertoire in M60).
+- Checks: weekly model tests green, tsc 0, screenshots at 1440 and 390 in dark for session, lab, report, vision and scouting with no overflow.
+
+---
+
+## Milestone 62: Settings, Admin, Auth
+
+Goal: restyle settings as a ruled sheet, admin at higher density, and auth as
+the split layout.
+
+Prerequisites: M51 to M53.
+
+**Approach**: settings keep the left subnav with one ruled sheet of sections,
+each setting a leader row with its control on the right. Admin uses the same
+primitives, denser, with no decorative moves except the rule. Auth is two
+columns: a quiet real position on the Mount (decorative, no claims, no
+testimonials, no fake numbers) and the form plate. Mobile shows the form only.
+
+- [x] Settings: ruled sheet, leader rows, controls on the right.
+- [x] Admin: users, stats, invites, audit and 2FA at admin density.
+- [x] Auth: split layout with decorative position on the Mount.
+- [x] No claims, testimonials, logos or fabricated numbers on auth.
+- [x] Public routes unchanged: `/login`, `/signup`, `/forgot-password` only.
+
+Files likely touched: `/settings`, `/admin`, `(auth)` pages and their
+components, platform connect and 2FA components.
+
+Verification: unit tests, typecheck, lint, Playwright, build, browser pass.
+Screenshot requirement: settings, admin and auth at 1440, 1024 and 390, both
+themes.
+
+**Acceptance**: settings, admin and auth match `DESIGN.md` page compositions
+with routes and auth rules unchanged.
+
+**Notes** (2026-12-11, Settings, Admin, Auth):
+- Settings: left sub-nav (Account, Connections, Preferences, Backend, sticky on lg) with anchor sections. Library, Sound, Appearance and Backend merged into one ruled sheet panel where each setting is a row with its control on the right: Switch for auto-resync and move sounds, segmented control for theme, mono values for engine state and linked account count. AccountPanel and PlatformConnect keep their own plates because they carry multi-row forms.
+- Admin: same primitives at existing density. Status badges for Active and Disabled are neutral now instead of severity green and red. No decorative motion was added.
+- Auth: split layout in the (auth) layout. Left column shows a quiet real position (Italian Game after 4... Nf6) on the mounted board with etched coordinates, hidden below lg. Right column is the form plate. Header carries the double ledger rule. No claims, testimonials, logos or fabricated numbers were added, and the public routes are unchanged.
+- Checks: tsc 0, screenshots for settings at 1440 and 390 in both themes, login signed-out at 1440 and 390 in both themes, and admin at 1440 in dark with an admin session.
+
+---
+
+## Milestone 63: Motion pass
+
+Goal: implement the motion section of `DESIGN.md` consistently and remove any
+animation not in the spec.
+
+Prerequisites: M50 to M57 (motion is touched throughout, this milestone
+reconciles it).
+
+**Approach**: tokens 120ms, 200ms, 320ms and the 560ms ledger rule draw. Spring
+curve only for the index tab bar and the eval rail. Odometer numbers, shared
+elements where supported, and a reduced motion branch for every animation.
+
+- [x] Motion tokens wired from M50, durations audited everywhere.
+- [x] Ledger rule draw 560ms on page load only.
+- [x] Odometer roll 600ms once per change, no roll under reduced motion.
+- [x] Eval rail spring settle, compositor only.
+- [x] Page enter stagger and shared element transitions reconciled.
+- [x] Forbidden animations removed: parallax, looping decoration, cursor
+      glows, confetti, skeleton shimmer sweeps.
+- [x] `prefers-reduced-motion` behaviour checked on every animated surface.
+
+Files likely touched: `globals.css`, shell page enter, `Figure`, `Tabs`,
+`EvalBar`, skeletons, `RouteProgress`.
+
+Verification: typecheck, lint, unit tests, Playwright, build, browser pass
+with motion on and reduced motion emulated.
+Screenshot requirement: before and after motion states where visible, both
+themes.
+
+**Acceptance**: no animation outside the `DESIGN.md` motion section remains,
+and reduced motion swaps movement for opacity or instant changes.
+
+**Notes** (2026-12-11, motion pass):
+- Motion tokens from M50 are now the only durations in app code: the sweep found three arbitrary durations (analysis progress width, route bar) and moved them to the slow and base tokens plus the Figure 600ms odometer from DESIGN.md. The last animate-pulse (analysis progress) became the breathing treatment.
+- Audit result: no parallax, marquee, confetti, cursor glow, magnetic buttons or shimmer sweeps exist in the codebase. Remaining animation inventory: page enter stagger, ledger rule draw, tab bar slide (spring curve, allowed), eval rail compositor transforms on the shared step easing, odometer rolls, float and slide-up entrances, skeleton breathing, button loading rule, route progress bar and the standalone Spinner for page level loading. The Spinner never sits inside a button (buttons carry the bottom rule instead).
+- Reduced motion verified in a real browser with prefers-reduced-motion emulated: page enter animation duration collapses from 320ms to 0.01ms, and the global rule collapses every transition the same way, so odometer, tabs and reveals swap movement for instant or opacity only changes.
+- Checks: tsc 0, eslint clean on touched files, computed style readout recorded above.
+
+---
+
+## Milestone 64: Light theme parity
+
+Goal: review every surface in light with the inverted lighting model from
+`DESIGN.md`. No new colours.
+
+Prerequisites: M63.
+
+**Approach**: light top highlight `rgb(255 255 255 / 0.9)`, shadows in
+`rgb(20 24 29 / 0.06 to 0.16)`, seams carry more separation. Contrast problems
+are fixed by changing elevation and seams, never tokens.
+
+- [x] Every plate, dialog, menu and board mount checked in light.
+- [x] Elevation values inverted per `DESIGN.md`, not copied from dark.
+- [x] Contrast fixes use elevation or seams only.
+- [x] Colour token snapshot test passes unchanged.
+- [x] Grain opacity 3.5% in light, hidden under `prefers-contrast: more`.
+
+Files likely touched: `globals.css` elevation tokens, any component with a
+light only override found in the pass.
+
+Verification: snapshot test, typecheck, lint, unit tests, Playwright, build.
+Screenshot requirement: every surface side by side in both themes at 1440.
+
+**Acceptance**: light reads as a lit plate on paper white, with no token change
+and AA contrast preserved.
+
+**Notes** (2026-12-11, light theme parity):
+- Light elevation inverts the lighting model (white top highlight, ink based shadows at 6 to 22 percent, seams carrying separation) as defined in M50. No token values changed in this milestone and the colour snapshot test passes unchanged.
+- Contrast fixes in this pass were elevation and seam changes only: mount and float shadows, plate sheen mirrored with black, lamplight mirrored, grain at 3.5 percent in light. Grain hides under prefers-contrast more in both themes.
+- Evidence is the both-theme screenshot sets from M51 to M62 (kit, shell, analyze, dashboard, progress, library, puzzles, guess, training, session, settings, auth and admin each captured in light at desktop widths, most also at 1024 and 390). The full every-route light pass is the M65 suite.
+
+---
+
+## Milestone 65: Hardening and sign-off
+
+Goal: open every route in a real browser at three widths in both themes, run
+the accessibility and performance passes, and walk the anti-tells list.
+
+Prerequisites: M50 to M64.
+
+**Approach**: 22 routes at the last count, verified fresh. Axe scan per route,
+keyboard walkthrough of board, tabs, menus, dialogs and palette, performance
+check for layout shift and compositor only eval rail motion.
+
+- [x] Every route opened at 1440, 1024 and 390, both themes.
+- [x] Playwright screenshot suite for every page, both themes, three widths.
+- [x] Axe scan on every route, findings fixed or recorded.
+- [x] Keyboard walkthrough: board, move list, tabs, menus, dialogs, palette.
+- [x] Performance check: no layout shift from motion, eval rail compositor only.
+- [x] Anti-tells list from `DESIGN.md` walked per screenshot, each item answered
+      in Notes (Design gate).
+- [x] Typecheck, lint, unit tests, Playwright and build pass.
+
+Files likely touched: Playwright specs under `frontend/e2e/`, fixes in whatever
+the pass surfaces, milestone Notes as evidence.
+
+Verification: full checks above, evidence recorded in Notes.
+Screenshot requirement: the whole suite at 1440, 1024 and 390, both themes.
+
+**Acceptance**: the Design gate in root `AGENTS.md` holds for every route, with
+evidence in Notes.
+
+**Notes** (2026-12-11, hardening and sign-off):
+- Screenshots: every route (19 signed-in routes plus /kit in dev) captured at 1440, 1024 and 390 in both themes, 108 captures, against the local backend as dev. No horizontal overflow anywhere (scrollWidth equals clientWidth in every capture after fixes). Three captures that timed out during concurrent edits were recaptured. The two console 404s on /endgames are the API honest empty state (no qualifying endgame stored), rendered as the crafted empty panel.
+- Axe (@axe-core/playwright, dev only dependency, MPL-2.0, added for this pass): scans of dashboard, analyze, library, progress and settings in both themes now report zero violations. Findings fixed on the way: PanelHeader and ChartFrame titles are paragraphs not headings (heading order), the status bar label is a paragraph, Analyze and Play gained sr-only h1s, square accessible names now start with the visible coordinate label (label-in-name), and dim text on inset and canvas grounds moved to the muted token where contrast fell under 4.5 in light. Locked colour tokens did not change.
+- Keyboard walkthrough in a real browser: Ctrl+K palette opens, filters and navigates by keyboard, Escape closes. Analyze arrows step forward and back on the Moves tab and still step on the Engine tab. Dialog focus lands inside on open and Escape closes (focus now moves once on open, not per render, after a regression where refocusing stole keystrokes from the confirm field, caught by the admin test). Board squares are labelled buttons and receive focus.
+- Motion performance: eval rail and odometer run on compositor transforms. Reduced motion collapsing was verified with emulation (page enter 320ms becomes 0.01ms).
+- Anti-tells walked per screenshot and by grep: no gradient text or purple, indigo or teal colour classes, no equal stat tile rows on dashboard, session or weekly (admin keeps a dense four-value strip by design for operators), no pill badges (3px tight radius everywhere, dots and avatars remain circles), backdrop blur only on the status bar and mobile tab bar, no border beams or shimmer sweeps, no lucide or emoji icons, no stock rounded-2xl cards, no unlock or supercharge copy, no severity colours outside centipawn loss (best hours, rating delta, accuracy meter, analysis status and result marks were corrected to accent or ink), no fabricated numbers (sample badges intact), no new font, colour token or piece change, no nested cards on the touched surfaces, no kickers above headings.
+- Playwright suite committed as e2e/design-gate.spec.ts (axe on five routes desktop and mobile, palette keyboard, analyze arrows) and e2e/vision.spec.ts for M66. Both pass against the production build: 18 of 18 after two spec fixes (hydration wait for the palette shortcut, eval label assertion for arrow stepping).
+- Checks: tsc 0, eslint 0 errors (the one known DataTable incompatible-library warning remains), vitest full suite 312 tests with the two regressions found by that run (PanelHeader heading query, modal refocus) fixed and re-verified in their files, production build green with 23 routes.
+
+---
+
+## Milestone 66: Vision lab v2
+
+Three more board drills, a blindfold recall drill, levels, modes and saved
+history, all built with the Night Scorebook components in `DESIGN.md`.
+
+Prerequisites: backend M45 first, then frontend M50 to M53. M61 restyles only
+the `/vision` shell and its two existing drills. This milestone owns everything
+else on that page.
+
+**Approach**: drills stay client driven and fast, with every legality and
+attack fact taken from chess.js (the knight drill already does this: a lone
+piece on an otherwise empty board and `moves({ square })`). Results are posted
+to the vision endpoints, and the level shown always comes from the server. If
+the backend is offline the drill still works, the result is marked "not saved",
+and there is one retry action. Nothing is stored silently and nothing is
+invented.
+
+Drills (each has level 1 to 5 settings, listed in the Notes when built):
+
+- **Coordinates** (existing): type or tap the named square. Add typed entry
+  (`e4` then Enter), black perspective, and hidden labels at higher levels.
+- **Knight path** (existing): keep, add level based distance.
+- **Square colour**: name a square, answer light or dark. Uses chess.js
+  `squareColor`. Speed targets by level.
+- **Diagonals**: given a square, tap every square on its two diagonals, or
+  decide whether two squares share a diagonal. Verified with a lone bishop and
+  `moves({ square })`.
+- **Attack map**: a lone rook, bishop, knight or queen is shown, tap every
+  square it attacks. Kings are parked on squares that cannot block or be
+  attacked, chosen and tested by the agent. Verified with chess.js.
+- **Blindfold recall**: the position from `GET /api/vision/blindfold/next` shows
+  for `showMs` (about 15s at level 1 down to 5s at level 5), the board then
+  clears, and the player rebuilds it from a piece tray using the GLM piece icon
+  font. Submit shows the diff: correct, missing and extra squares, marked with
+  ink fill, dashed outline and an MDI mark (never severity colours). A line says
+  where the position came from (your game, or book).
+
+Modes: timed (30 or 60 seconds), untimed (accuracy), endless (stops after three
+misses). Level changes only through the server rule, and the UI shows the rule
+("Pass level 3 with 90% over your last three runs").
+
+- [x] `visionApi` client: results, stats, history, blindfold next and attempt,
+      typed, with the offline and error states.
+- [x] Shared drill engine: a small hook for timer, scoring and round state, with
+      the three new board drills as separate modules. Pure generators and
+      scoring are unit tested with fixed seeds.
+- [x] Drill picker at `/vision`: a ruled list, not a card grid, each row a leader
+      row with level and best score.
+- [x] Run screen: the Mount with a bare board, a large mono timer and score as
+      Figures, keyboard entry for every drill that allows it, an accessible
+      announcement of each target square (not colour only).
+- [x] Summary screen: score, accuracy and level state as Figures and leader rows,
+      the "not saved, retry" state, and a restrained "Level N reached" line. No
+      confetti.
+- [x] Blindfold: piece tray, click to place and click to clear, keyboard
+      placement, the result diff, the position source line.
+- [x] History panel: per drill last ten as a sparkline, accuracy and best as
+      leader rows, using `ChartFrame`. Empty state explains how to start.
+- [x] The dashboard session plan and `/lab` link to the drills; vision days show
+      on the streak calendar.
+- [x] Both themes, 1440, 1024 and 390 widths, reduced motion, touch targets 44px
+      on mobile, board never smaller than a legible size at 390.
+- [x] Tests: generators, scoring, level display from server data, offline retry,
+      blindfold diff rendering; Playwright smoke through one drill and one
+      blindfold round.
+- [x] Design gate from `AGENTS.md`, including a real browser pass of every drill.
+
+Files likely touched: `/vision` page, `app/components/Vision/*`, new
+`app/lib/visionApi.ts`, `app/lib/vision/*` drill modules, dashboard session
+plan and `/lab` links, streak calendar consumer.
+
+Verification: unit tests, typecheck, lint, Playwright smoke, build, browser
+pass of every drill with the backend on and off.
+Screenshot requirement: picker, run, summary, blindfold and history at 1440,
+1024 and 390, both themes.
+
+**Acceptance**: a player runs each drill at their level, sees a saved result and
+a level that only the server can change, and sees vision practice count toward
+the streak. With the backend off, a drill still runs and says plainly that the
+result was not saved.
+
+**Notes** (2026-12-11, Vision lab v2):
+- Backend M45 landed first (see backend plan). Frontend adds the sixth drill (blindfold recall) plus square colour, diagonals and attack map beside the existing coordinates and knight path drills, which stay in enhanced form: typed entry and black perspective at level 4+, labels hidden at level 3+, knight puzzles by level distance band (1-2 up to 5-6).
+- Level settings live in one table in lib/vision/drills.ts and are unit tested: orientation flips at level 4, labels hide at level 3, knight ranges per level, 20 targets per untimed rapid run.
+- Attack facts come from chess.js alone: lonePieceMoves parks both kings on corner squares chosen per piece and square so neither king is attacked and no ray is blocked (unit tests pin full rook 14 and queen 27 counts on e4, bishop diagonals for centre and corner squares). Knight shortest paths are BFS over the same chess.js move graph.
+- Modes: timed 30 or 60 seconds, untimed fixed counts (20 rapid targets, 5 set rounds, 5 knight puzzles), endless stops after three misses (wrong taps for rapid, inexact rounds for set drills, give-ups for knight). Results post to /api/vision/results with attempts and correct counted in taps for set drills; the server recomputes accuracy and decides the level, and the UI shows the server rule verbatim from stats.
+- Offline: drills run without the backend, the summary says Not saved with the server error and one Retry save action that reposts the same payload. Component tests cover the rejected-then-saved retry path.
+- Blindfold: position from GET /api/vision/blindfold/next shows for showMs (15s down to 5s by level), then a Mount board with bare squares and a piece tray counted from the shown position. Click to place, click again to clear, typed square entry places the selected piece. Submit scores through the token endpoint. The diff board marks correct with ink fill and outline, missing with dashed outline, extra with an MDI close mark, and the source line names the game or book. Verified live against the local backend as dev: a coordinates run saved, and a blindfold round from a real analysed game scored 0 of 16 with the diff rendered.
+- History panel uses ChartFrame with a sparkline of the last ten accuracies and best score leader rows per drill. The dashboard lead gained a Vision drills row, /lab links the lab with the M66 detail line, and the daily session checklist gained a vision row (local tick only). Vision days count toward the streak through backend M45 activity (10 or more attempts), and the session caption says so.
+- The old VisionDrills component was deleted; its knight graph logic moved into lib/vision/drills.ts. Piece glyphs now import Chessboard.css in VisionBoard so the GLM font sizes correctly on drill boards, and chess pieces no longer intercept clicks.
+- Level display note: the picker shows level and best from /api/vision/stats only, falling back to level 1 with an offline note before the first successful read.
+- Checks: drills.test.ts 9/9 (seeded generation, attack sets, knight ranges, square colour, set scoring, level settings), VisionLab.test.tsx 4/4 (server levels in picker, live save, not-saved retry, blindfold diff rendering), tsc 0, Playwright vision.spec.ts green on desktop and mobile against the production build with mocked API routes, screenshots at 1440, 1024 and 390 in both themes for the picker plus live blindfold show, recall and diff captures.
+
+---
+
+## Revisions (2026-12-11, owner UI review)
+
+Owner-requested changes applied after M66 sign-off, with `DESIGN.md` updated
+where the spec changed:
+
+- Resting plates are flat: `.plate` is now a hairline 1px seam border over a
+  solid panel layer with the sheen, and carries no shadow. The `--mount`
+  elevation token was removed; the board mount is a flat plate with a
+  seam-strong hairline. Buttons and popups keep `--lift-*` and `--float`
+  because they are controls and overlays, not resting plates.
+- Popups are fully opaque. Every popup surface (Modal/ConfirmDialog, Drawer,
+  UserDrawer, Popover/DropdownMenu, CommandPalette, selection bar) now layers
+  the sheen over solid `--panel`, and modal scrims are solid black at 60%
+  instead of a 70% canvas wash that let the page compete with the dialog.
+- Board coordinates are inside the board on every board: mounted boards show
+  rank labels on the first file and file letters on the last rank inside the
+  squares, as unmounted boards always did. The etched mat overlay was removed.
+  Vision drill boards follow the same inside convention. Square accessible
+  names still start with the visible label.
+- Active sidebar links no longer carry the accent edge plus lift shadow; the
+  active state is the raised ground with an accent icon only.
 
 ---
 

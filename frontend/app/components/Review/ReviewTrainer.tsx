@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Chess, type Move, type Square } from "chess.js";
 import { Chessboard } from "../Chessboard/Chessboard";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiChevronRight } from "@mdi/js";
 import {
 	Badge,
@@ -14,6 +14,7 @@ import {
 	PanelBody,
 	PanelHeader,
 	Spinner,
+	StackedQueue,
 } from "@/app/components/ui";
 import {
 	ReviewApiError,
@@ -51,11 +52,22 @@ export function ReviewTrainer() {
 	const [hintLoading, setHintLoading] = useState(false);
 	const [hintError, setHintError] = useState<string | null>(null);
 	const [reload, setReload] = useState(0);
+	const [revealed, setRevealed] = useState(false);
 	const wrongTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/** Bumped whenever a different card loads; stale replies are dropped. */
 	const cardToken = useRef(0);
 
 	const card = cards[index] ?? null;
+
+	// The answer panel opens with a 200ms height transition once a result lands.
+	useEffect(() => {
+		if (!result) {
+			setRevealed(false);
+			return;
+		}
+		const frame = requestAnimationFrame(() => setRevealed(true));
+		return () => cancelAnimationFrame(frame);
+	}, [result, card?.id, index]);
 
 	const openCard = useCallback((next: ReviewCard | null) => {
 		cardToken.current += 1;
@@ -253,12 +265,27 @@ export function ReviewTrainer() {
 	}
 
 	return (
-		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid w-full grid-cols-1 gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)] xl:items-start">
 			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
+				<StackedQueue
+					peek={[
+						cards[index + 1] ? (
+							<div key="next" className="flex h-full items-start p-5 text-sm text-muted">
+								Next due card
+							</div>
+						) : null,
+						cards[index + 2] ? (
+							<div key="third" className="flex h-full items-start p-5 text-sm text-muted">
+								Then another
+							</div>
+						) : null,
+					].filter(Boolean)}
+				>
 				<Chessboard
 					position={fen}
 					orientation={card.sideToMove}
 					showCoordinates
+					mounted
 					disabled={submitting || Boolean(result?.correct)}
 					playableColor={card.sideToMove}
 					lastMove={lastMove}
@@ -268,6 +295,7 @@ export function ReviewTrainer() {
 					}}
 					onMoveAttempt={onMoveAttempt}
 				/>
+				</StackedQueue>
 
 				<div className="flex flex-wrap items-center gap-2">
 					<Button onClick={nextCard} size="sm" variant="secondary">
@@ -372,6 +400,8 @@ export function ReviewTrainer() {
 					</PanelBody>
 				</Panel>
 
+				<div className={`reveal-rows ${revealed ? "open" : ""}`}>
+					<div>
 				{result && (
 					<Panel>
 						<PanelHeader>
@@ -402,6 +432,8 @@ export function ReviewTrainer() {
 						</PanelBody>
 					</Panel>
 				)}
+					</div>
+				</div>
 			</div>
 		</div>
 	);

@@ -16,10 +16,10 @@ import {
 import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
 import {
 	Button,
+	ChartFrame,
 	EmptyState,
 	Panel,
 	PanelBody,
-	PanelHeader,
 	SampleNotice,
 	Spinner,
 } from "@/app/components/ui";
@@ -124,7 +124,7 @@ export function ProgressDashboard({
 	return (
 		<div className="flex flex-col gap-4">
 			{loading && (
-				<p className="flex items-center gap-2 text-xs text-dim">
+				<p className="flex items-center gap-2 text-xs text-muted">
 					<Spinner size="sm" label="Loading progress" />
 					Reading your snapshots…
 				</p>
@@ -169,7 +169,6 @@ export function ProgressDashboard({
 									liveSummary?.averageAccuracy != null
 										? `${liveSummary.averageAccuracy.toFixed(1)}%`
 										: "Not available",
-								tone: "var(--best)",
 							},
 							{
 								label: "Win rate",
@@ -190,7 +189,6 @@ export function ProgressDashboard({
 								{
 									label: "Average accuracy",
 									value: `${SAMPLE_SUMMARY.averageAccuracy.toFixed(1)}%`,
-									tone: "var(--best)",
 								},
 								{
 									label: "Win rate",
@@ -204,21 +202,43 @@ export function ProgressDashboard({
 
 			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
 				<Panel>
-					<PanelHeader>Rating</PanelHeader>
 					<PanelBody>
-						<LineChart series={ratingSeries} />
+						<ChartFrame
+							title="Rating"
+							unit="Elo"
+							caption="Stored rating snapshots, one point per played day."
+							empty={
+								hasRealData &&
+								ratingSeries.every((point) => point.y === null)
+									? "No rating snapshots yet. Sync and analyse games to start the line."
+									: undefined
+							}
+						>
+							<LineChart series={ratingSeries} />
+						</ChartFrame>
 					</PanelBody>
 				</Panel>
 				<Panel>
-					<PanelHeader>Accuracy</PanelHeader>
 					<PanelBody>
-						<LineChart series={accuracySeries} tone="best" unit="%" precision={1} />
+						<ChartFrame
+							title="Accuracy"
+							unit="percent"
+							caption="Mean accuracy of analysed games per snapshot day."
+							empty={
+								hasRealData &&
+								accuracySeries.every((point) => point.y === null)
+									? "No accuracy snapshots yet. Analyse a game to start the line."
+									: undefined
+							}
+						>
+							<LineChart series={accuracySeries} unit="%" precision={1} />
+						</ChartFrame>
 					</PanelBody>
 				</Panel>
 			</div>
 
 			{hasRealData && (
-				<p className="text-xs text-dim">
+				<p className="text-xs text-muted">
 					Snapshots are built by the backend once games are synced and analyzed.
 					Chart days use {timezone ?? "the server's UTC"}.
 				</p>

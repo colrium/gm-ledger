@@ -6,11 +6,12 @@ import { Chess, type Color } from "chess.js";
 import { Chessboard } from "../Chessboard/Chessboard";
 import { PositionInfo } from "../Chessboard/PositionInfo";
 import { MoveHistory } from "../Chessboard/MoveHistory";
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import { mdiRefresh, mdiTrashCanOutline, mdiUndo } from "@mdi/js";
 import {
 	Badge,
 	Button,
+	Figure,
 	Message,
 	Panel,
 	PanelBody,
@@ -538,11 +539,12 @@ export function BotGame() {
 					: "Bot to move.";
 
 	return (
-		<div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)] lg:items-start">
+		<div className="grid w-full grid-cols-1 gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)] xl:items-start">
 			<div className="flex w-full min-w-0 flex-col gap-3 lg:sticky lg:top-20">
 				<Chessboard
 					orientation={orientation}
 					showCoordinates
+					mounted
 					playerDetails={boardPlayers}
 					disabled={!canPlay}
 					playableColor={playerColor}
@@ -625,15 +627,7 @@ export function BotGame() {
 
 			<div className="flex min-w-0 flex-col gap-4">
 				<Panel>
-					<PanelHeader
-						action={
-							bot ? (
-								<Badge tone="accent">{bot.rating} Elo</Badge>
-							) : undefined
-						}
-					>
-						Opponent
-					</PanelHeader>
+					<PanelHeader>Opponent</PanelHeader>
 					<PanelBody className="flex flex-col gap-3">
 						{bots === null && !catalogError ? (
 							<p className="flex items-center gap-2 text-xs text-dim">
@@ -666,7 +660,7 @@ export function BotGame() {
 										onChange={(e) =>
 											chooseBot(e.target.value)
 										}
-										className="h-9 w-full rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
+										className="h-9 w-full rounded-[var(--radius-control)] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent "
 									>
 										{bots.map((option) => (
 											<option
@@ -679,9 +673,13 @@ export function BotGame() {
 									</select>
 								</label>
 								{bot && (
-									<p className="text-xs leading-relaxed text-muted">
-										{bot.description}
-									</p>
+									<Figure
+										value={bot.rating}
+										unit="Elo"
+										label={bot.label}
+										caption={bot.description}
+										size="m"
+									/>
 								)}
 
 								{isProfileBot && (
@@ -741,7 +739,7 @@ export function BotGame() {
 														onChange={(e) => setRenameValue(e.target.value)}
 														aria-label="Rename this bot"
 														maxLength={40}
-														className="h-8 min-w-0 flex-1 rounded-[3px] border border-seam bg-inset px-2 text-xs text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
+														className="h-8 min-w-0 flex-1 rounded-[var(--radius-control)] border border-seam bg-inset px-2 text-xs text-ink transition-colors hover:border-seam-strong focus:border-accent "
 													/>
 													<Button
 														type="submit"
@@ -800,7 +798,7 @@ export function BotGame() {
 												placeholder="chess.com or Lichess username"
 												maxLength={40}
 												aria-label="Username for a profile bot"
-												className="h-9 min-w-0 flex-1 rounded-[3px] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent focus:outline-none"
+												className="h-9 min-w-0 flex-1 rounded-[var(--radius-control)] border border-seam bg-inset px-2 text-sm text-ink transition-colors hover:border-seam-strong focus:border-accent "
 											/>
 											<Button
 												type="submit"
@@ -822,7 +820,7 @@ export function BotGame() {
 									{buildJob && !buildJob.done && (
 										<div
 											aria-live="polite"
-											className="rounded-[3px] border border-seam px-2.5 py-2"
+											className="rounded-[var(--radius-tight)] border border-seam px-2.5 py-2"
 										>
 											<p className="flex items-center gap-2 text-xs text-muted">
 												<Spinner size="sm" label="Building the bot" />
@@ -883,7 +881,7 @@ export function BotGame() {
 									<div
 										role="group"
 										aria-label="Playing as"
-										className="flex overflow-hidden rounded-[3px] border border-seam"
+										className="flex overflow-hidden rounded-[var(--radius-tight)] border border-seam"
 									>
 										{COLOUR_OPTIONS.map((option, i) => (
 											<div

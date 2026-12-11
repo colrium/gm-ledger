@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import {
 	Button,
+	ChartFrame,
 	Gauge,
 	Message,
 	Panel,
 	PanelBody,
-	PanelHeader,
 	Sparkline,
 	Spinner,
 } from "@/app/components/ui";
@@ -59,25 +59,26 @@ export function ForecastPanel({ refreshToken = 0 }: { refreshToken?: number }) {
 
 	return (
 		<Panel>
-			<PanelHeader
-				action={
-					<div className="flex gap-1" role="group" aria-label="Target rating">
-						{TARGETS.map((value) => (
-							<Button
-								key={value}
-								size="sm"
-								variant={value === target ? "primary" : "ghost"}
-								onClick={() => setTarget(value)}
-							>
-								{value}
-							</Button>
-						))}
-					</div>
-				}
-			>
-				Road to {target}
-			</PanelHeader>
-			<PanelBody className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
+			<PanelBody>
+				<ChartFrame
+					title={`Road to ${target}`}
+					controls={
+						<div className="flex gap-1" role="group" aria-label="Target rating">
+							{TARGETS.map((value) => (
+								<Button
+									key={value}
+									size="sm"
+									variant={value === target ? "primary" : "ghost"}
+									onClick={() => setTarget(value)}
+								>
+									{value}
+								</Button>
+							))}
+						</div>
+					}
+					caption="A straight line through your stored rating readings. Training more or less will change it; it is not a promise."
+				>
+					<div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
 				{!userId ? (
 					<Message kind="info">Sign in to project your rating.</Message>
 				) : loading && !report ? (
@@ -117,10 +118,8 @@ export function ForecastPanel({ refreshToken = 0 }: { refreshToken?: number }) {
 						</div>
 					</>
 				)}
-				<p className="text-[11px] leading-relaxed text-dim sm:col-span-2">
-					A straight line through your stored rating readings. Training more
-					or less will change it; it is not a promise.
-				</p>
+					</div>
+				</ChartFrame>
 			</PanelBody>
 		</Panel>
 	);

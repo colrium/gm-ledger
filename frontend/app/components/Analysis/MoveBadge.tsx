@@ -1,6 +1,6 @@
 "use client";
 
-import Icon from "@mdi/react";
+import { UiIcon as Icon } from "@/app/components/ui/UiIcon";
 import {
 	mdiAlertCircle,
 	mdiCheckDecagram,

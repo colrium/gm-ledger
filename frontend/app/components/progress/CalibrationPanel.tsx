@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Message, Panel, PanelBody, PanelHeader, Spinner } from "@/app/components/ui";
+import { ChartFrame, Message, Panel, PanelBody, Spinner } from "@/app/components/ui";
 import { insightsApi, type CalibrationReport } from "@/app/lib/insightsApi";
 import { useAccountStore } from "@/app/store/accountStore";
 
@@ -38,18 +38,23 @@ export function CalibrationPanel({ refreshToken = 0 }: { refreshToken?: number }
 
 	return (
 		<Panel>
-			<PanelHeader
-				action={
-					report?.brier !== null && report?.brier !== undefined ? (
-						<span className="font-mono text-[11px] tabular-nums text-dim">
-							Brier {report.brier.toFixed(2)}
-						</span>
-					) : undefined
-				}
-			>
-				Confidence calibration
-			</PanelHeader>
-			<PanelBody className="flex flex-col gap-3">
+			<PanelBody>
+				<ChartFrame
+					title="Confidence calibration"
+					controls={
+						report?.brier !== null && report?.brier !== undefined ? (
+							<span className="font-mono text-[11px] tabular-nums text-dim">
+								Brier {report.brier.toFixed(2)}
+							</span>
+						) : undefined
+					}
+					empty={
+						report && report.sessions === 0
+							? "No stated confidence yet. On /puzzles, pick a confidence before your first move and the curve appears here."
+							: undefined
+					}
+				>
+					<div className="flex flex-col gap-3">
 				{!userId ? (
 					<Message kind="info">
 						Sign in to compare your confidence with your results.
@@ -75,10 +80,10 @@ export function CalibrationPanel({ refreshToken = 0 }: { refreshToken?: number }
 									<span className="w-14 shrink-0 font-mono text-[11px] tabular-nums text-dim">
 										{bucket.from}-{bucket.to}%
 									</span>
-									<div className="relative h-4 min-w-0 flex-1 rounded-[4px] bg-raised">
+									<div className="relative h-4 min-w-0 flex-1 rounded-[var(--radius-tight)] bg-raised">
 										{/* Stated: a blue bar; actual: a hairline marker. */}
 										<div
-											className="h-full rounded-[4px] bg-accent/35"
+											className="h-full rounded-[var(--radius-tight)] bg-accent/35"
 											style={{ width: `${bucket.stated ?? 0}%` }}
 										/>
 										<div
@@ -99,6 +104,8 @@ export function CalibrationPanel({ refreshToken = 0 }: { refreshToken?: number }
 						</p>
 					</>
 				)}
+					</div>
+				</ChartFrame>
 			</PanelBody>
 		</Panel>
 	);

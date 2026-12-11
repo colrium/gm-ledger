@@ -324,7 +324,7 @@ describe("PuzzleSolver", () => {
 
 		expect(within(white).getByText("You")).toBeInTheDocument();
 		expect(within(white).getByText("Fork")).toBeInTheDocument();
-		expect(within(white).getByText("Mate In1")).toBeInTheDocument();
+		expect(within(white).getByText("Mate in 1")).toBeInTheDocument();
 		expect(white.className).toContain("board-player-panel--emphasis");
 		expect(within(black).getByText("Puzzle")).toBeInTheDocument();
 		expect(black.className).not.toContain("board-player-panel--emphasis");

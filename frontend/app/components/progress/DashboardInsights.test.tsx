@@ -162,13 +162,18 @@ describe("DashboardInsights", () => {
 		expect(
 			screen.getByText("Best hour: 09:00 with 80% over 5 decisive games."),
 		).toBeVisible();
+		// Best hour strip: 24 columns, the best hour bar at its win rate height.
+		const strip = screen.getByTestId("best-hours-strip");
+		expect(strip.children).toHaveLength(24);
+		const bestBar = strip.children[9]?.firstElementChild as HTMLElement;
+		expect(bestBar.style.height).toBe("80%");
 		expect(
 			screen.getByRole("link", { name: /Italian Game/i }),
 		).toHaveAttribute("href", "/analyze?gameId=game_1");
 		expect(screen.getByText("3W 0D 1L")).toBeVisible();
 
 		// Puzzle trend and recent swings.
-		expect(screen.getByText(/2 puzzles solved/)).toBeVisible();
+		expect(screen.getByText(/2 solved · rating 1232/)).toBeVisible();
 		expect(
 			screen.getByRole("link", { name: /rival · e4/i }),
 		).toHaveAttribute("href", "/analyze?gameId=game_1");
@@ -207,7 +212,7 @@ describe("DashboardInsights", () => {
 		expect(screen.getByText(/No rated games yet/)).toBeVisible();
 		expect(screen.getByText(/No analysed moves yet/)).toBeVisible();
 		expect(screen.getByText(/No clock data in the imported PGNs/)).toBeVisible();
-		expect(screen.getByText("No dated games yet.")).toBeVisible();
+		expect(screen.getByText(/No dated games yet/)).toBeVisible();
 		expect(screen.getByText("No analysed openings yet.")).toBeVisible();
 		expect(screen.getByText(/No completed analysis yet/)).toBeVisible();
 	});

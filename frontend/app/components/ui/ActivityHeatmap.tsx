@@ -52,7 +52,7 @@ export function ActivityHeatmap({
 							return (
 								<span
 									key={day}
-									className="h-[10px] w-[10px] rounded-[2px]"
+									className="h-[10px] w-[10px] rounded-[var(--radius-tight)]"
 									style={{
 										background:
 											level === 0 ? "var(--raised)" : "var(--accent)",

@@ -80,6 +80,8 @@ export interface ActivityDay {
 	reviews: number;
 	book: number;
 	endgames: number;
+	/** Vision runs with at least 10 attempts (backend M45). */
+	vision?: number;
 	total: number;
 }
 

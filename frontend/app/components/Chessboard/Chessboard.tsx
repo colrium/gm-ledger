@@ -192,7 +192,7 @@ function PlayerPanel({
 
 	return (
 		<section
-			className={`mx-auto my-[0.35rem] flex min-h-[3.4rem] w-full max-w-[min(720px,100%)] items-center gap-3 rounded-[var(--radius-tight)] border border-seam bg-raised px-[0.55rem] py-[0.45rem] max-[420px]:gap-[0.45rem] max-[420px]:px-[0.4rem] ${emphasis} ${colour === "w" ? "bg-white! text-black!" : "bg-black! text-white!"}`}
+			className={`mx-auto my-[0.35rem] flex min-h-[3.4rem] w-full  items-center gap-3 rounded-[var(--radius-tight)] border border-seam bg-raised px-[0.55rem] py-[0.45rem] max-[420px]:gap-[0.45rem] max-[420px]:px-[0.4rem] ${emphasis} ${colour === "w" ? "bg-white! text-black!" : "bg-black! text-white!"}`}
 			aria-label={`${colourName} player details`}
 		>
 			<div className="flex min-w-0 flex-[1_1_9rem] items-center gap-2">

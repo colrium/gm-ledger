@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GameSummary, PlatformAccountSummary } from "@/app/lib/api";
 import { setAutoResyncPreference } from "@/app/lib/autoResync";
@@ -15,7 +15,33 @@ const mocks = vi.hoisted(() => ({
 	listGamesPage: vi.fn(),
 	listAccounts: vi.fn(),
 	syncGames: vi.fn(),
+	startBatchAnalysis: vi.fn().mockResolvedValue({ queued: 2 }),
 }));
+
+type SocketHandler = (payload: { gameId?: string }) => void;
+
+const socketMocks = vi.hoisted(() => {
+	const handlers = new Map<string, Set<SocketHandler>>();
+	const socket = {
+		connected: true,
+		emit: vi.fn(),
+		on: (event: string, handler: SocketHandler) => {
+			if (!handlers.has(event)) handlers.set(event, new Set());
+			handlers.get(event)!.add(handler);
+			return socket;
+		},
+		off: (event: string, handler: SocketHandler) => {
+			handlers.get(event)?.delete(handler);
+			return socket;
+		},
+	};
+	return {
+		socket,
+		handlers,
+		fire: (event: string, payload: { gameId?: string }) =>
+			handlers.get(event)?.forEach((handler) => handler(payload)),
+	};
+});
 
 vi.mock("@/app/lib/api", () => ({
 	api: {
@@ -26,7 +52,12 @@ vi.mock("@/app/lib/api", () => ({
 }));
 
 vi.mock("@/app/lib/analysisApi", () => ({
-	startBatchAnalysis: vi.fn().mockResolvedValue({ queued: 0 }),
+	startBatchAnalysis: mocks.startBatchAnalysis,
+}));
+
+vi.mock("@/app/utils/socket", () => ({
+	ensureSocket: () => socketMocks.socket,
+	requestOverSocket: vi.fn().mockResolvedValue(null),
 }));
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
@@ -70,6 +101,11 @@ describe("GameLibrary", () => {
 		mocks.listGamesPage.mockReset();
 		mocks.listAccounts.mockReset();
 		mocks.syncGames.mockReset();
+		mocks.startBatchAnalysis.mockReset();
+		mocks.startBatchAnalysis.mockResolvedValue({ queued: 2 });
+		socketMocks.handlers.clear();
+		socketMocks.socket.emit.mockClear();
+		socketMocks.socket.connected = true;
 		mocks.listAccounts.mockResolvedValue([ACCOUNT_ROW]);
 		setAutoResyncPreference(false);
 		router.push.mockReset();
@@ -276,6 +312,60 @@ describe("GameLibrary", () => {
 
 		await user.click(await screen.findByText("anna vs opponent-0"));
 		expect(router.push).toHaveBeenCalledWith("/analyze?gameId=row-0");
+	}, 15000);
+
+	it("updates a queued row live when its analysis completes over the socket", async () => {
+		const user = userEvent.setup();
+		const pending = games(2, "row").map((game) => ({
+			...game,
+			analysisStatus: "PENDING" as const,
+		}));
+		const completed = games(2, "row").map((game) => ({
+			...game,
+			analysisStatus: "COMPLETED" as const,
+			hasAnalysis: true,
+			accuracyWhite: 88,
+			accuracyBlack: 81,
+			evalSeries: [0.2, -0.4],
+			evalClassifications: ["BEST", "BLUNDER"],
+		}));
+		mocks.listGamesPage
+			.mockResolvedValueOnce({ data: games(2, "row"), nextCursor: null })
+			.mockResolvedValueOnce({ data: pending, nextCursor: null })
+			.mockResolvedValue({ data: completed, nextCursor: null });
+
+		render(<GameLibrary />);
+		await settle();
+		await screen.findByText("Page 1");
+
+		await user.click(screen.getByRole("button", { name: /analyse 2/i }));
+
+		// Subscribed before the batch went out, badges flipped by the
+		// post-queue reload, and the copy promises live updates.
+		expect(socketMocks.socket.emit).toHaveBeenCalledWith(
+			"analyze:subscribe",
+			{ gameId: "row-0" },
+		);
+		expect(mocks.startBatchAnalysis).toHaveBeenCalledWith(["row-0", "row-1"]);
+		expect(await screen.findAllByText("Queued")).toHaveLength(2);
+		expect(screen.getByText(/update here as/)).toBeInTheDocument();
+		await waitFor(() => expect(mocks.listGamesPage).toHaveBeenCalledTimes(2));
+
+		// Per-ply progress alone reloads nothing.
+		act(() => socketMocks.fire("analyze:progress", { gameId: "row-0" }));
+		await new Promise((resolve) => setTimeout(resolve, 450));
+		expect(mocks.listGamesPage).toHaveBeenCalledTimes(2);
+
+		// Completion arrives over the socket: the page reloads itself, badges
+		// and graphs included, with no Refresh click.
+		act(() => socketMocks.fire("analyze:complete", { gameId: "row-0" }));
+		await waitFor(() => expect(mocks.listGamesPage).toHaveBeenCalledTimes(3), {
+			timeout: 5000,
+		});
+		expect(await screen.findAllByText("Analyzed")).toHaveLength(2);
+		expect(
+			screen.getAllByRole("img", { name: /Evaluation graph over 2 moves/ }),
+		).toHaveLength(2);
 	}, 15000);
 
 	it("keeps the signed-out library on labelled sample data", async () => {

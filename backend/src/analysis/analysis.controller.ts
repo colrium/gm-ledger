@@ -95,7 +95,7 @@ export class AnalysisController {
 
   @Get(':gameId')
   @ApiOperation({ summary: 'Analysis result including per-move data' })
-  @ApiResponse({ status: 200, description: 'GameAnalysis with ordered moves' })
+  @ApiResponse({ status: 200, description: 'GameAnalysis with ordered moves; completed runs also carry ratingWhite/ratingBlack (estimated rating from average centipawn loss, see docs/accuracy.md)' })
   @ApiResponse({ status: 401, description: 'Missing/invalid token', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 403, description: 'Game belongs to another user', type: ErrorEnvelopeDto })
   @ApiResponse({ status: 404, description: 'No analysis for this game', type: ErrorEnvelopeDto })

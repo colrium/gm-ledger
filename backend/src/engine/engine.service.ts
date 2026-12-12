@@ -9,6 +9,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AnalysisCancelledError } from '../common/analysis-cancelled.error';
 import { explainMove } from './move-explanation';
+import { analysisRating } from './analysis-rating';
 import { moveAccuracy as accuracyForMove, winPercent } from './accuracy';
 import type { MoveClassification } from '@prisma/client';
 
@@ -46,6 +47,9 @@ export interface PgnAnalysisResult {
 	moves: MoveEval[];
 	accuracyWhite: number;
 	accuracyBlack: number;
+	/** Estimated rating from each colour's average centipawn loss, or null. */
+	ratingWhite: number | null;
+	ratingBlack: number | null;
 	blunderCount: number;
 	mistakeCount: number;
 	inaccuracyCount: number;
@@ -242,11 +246,15 @@ export class EngineService {
 
 		const accuracyWhite = this.computeAccuracy(moves, 'w');
 		const accuracyBlack = this.computeAccuracy(moves, 'b');
+		const ratingWhite = this.computeRating(moves, 'w');
+		const ratingBlack = this.computeRating(moves, 'b');
 
 		return {
 			moves,
 			accuracyWhite,
 			accuracyBlack,
+			ratingWhite,
+			ratingBlack,
 			blunderCount: moves.filter((m) => m.classification === 'BLUNDER')
 				.length,
 			mistakeCount: moves.filter((m) => m.classification === 'MISTAKE')
@@ -414,6 +422,18 @@ export class EngineService {
 	 * accuracy for the whole game. Each move's accuracy is clamped, then the
 	 * color's score is the mean of its moves.
 	 */
+	/**
+	 * Estimated rating (see `analysis-rating.ts` and `docs/accuracy.md`) from
+	 * one colour's centipawn losses in this run. Null when the colour played
+	 * too few moves for an estimate to mean anything.
+	 */
+	computeRating(moves: MoveEval[], color: 'w' | 'b'): number | null {
+		const losses = moves
+			.filter((_, i) => (i % 2 === 0) === (color === 'w'))
+			.map((move) => move.centipawnLoss);
+		return analysisRating(losses);
+	}
+
 	computeAccuracy(moves: MoveEval[], color: 'w' | 'b'): number {
 		const relevant = moves.filter(
 			(_, i) => (i % 2 === 0) === (color === 'w'),

@@ -225,6 +225,10 @@ model GameAnalysis {
   // Aggregate results
   accuracyWhite Float?
   accuracyBlack Float?
+  /// Estimated rating from this run's average centipawn loss (see
+  /// `docs/accuracy.md`); null for short samples and non-completed runs.
+  ratingWhite Int?
+  ratingBlack Int?
   evalBefore    Float?
   evalAfter     Float?
   blunderCount  Int @default(0)

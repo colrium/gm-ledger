@@ -32,6 +32,9 @@ export interface AnalysisSummary {
 	depth: number;
 	accuracyWhite: number | null;
 	accuracyBlack: number | null;
+	/** Estimated rating from average centipawn loss; null for short samples. */
+	ratingWhite?: number | null;
+	ratingBlack?: number | null;
 	blunderCount: number;
 	mistakeCount: number;
 	inaccuracyCount: number;

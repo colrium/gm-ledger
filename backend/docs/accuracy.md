@@ -52,6 +52,34 @@ who made it.
   model. Re-running an analysis recomputes accuracy with the current model;
   stored aggregates are not migrated.
 
+## Analysis rating (estimated Elo from one game)
+
+Each completed analysis also stores an estimated rating per colour
+(`GameAnalysis.ratingWhite` / `ratingBlack`). The estimate comes from that
+colour's **average centipawn loss** in the run, mapped through a fixed anchor
+table by piecewise linear interpolation (`src/engine/analysis-rating.ts`):
+
+| Average centipawn loss | 0 | 10 | 25 | 50 | 100 | 150 | 250 | 400 | 700 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Estimated rating | 2750 | 2400 | 2150 | 1900 | 1600 | 1400 | 1150 | 900 | 650 |
+
+What this number is and is not:
+
+- It is a single-game estimate at the run's depth. The same game analysed at
+  a different depth can move it, and a short game is noise: a colour needs at
+  least 8 moves in the run or the rating is null.
+- It is **not** a platform rating and must not be presented as one. It is
+  useful for comparing a player's own games under one model ("I played this
+  loss at about 1700 level") and for nothing stronger.
+- Losses beyond the table clamp to 650 rather than extrapolating; a game
+  averaging over 700 centipawns lost per move is not a measurable level.
+- Re-running an analysis recomputes the rating with the new run; a failed,
+  cancelled or queued re-run clears it with the other aggregates.
+- The anchors are a stated heuristic, calibrated to ordinary club territory
+  (about 100 centipawns lost per move reads as roughly 1600). No platform
+  publishes an equivalent table, so exact parity with chess.com or Lichess
+  rating estimates is not a goal.
+
 ## Future work
 
 - Weight opening-book moves or exclude them from accuracy, as chess.com does.

@@ -57,7 +57,7 @@ const TOOLS = [
 		detail: "Blunder squares on the board, the road to your target rating, and your confidence curve.",
 	},
 	{
-		href: "/training",
+		href: "/openings",
 		label: "Book openings",
 		icon: mdiBookOpenPageVariant,
 		detail: "Drill the lines from the book and keep them on schedule.",

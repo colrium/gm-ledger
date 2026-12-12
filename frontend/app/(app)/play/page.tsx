@@ -8,8 +8,11 @@ import { BotGame } from "@/app/components/Game/BotGame";
 import { PlayModeSwitcher } from "@/app/components/Game/PlayModeSwitcher";
 
 function PlayInner() {
-	// `?mode=bot` is the bot mode; anything else is the hotseat board.
-	const mode = useSearchParams().get("mode") === "bot" ? "bot" : "two";
+	// `?mode=bot` and `?mode=coach` are the bot modes; anything else is the
+	// hotseat board. Coach mode is the bot game with commentary on.
+	const requested = useSearchParams().get("mode");
+	const mode =
+		requested === "bot" ? "bot" : requested === "coach" ? "coach" : "two";
 
 	return (
 		<div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-6">
@@ -19,7 +22,11 @@ function PlayInner() {
 				{/* Keyed so switching mode starts from a clean chess.js instance
 				    instead of carrying the other mode's game across. */}
 				<ChessProvider key={mode}>
-					{mode === "bot" ? <BotGame /> : <ChessGame />}
+					{mode === "two" ? (
+						<ChessGame />
+					) : (
+						<BotGame withCoach={mode === "coach"} />
+					)}
 				</ChessProvider>
 			</div>
 		</div>

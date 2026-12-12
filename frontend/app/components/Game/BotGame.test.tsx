@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => {
 	return {
 		listBots: vi.fn(),
 		requestBotMove: vi.fn(),
+		commentOnMove: vi.fn(),
+		suggestMove: vi.fn(),
 		startProfileBuild: vi.fn(),
 		getProfileBuild: vi.fn(),
 		renameProfileBot: vi.fn(),
@@ -56,6 +58,22 @@ vi.mock("@/app/utils/socket", () => {
 vi.mock("@/app/lib/moveSound", () => ({
 	playMoveSound: mocks.playSound,
 }));
+
+vi.mock("@/app/lib/coachApi", () => {
+	class CoachApiError extends Error {
+		readonly status?: number;
+		constructor(message: string, status?: number) {
+			super(message);
+			this.name = "CoachApiError";
+			this.status = status;
+		}
+	}
+	return {
+		CoachApiError,
+		commentOnMove: mocks.commentOnMove,
+		suggestMove: mocks.suggestMove,
+	};
+});
 
 vi.mock("@/app/lib/botsApi", () => {
 	class BotApiError extends Error {
@@ -148,6 +166,14 @@ function renderBotGame() {
 	);
 }
 
+function renderCoachGame() {
+	return render(
+		<ChessProvider>
+			<BotGame withCoach />
+		</ChessProvider>,
+	);
+}
+
 async function clickSquare(user: ReturnType<typeof userEvent.setup>, square: string) {
 	const el = document.querySelector(`[data-square="${square}"]`);
 	if (!el) throw new Error(`square ${square} is not on the board`);
@@ -168,6 +194,20 @@ describe("BotGame", () => {
 	beforeEach(() => {
 		mocks.listBots.mockReset();
 		mocks.requestBotMove.mockReset();
+		mocks.commentOnMove.mockReset();
+		mocks.suggestMove.mockReset();
+		mocks.commentOnMove.mockImplementation(
+			async (_fen: string, san: string) => ({
+				san,
+				uci: "",
+				classification: san === "e4" ? "BEST" : "GOOD",
+				centipawnLoss: san === "e4" ? 0 : 12,
+				evalBeforeCp: 20,
+				evalAfterCp: 25,
+				bestMoveSan: "d4",
+				explanation: `Coach note on ${san}.`,
+			}),
+		);
 		mocks.listBots.mockResolvedValue([BOT]);
 		mocks.startProfileBuild.mockReset();
 		mocks.getProfileBuild.mockReset();
@@ -672,6 +712,106 @@ describe("gameEndReason", () => {
 		);
 		expect(chess.isThreefoldRepetition()).toBe(true);
 		expect(gameEndReason(chess)).toBe("threefold repetition");
+	});
+
+	it("coach mode remarks on the player move and the bot reply after each lands", async () => {
+		const user = userEvent.setup();
+		mocks.requestBotMove.mockResolvedValue({
+			botId: BOT.id,
+			uci: "e7e5",
+			san: "e5",
+			fen: fenAfterE5,
+			rating: BOT.rating,
+			depth: 6,
+		});
+
+		renderCoachGame();
+		await screen.findByRole("combobox");
+
+		await playE4(user);
+
+		// The bot reply is not held up by the coach, and both moves get a note.
+		await waitFor(() =>
+			expect(screen.getByText("Coach note on e5.")).toBeInTheDocument(),
+		);
+		expect(screen.getByText("Coach note on e4.")).toBeInTheDocument();
+		expect(mocks.commentOnMove).toHaveBeenCalledWith(
+			new Chess().fen(),
+			"e4",
+		);
+		expect(mocks.commentOnMove).toHaveBeenCalledWith(fenAfterE4, "e5");
+		expect(mocks.requestBotMove).toHaveBeenCalledTimes(1);
+
+		// A new game clears the feed with the board.
+		await user.click(screen.getByRole("button", { name: "New game" }));
+		await waitFor(() =>
+			expect(screen.queryByText("Coach note on e4.")).toBeNull(),
+		);
+	});
+
+	it("coach failure shows a retry and never stops the bot reply", async () => {
+		const user = userEvent.setup();
+		mocks.requestBotMove.mockResolvedValue({
+			botId: BOT.id,
+			uci: "e7e5",
+			san: "e5",
+			fen: fenAfterE5,
+			rating: BOT.rating,
+			depth: 6,
+		});
+		// Every comment fails until the retry: the first loop is cancelled by
+		// the bot reply landing, so the error surfaces from the second loop.
+		mocks.commentOnMove.mockRejectedValue(new Error("coach down"));
+
+		renderCoachGame();
+		await screen.findByRole("combobox");
+
+		await playE4(user);
+
+		// The bot still replies while the coach is unavailable.
+		await waitFor(() => expect(screen.getByText("e5")).toBeInTheDocument());
+		expect(mocks.requestBotMove).toHaveBeenCalledTimes(1);
+		await screen.findByText(/coach could not judge/i);
+
+		mocks.commentOnMove.mockImplementation(
+			async (_fen: string, san: string) => ({
+				san,
+				uci: "",
+				classification: "BEST",
+				centipawnLoss: 0,
+				evalBeforeCp: 20,
+				evalAfterCp: 25,
+				explanation: `Coach note on ${san}.`,
+			}),
+		);
+		await user.click(screen.getByRole("button", { name: "Retry" }));
+
+		await waitFor(() =>
+			expect(screen.getByText("Coach note on e4.")).toBeInTheDocument(),
+		);
+	});
+
+	it("coach mode suggests a move without playing it", async () => {
+		const user = userEvent.setup();
+		mocks.suggestMove.mockResolvedValue({
+			bestMoveSan: "d4",
+			bestMoveUci: "d2d4",
+			evalCp: 35,
+		});
+
+		renderCoachGame();
+		await screen.findByRole("combobox");
+
+		await user.click(
+			screen.getByRole("button", { name: "Suggest a move" }),
+		);
+
+		await screen.findByText(/The engine suggests d4/);
+		expect(mocks.suggestMove).toHaveBeenCalledTimes(1);
+		// Nothing was played for the user: no coach comment, no bot move.
+		expect(mocks.commentOnMove).not.toHaveBeenCalled();
+		expect(mocks.requestBotMove).not.toHaveBeenCalled();
+		expect(screen.getByText(/No moves yet/)).toBeInTheDocument();
 	});
 
 	it("names the fifty-move rule", () => {

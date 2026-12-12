@@ -2945,6 +2945,144 @@ streak.
 
 ---
 
+## Milestone 46: Analysis rating and natural engine remarks
+
+A completed analysis shows accuracy per colour, but not the question players
+ask next: "what level did I play at in this game?" And the stored engine note,
+while factual, reads like a template: it names the centipawn loss but in
+stilted sentences ("A balanced position becomes losing (+0.20 → -20.00)").
+
+**Approach**: reuse the evidence a run already paid for. Add a pure
+`analysisRating` module in `src/engine/` that maps a colour's average
+centipawn loss to an estimated rating by piecewise linear interpolation over
+documented anchors (see `docs/accuracy.md`). It is an estimate from one game
+at one depth, never a platform rating, and it is null below a minimum move
+sample. Rewrite `explainMove`'s templates into short, natural sentences that
+always state the centipawn cost: verdict, what the move does on the board
+(capture, check, mate, castling, promotion, only when chess.js shows it),
+the measured cost in centipawns, the evaluation after the move in
+centipawns, and what the engine preferred or replies. No language model and
+no invented plans, as in Milestone 10.
+
+- [x] Additive migration: `GameAnalysis.ratingWhite` / `ratingBlack` (Int, nullable).
+- [x] `analysisRating.ts`: anchor table, interpolation, clamp, minimum sample,
+      pure specs (anchors, between anchors, clamp, too few moves).
+- [x] `EngineService.analyseSanMoves` computes both ratings; `AnalysisService`
+      persists them on completion and clears them with the other aggregates
+      on a re-run, failure or cancel (`FAILED_RUN_RESET`).
+- [x] `explainMove` rewritten: every branch states the centipawn loss (or the
+      evaluation in centipawns for a best move), mate distances are named,
+      already-decided positions say the outcome did not change. Specs updated
+      to the new wording, including a decided-position case.
+- [x] `docs/accuracy.md` documents the rating model and its limits.
+- [x] Swagger/README note where the fields appear (`GET /api/analysis/:gameId`).
+
+**Acceptance**: a completed analysis carries `ratingWhite`/`ratingBlack`
+reproducible from its move rows, a failed or cancelled re-run carries null,
+and every newly analysed move's explanation is a short natural note that
+names its centipawn cost.
+
+**Notes** (2026-12-12, planning): ratings are stored, not derived on read, so
+the library and the workspace panel read one number and a re-run at a new
+depth replaces it. Old stored explanations keep the old wording until their
+game is re-analysed, the same rule the accuracy fix used.
+
+**Notes** (2026-12-12, implementation):
+- Migration `20261212074428_analysis_rating` adds `ratingWhite` / `ratingBlack` (applied locally with `prisma migrate dev`).
+- `src/engine/analysis-rating.ts` holds the anchor table (0cp/2750 down to 700cp/650), interpolation, clamping, and the 8-move minimum. `EngineService.computeRating` feeds it each colour's losses; both ratings ride on `PgnAnalysisResult` and are written in the completion transaction. They clear with the other aggregates in `start()`'s reset and in `FAILED_RUN_RESET`, so queued, failed, cancelled and stale-aged runs never show a rating.
+- `explainMove` was rewritten into short natural sentences: verdict, what the move does, the centipawn cost, the mover-relative evaluation in centipawns (mate named as mate), and the engine's preferred move or the punishment. Every branch states centipawns. The decided-position case says the outcome did not change.
+- `docs/accuracy.md` gained the rating section; the analysis GET response documents the fields in Swagger.
+- Checks: `nest build` 0, eslint 0 errors (1 pre-existing warning in auth spec), full jest 588/588 (60 suites), including the new rating spec (7), the rewritten explanation specs, and the swagger coverage spec.
+
+- Live probe (2026-12-12, dev account, real engine): re-running the 67-ply game `cmx1wblhm0003d3eb5ozhtgng` at depth 12 completed from cache with `ratingWhite: 1911`, `ratingBlack: 2000`, and stored notes in the new wording ("Mistake. Re1 loses 201 centipawns. It turns a balanced position for White (-13 centipawns) into a losing one (-214 centipawns). The engine preferred h3."). Games analysed before this milestone keep null ratings until re-run.
+
+---
+
+## Milestone 47: Library evaluation series for analysed games
+
+`/library` shows a game's analysis status and accuracy, but not the shape of
+the game. The eval graph exists only inside the analysis workspace.
+
+**Approach**: the games list already joins the analysis aggregate. Extend
+that select with the completed run's move rows (`ply`, `evalAfter`,
+`classification`, ordered by ply) and map them to two aligned arrays on the
+list row: `evalSeries` (white-centric pawns after each ply) and
+`evalClassifications`, null unless the run is COMPLETED. One page is at most
+100 games, so the payload stays bounded by the existing page size; no new
+endpoint and no per-row fetch.
+
+- [x] `GamesService.list` selects the completed run's moves and returns
+      `evalSeries` / `evalClassifications` (null for any other status).
+- [x] Specs: a completed game carries aligned series, a running or missing
+      analysis carries null, ordering by ply.
+- [x] README/docs note in the bounded-collections section.
+
+**Acceptance**: `GET /api/games` for a page containing a completed analysis
+returns that game's evaluation after every ply, in order, with the
+classification that produced each step.
+
+**Notes** (2026-12-12, planning): the full PGN already rides on every list row,
+so two short arrays per analysed game are not the payload problem. The
+frontend milestone (M68) draws them; nothing here knows it exists.
+
+**Notes** (2026-12-12, implementation):
+- `GamesService.list` now selects the run's moves (`ply`, `evalAfter`, `classification`, `orderBy ply asc`) inside the existing analysis join and maps `evalSeries` / `evalClassifications` only for COMPLETED runs (null otherwise, even if a stale join carried rows). The joined `analysis` object is stripped from the row so the move rows are not sent twice.
+- One new spec covers the completed series, the running null, and the stripped join. The bounded-collections section of `backend/README.md` documents the fields.
+- Checks: part of the full jest run above (games spec green).
+
+- Live probe: `GET /api/games?take=5` as dev returned aligned `evalSeries` / `evalClassifications` (14, 19 and 67 entries) for the three completed games on the page and null for the two unanalysed ones.
+
+---
+
+## Milestone 48: Play coach commentary endpoint
+
+`/play` can play a bot, but the bot never explains itself and the player
+gets no feedback while the game runs. A coach endpoint turns the analysis
+engine's per-move judgement into one stateless call the play page can make
+after every move.
+
+**Approach**: a small `coach` feature beside `bots`, reusing
+`EngineService.evaluateFen` (so EvalCache is shared with analysis) and
+`explainMove` (so coach wording matches review wording). Two stateless
+POSTs, both bearer-authenticated and throttled like the bot move route:
+
+- `POST /api/coach/comment { fenBefore, san, depth? }`: the server applies
+  `san` with chess.js (400 when illegal or the position is over), evaluates
+  before and after at full strength, and returns `{ san, classification,
+  centipawnLoss, evalBeforeCp, evalAfterCp, bestMoveSan, bestMoveUci,
+  explanation }` with evaluations mover-relative in centipawns. Depth is
+  clamped to 8 to 16 (default 12).
+- `POST /api/coach/suggest { fen, depth? }`: returns the engine's best move
+  for the side to move as `{ bestMoveSan, bestMoveUci, evalCp, mate? }`
+  for an explicit "suggest a move" ask. It never plays the move.
+
+No game state is stored server-side: the client owns the game, as with bots.
+
+- [x] `src/coach/`: module, controller, service, DTOs, Swagger, README rows.
+- [x] Specs: comment on the best move (`centipawnLoss` 0, BEST), a blunder
+      (loss, classification, explanation names the engine's move), illegal
+      SAN 400, terminal position 400, suggest returns a legal best move,
+      depth clamp, no token 401.
+- [x] `CoachModule` wired in `app.module.ts`; swagger coverage spec stays green.
+
+**Acceptance**: posting a played move returns its classification, centipawn
+cost and a grounded explanation from one call, and a suggestion call returns
+one legal move for the side to move.
+
+**Notes** (2026-12-12, planning): commentary is advisory. The frontend must
+apply the player's and bot's moves before asking, so a coach failure can
+never freeze the board (frontend M70).
+
+**Notes** (2026-12-12, implementation):
+- New `src/coach/` feature (`coach.module/controller/service`, `dto/coach.dto.ts`), wired in `app.module.ts`. `POST /api/coach/comment` applies the SAN with chess.js (400 illegal or terminal), evaluates before/after through `EngineService.evaluateFen` so EvalCache is shared, classifies with the same pure `classifyMove`, and returns the `explainMove` note. `POST /api/coach/suggest` returns the best move as SAN/UCI. Depth clamps to 8-16 (default 12); both routes take 60 req/min and bearer auth, with full Swagger (the coverage spec gains the two routes and stays green).
+- Live classification uses the centipawn buckets only: it passes no runner-up evidence, so GREAT and BRILLIANT are never awarded in coach mode. A game saved from coach mode and analysed later still gets the full judgement.
+- Specs (`coach.service.spec.ts`, 8): best move at depth clamp, blunder into mate naming the punishment, illegal SAN 400, terminal 400, suggestion SAN/UCI/score, depth clamp passed to the engine.
+- Checks: part of the full jest run above.
+
+- Live probe (2026-12-12, dev login, real engine): `POST /api/coach/comment` on 2.g4 after 1.f3 e5 returned BLUNDER at 1,914 centipawns with the note naming mate in 1 and Qh4#; suggest at the start position returned e4 (+33); an illegal SAN was 400 and a missing token 401.
+
+---
+
 ## Verification (2026-12-10)
 
 - `npm run build` (nest): 0.

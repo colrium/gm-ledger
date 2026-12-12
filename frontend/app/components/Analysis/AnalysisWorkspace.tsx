@@ -68,6 +68,13 @@ function formatPawns(value: number | undefined): string {
 	return `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
 }
 
+/** The same evaluation in centipawns, spelled out beside the pawns. */
+function formatCentipawns(value: number | undefined): string {
+	if (value === undefined) return "";
+	const cp = Math.round(value * 100);
+	return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${Math.abs(cp)} centipawns`;
+}
+
 function formatPlayedAt(value: string | null | undefined): string | null {
 	if (!value) return null;
 	const date = new Date(value);
@@ -514,7 +521,7 @@ export function AnalysisWorkspace() {
 									>
 										{SEVERITY_LABEL[severity]}
 										<span className="ml-1.5 font-normal text-dim">
-											−{lossForCurrentMove} cp
+											−{lossForCurrentMove} centipawns
 										</span>
 									</p>
 								</div>
@@ -524,12 +531,16 @@ export function AnalysisWorkspace() {
 										[
 											[
 												"Before",
-												formatPawns(evalBefore),
+												evalBefore === undefined
+													? formatPawns(evalBefore)
+													: `${formatPawns(evalBefore)} (${formatCentipawns(evalBefore)})`,
 												"text-muted",
 											],
 											[
 												"After",
-												formatPawns(evalAfter),
+												evalAfter === undefined
+													? formatPawns(evalAfter)
+													: `${formatPawns(evalAfter)} (${formatCentipawns(evalAfter)})`,
 												"text-muted",
 											],
 										] as const

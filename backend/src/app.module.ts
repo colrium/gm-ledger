@@ -12,6 +12,7 @@ import { ProgressModule } from './progress/progress.module';
 import { PlatformsModule } from './platforms/platforms.module';
 import { HealthModule } from './health/health.module';
 import { BotsModule } from './bots/bots.module';
+import { CoachModule } from './coach/coach.module';
 import { PuzzlesModule } from './puzzles/puzzles.module';
 import { ReviewModule } from './review/review.module';
 import { RepertoireModule } from './repertoire/repertoire.module';
@@ -50,6 +51,7 @@ import { RequestLoggingMiddleware } from './common/request-logging.middleware';
     AdminModule,
     EngineModule,
     BotsModule,
+    CoachModule,
     PuzzlesModule,
     ReviewModule,
     RepertoireModule,

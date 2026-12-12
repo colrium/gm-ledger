@@ -26,7 +26,7 @@ describe('explainMove', () => {
 		});
 
 		expect(text).toContain("engine's top choice");
-		expect(text).toContain('+0.25');
+		expect(text).toContain('+25 centipawns');
 	});
 
 	it('names a capture the engine preferred', () => {
@@ -46,7 +46,7 @@ describe('explainMove', () => {
 			classification: 'BEST',
 		});
 
-		expect(text).toContain('Nxe5 captures the pawn');
+		expect(text).toContain('captures the pawn');
 	});
 
 	it('explains a blunder with the best move and the punishment', () => {
@@ -68,9 +68,10 @@ describe('explainMove', () => {
 		});
 
 		expect(text).toContain('Blunder');
-		expect(text).toContain("engine's choice was d4");
+		expect(text).toContain('engine preferred d4');
+		expect(text).toContain('loses 2,020 centipawns');
 		expect(text).toContain('Qh4#');
-		expect(text).toContain('delivers checkmate');
+		expect(text).toContain('is checkmate');
 	});
 
 	it('explains a brilliant sacrifice with the material and the runner-up', () => {
@@ -149,6 +150,8 @@ describe('explainMove', () => {
 			classification: 'INACCURACY',
 		});
 
-		expect(text).toContain('The position stays winning');
+		expect(text).toContain('already decided');
+		expect(text).toContain('stays winning');
+		expect(text).toContain('loses 300 centipawns');
 	});
 });

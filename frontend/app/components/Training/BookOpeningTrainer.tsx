@@ -54,7 +54,7 @@ const returnLabel = (days: number) =>
 	days <= 1 ? "Back tomorrow." : `Back in ${days} days.`;
 
 /**
- * `/training`: book opening drills judged by the server.
+ * `/openings`: book opening drills judged by the server.
  *
  * The board is controlled: a click becomes a SAN move and goes to the
  * attempt endpoint. Only a correct answer advances, and the server applies the

@@ -136,7 +136,7 @@ describe("PuzzleSolver", () => {
 		// The pawn is still on a2: the position never advanced.
 		expect(
 			document.querySelector('[data-square="a2"]')?.getAttribute("aria-label"),
-		).toBe("White pawn on a2");
+		).toBe("2 White pawn on a2");
 	});
 
 	it("applies the server's reply after a correct move", async () => {

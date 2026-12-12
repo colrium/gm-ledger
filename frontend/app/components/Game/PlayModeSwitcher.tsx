@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 
-export type PlayMode = "two" | "bot";
+export type PlayMode = "two" | "bot" | "coach";
 
 const MODES: { id: PlayMode; label: string; href: string }[] = [
 	{ id: "two", label: "Two players", href: "/play" },
 	{ id: "bot", label: "vs Bot", href: "/play?mode=bot" },
+	{ id: "coach", label: "Coach", href: "/play?mode=coach" },
 ];
 
 /**

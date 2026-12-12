@@ -32,6 +32,8 @@ export const FAILED_RUN_RESET = {
   status: 'FAILED' as const,
   accuracyWhite: null,
   accuracyBlack: null,
+  ratingWhite: null,
+  ratingBlack: null,
   blunderCount: 0,
   mistakeCount: 0,
   inaccuracyCount: 0,

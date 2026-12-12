@@ -36,6 +36,13 @@ export interface GameSummary {
 	analysisStatus?: AnalysisStatus | null;
 	accuracyWhite?: number | null;
 	accuracyBlack?: number | null;
+	/**
+	 * White-centric pawns after each ply of a COMPLETED analysis, for the
+	 * library evaluation graph. Null for any other run state.
+	 */
+	evalSeries?: number[] | null;
+	/** Classification aligned with `evalSeries` by index. */
+	evalClassifications?: string[] | null;
 }
 
 /**

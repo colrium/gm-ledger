@@ -7,6 +7,7 @@ import { mdiChevronRight } from "@mdi/js";
 import { Badge, ResultMark } from "@/app/components/ui";
 import { endReasonLabel, resultLabel } from "@/app/lib/gameResult";
 import type { GameSummary } from "@/app/lib/api";
+import { GameEvalSparkline } from "./GameEvalSparkline";
 
 /** The library's one analysis vocabulary, shared with the analysis panel. */
 export function AnalysisCell({ game }: { game: GameSummary }) {
@@ -139,6 +140,19 @@ export const gameColumns: ColumnDef<GameSummary, unknown>[] = [
 		header: "Analysis",
 		enableSorting: false,
 		cell: ({ row }) => <AnalysisCell game={row.original} />,
+	},
+	{
+		id: "evaluation",
+		header: "Evaluation",
+		enableSorting: false,
+		// Only a completed run carries a series; the sparkline itself renders
+		// the honest dim text for anything else. No fabricated curve.
+		cell: ({ row }) => (
+			<GameEvalSparkline
+				series={row.original.evalSeries}
+				classifications={row.original.evalClassifications}
+			/>
+		),
 	},
 	{
 		id: "open",

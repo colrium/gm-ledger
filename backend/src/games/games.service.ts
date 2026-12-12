@@ -142,14 +142,21 @@ export class GamesService {
         { id: dir },
       ],
       take: take + 1,
-      // The library shows each game's analysis state; COMPLETED is what makes
-      // a game's stored review readable, so the row carries that status.
+      // The library shows each game's analysis state and, for a completed
+      // run, its evaluation shape: the move rows ride along (ply, evalAfter,
+      // classification only) so the row can carry a graph without a second
+      // request per game. A page is bounded (20 by default, 100 max), so the
+      // series stay bounded with it.
       include: {
         analysis: {
           select: {
             status: true,
             accuracyWhite: true,
             accuracyBlack: true,
+            moves: {
+              select: { ply: true, evalAfter: true, classification: true },
+              orderBy: { ply: 'asc' },
+            },
           },
         },
       },
@@ -157,13 +164,29 @@ export class GamesService {
 
     const hasMore = rows.length > take;
     const page = hasMore ? rows.slice(0, take) : rows;
-    const data = page.map((game) => ({
-      ...game,
-      hasAnalysis: game.analysis?.status === 'COMPLETED',
-      analysisStatus: game.analysis?.status ?? null,
-      accuracyWhite: game.analysis?.accuracyWhite ?? null,
-      accuracyBlack: game.analysis?.accuracyBlack ?? null,
-    }));
+    const data = page.map((game) => {
+      // Only a completed run has a readable series. A re-run in flight has
+      // its old move rows cleared server-side, and mapping them anyway would
+      // draw a finished graph under a "running" badge.
+      const completed = game.analysis?.status === 'COMPLETED';
+      const moves = completed ? (game.analysis?.moves ?? []) : [];
+      // The joined analysis already became the flat fields below; keeping it
+      // (and its move rows a second time, as series) would double the payload.
+      const { analysis: _joined, ...rest } = game;
+      return {
+        ...rest,
+        hasAnalysis: completed,
+        analysisStatus: game.analysis?.status ?? null,
+        accuracyWhite: game.analysis?.accuracyWhite ?? null,
+        accuracyBlack: game.analysis?.accuracyBlack ?? null,
+        // White-centric pawns after each ply, with the classification that
+        // produced each step. Aligned by index; null unless COMPLETED.
+        evalSeries: completed ? moves.map((m) => m.evalAfter) : null,
+        evalClassifications: completed
+          ? moves.map((m) => m.classification)
+          : null,
+      };
+    });
     const last = data[data.length - 1];
     return {
       data,

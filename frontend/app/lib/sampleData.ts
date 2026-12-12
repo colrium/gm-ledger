@@ -169,7 +169,7 @@ export const SAMPLE_MOVE_NOTES: Record<
 	22: {
 		classification: "BLUNDER",
 					explanation:
-				"Blunder. It loses 115 centipawns: a worse position becomes losing (−1.66 → −2.81). The engine's choice was Nxe4, keeping the position playable.",
+				"Blunder. cxb5 loses 115 centipawns. It turns a worse position for Black (−166 centipawns) into a losing one (−281 centipawns). The engine preferred Nxe4.",
 	},
 };
 

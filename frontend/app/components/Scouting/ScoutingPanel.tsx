@@ -149,7 +149,7 @@ export function ScoutingPanel() {
 					</Panel>
 
 					<Panel>
-						<PanelHeader action={<Link href="/training" className="text-xs text-accent hover:underline">Train a reply</Link>}>
+						<PanelHeader action={<Link href="/openings" className="text-xs text-accent hover:underline">Train a reply</Link>}>
 							Prep sheet
 						</PanelHeader>
 						<PanelBody className="flex flex-col gap-4">

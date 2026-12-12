@@ -342,6 +342,8 @@ Interactive reference with request/response schemas and auth: `/api/docs`
 | POST   | `/api/vision/blindfold/attempt` | Score a blindfold rebuild (correct, missing, extra) and store the run (60 req/min) |
 | GET    | `/api/bots`               | Static bots, then the caller's and the shared `profile:<username>` bots |
 | POST   | `/api/bots/move`          | Bot reply to a FEN, with `source` for profile bots (60 req/min) |
+| POST   | `/api/coach/comment`      | Judge one played move: classification, centipawn cost, engine move, note (60 req/min) |
+| POST   | `/api/coach/suggest`      | Engine's suggested move for the side to move (60 req/min) |
 | POST   | `/api/bots/profile/:username` | Start a profile build job (`202`, 5 req/min) |
 | GET    | `/api/bots/profile/:username/build` | The caller's newest build for that username |
 | GET    | `/api/bots/builds/:jobId` | One build job (only the user who started it) |
@@ -360,6 +362,10 @@ audit live in [`docs/pagination.md`](docs/pagination.md).
   Filters: `platform`, `timeClass`, `result`, `opening` (substring),
   `since`, `until`. One sort key, `sort=playedAt`, with `dir=asc|desc`.
   An unknown sort or a cursor issued for another sort/direction is a `400`.
+  Each row also carries `analysisStatus`, `accuracyWhite`/`accuracyBlack`, and,
+  for a completed analysis only, `evalSeries` (white-centric pawns after each
+  ply) with the aligned `evalClassifications`, so the library can draw each
+  game's evaluation graph without a second request.
 - `/api/goals` defaults to 20 goals (max 100); `/api/platforms` defaults to
   20 accounts (max 50); `/api/progress/timeline` defaults to 20 snapshots
   (max 365). Charts ask for the window they draw explicitly.

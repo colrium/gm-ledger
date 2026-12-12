@@ -33,7 +33,17 @@ import {
 } from "@/app/lib/botsApi";
 import { useProfileBuild } from "@/app/hooks/useProfileBuild";
 import { createBotTurnGuard } from "@/app/lib/botTurn";
+import {
+	CoachApiError,
+	commentOnMove,
+	suggestMove,
+} from "@/app/lib/coachApi";
 import { playMoveSound } from "@/app/lib/moveSound";
+import {
+	SEVERITY_LABEL,
+	SEVERITY_TEXT_CLASS,
+	type Severity,
+} from "@/app/lib/severity";
 import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
 
 type ColourChoice = "w" | "b" | "random";
@@ -58,6 +68,37 @@ const COLOUR_OPTIONS: { id: ColourChoice; label: string }[] = [
 	{ id: "b", label: "Black" },
 	{ id: "random", label: "Random" },
 ];
+
+/** One line in the coach feed: a judged move, or a suggestion. */
+interface CoachLine {
+	key: number;
+	label: string;
+	who: string;
+	san: string;
+	classification?: string;
+	centipawnLoss?: number;
+	explanation: string;
+	/** History length after the judged move; absent for suggestions. */
+	ply?: number;
+}
+
+/** FEN before ply `index` (0-based), replayed through chess.js for reading. */
+function fenBeforePly(sans: string[], index: number): string {
+	const chess = new Chess();
+	for (let i = 0; i < index; i++) chess.move(sans[i]);
+	return chess.fen();
+}
+
+/** "12." for White's move, "12…" for Black's, matching the scoresheet. */
+function moveLabelFor(index: number): string {
+	return `${Math.floor(index / 2) + 1}${index % 2 === 0 ? "." : "…"}`;
+}
+
+/** A signed centipawn count for prose, for example "+35 centipawns". */
+function formatCpSigned(cp: number): string {
+	const sign = cp > 0 ? "+" : cp < 0 ? "−" : "";
+	return `${sign}${Math.abs(Math.round(cp))} centipawns`;
+}
 
 /** One segment of the "playing as" control. */
 function ColourButton({
@@ -84,14 +125,19 @@ function ColourButton({
 }
 
 /**
- * `/play?mode=bot`: one game against the backend bot.
+ * `/play?mode=bot` (and `/play?mode=coach`): one game against the backend bot.
  *
  * The client owns the game (chess.js in `ChessGameContext`); the backend only
  * answers "given this FEN, what do you play". Every reply is applied as SAN
  * through the context, so legality still comes from chess.js and the board can
  * never show a position chess.js did not produce.
+ *
+ * Coach mode (`withCoach`) adds a commentary feed beside the board. Each
+ * move is judged only after chess.js has applied it, by `POST
+ * /api/coach/comment`; the bot move never waits on the coach, so a coach
+ * failure is one inline retry line, never a frozen game.
  */
-export function BotGame() {
+export function BotGame({ withCoach = false }: { withCoach?: boolean } = {}) {
 	const {
 		fen,
 		history,
@@ -135,6 +181,17 @@ export function BotGame() {
 	const [botReplies, setBotReplies] = useState<
 		{ san: string; source: "tree" | "engine" }[]
 	>([]);
+	// Coach mode state. `coachCommentedPly` counts the plies already judged;
+	// `coachGen` drops any reply that lands after a new game or take-back.
+	const [coachOn, setCoachOn] = useState(withCoach);
+	const [coachLines, setCoachLines] = useState<CoachLine[]>([]);
+	const [coachError, setCoachError] = useState<string | null>(null);
+	const [coachBusy, setCoachBusy] = useState(false);
+	const [suggesting, setSuggesting] = useState(false);
+	const [coachRetryNonce, setCoachRetryNonce] = useState(0);
+	const coachGen = useRef(0);
+	const coachCommentedPly = useRef(0);
+	const coachLineKey = useRef(0);
 
 	// Lives outside render: the token outlives a re-render, and a new game
 	// invalidates whatever the engine was working on.
@@ -215,6 +272,11 @@ export function BotGame() {
 		setSaveError(null);
 		setSavedGameId(null);
 		setBotReplies([]);
+		coachGen.current += 1;
+		coachCommentedPly.current = 0;
+		setCoachLines([]);
+		setCoachError(null);
+		setCoachBusy(false);
 		reset();
 	}, [reset]);
 
@@ -418,6 +480,130 @@ export function BotGame() {
 		setRetryNonce((n) => n + 1);
 	};
 
+	/**
+	 * The coach loop. Runs only in coach mode with coaching on, and only over
+	 * plies chess.js has already applied: each entry is judged from the FEN
+	 * before it, in order, one request at a time. A failure stops the loop
+	 * without advancing the judged count, so Retry judges that same move; the
+	 * game itself never waits on any of this.
+	 */
+	useEffect(() => {
+		if (!withCoach || !coachOn) return;
+		if (coachCommentedPly.current >= history.length) return;
+		const gen = coachGen.current;
+		let cancelled = false;
+
+		const run = async () => {
+			setCoachBusy(true);
+			const sans = history.map((m) => m.san);
+			while (
+				!cancelled &&
+				coachGen.current === gen &&
+				coachCommentedPly.current < sans.length
+			) {
+				const index = coachCommentedPly.current;
+				const entry = history[index];
+				try {
+					const comment = await commentOnMove(
+						fenBeforePly(sans, index),
+						entry.san,
+					);
+					if (cancelled || coachGen.current !== gen) return;
+					coachCommentedPly.current = index + 1;
+					coachLineKey.current += 1;
+					const key = coachLineKey.current;
+					setCoachLines((prev) =>
+						[
+							...prev,
+							{
+								key,
+								ply: index + 1,
+								label: moveLabelFor(index),
+								who:
+									entry.color === playerColor
+										? "You"
+										: (bot?.label ?? "Bot"),
+								san: comment.san,
+								classification: comment.classification,
+								centipawnLoss: comment.centipawnLoss,
+								explanation: comment.explanation,
+							},
+						].slice(-12),
+					);
+					setCoachError(null);
+				} catch (err) {
+					if (cancelled || coachGen.current !== gen) return;
+					setCoachError(
+						err instanceof CoachApiError
+							? err.message
+							: "The coach could not judge that move. Retry, or keep playing: the game continues without it.",
+					);
+					break;
+				}
+			}
+			if (!cancelled && coachGen.current === gen) setCoachBusy(false);
+		};
+		void run();
+
+		return () => {
+			cancelled = true;
+		};
+	}, [
+		withCoach,
+		coachOn,
+		history,
+		coachRetryNonce,
+		playerColor,
+		bot?.label,
+	]);
+
+	/** Ask the coach for a move on the player's turn. Shown, never played. */
+	const askCoach = async () => {
+		if (
+			suggesting ||
+			!bot ||
+			resigned ||
+			gameOver ||
+			turnToMove !== playerColor
+		) {
+			return;
+		}
+		const gen = coachGen.current;
+		setSuggesting(true);
+		setCoachError(null);
+		try {
+			const suggestion = await suggestMove(fen);
+			if (coachGen.current !== gen) return;
+			coachLineKey.current += 1;
+			const key = coachLineKey.current;
+			const evalText =
+				suggestion.mate !== undefined
+					? `mate in ${Math.abs(suggestion.mate)} for you`
+					: `${formatCpSigned(suggestion.evalCp)} for you`;
+			setCoachLines((prev) =>
+				[
+					...prev,
+					{
+						key,
+						label: "Coach",
+						who: "Coach",
+						san: suggestion.bestMoveSan,
+						explanation: `The engine suggests ${suggestion.bestMoveSan}, with the position at ${evalText}. It is a suggestion only: nothing was played for you.`,
+					},
+				].slice(-12),
+			);
+		} catch (err) {
+			if (coachGen.current !== gen) return;
+			setCoachError(
+				err instanceof CoachApiError
+					? err.message
+					: "The coach could not suggest a move. Retry, or play on without it.",
+			);
+		} finally {
+			setSuggesting(false);
+		}
+	};
+
 	const resign = () => {
 		guard.current.reset();
 		playMoveSound("resign");
@@ -446,6 +632,15 @@ export function BotGame() {
 		setError(null);
 		setSaveError(null);
 		setSavedGameId(null);
+		// The coach feed follows the board: lines for the two plies being
+		// taken back (and any suggestion made in that position) go with them.
+		coachGen.current += 1;
+		coachCommentedPly.current = Math.max(0, history.length - 2);
+		setCoachLines((prev) =>
+			prev.filter((line) => line.ply !== undefined && line.ply <= history.length - 2),
+		);
+		setCoachError(null);
+		setCoachBusy(false);
 		// `undo` pops the player's move and the bot's reply together.
 		setBotReplies((prev) => prev.slice(0, -1));
 		undo();
@@ -626,6 +821,119 @@ export function BotGame() {
 			</div>
 
 			<div className="flex min-w-0 flex-col gap-4">
+				{withCoach && (
+					<Panel>
+						<PanelHeader
+							action={
+								<Button
+									size="sm"
+									variant="secondary"
+									aria-pressed={coachOn}
+									onClick={() => {
+										setCoachOn((v) => !v);
+										setCoachBusy(false);
+									}}
+								>
+									{coachOn ? "On" : "Off"}
+								</Button>
+							}
+						>
+							Coach
+						</PanelHeader>
+						<PanelBody className="flex flex-col gap-3">
+							<p className="text-xs leading-relaxed text-dim">
+								The coach remarks on each move after it is played, with
+								its centipawn cost. The bot still plays the other side,
+								and the coach never moves for you.
+							</p>
+							{coachLines.length === 0 ? (
+								<p className="text-xs text-dim">
+									{coachBusy
+										? "Coach is judging the last move…"
+										: coachOn
+											? "No moves to judge yet. Play a move and the coach will remark on it."
+											: "Coaching is off. Turn it on to hear remarks on each move."}
+								</p>
+							) : (
+								<ol aria-live="polite" className="flex flex-col gap-3">
+									{coachLines.map((line) => (
+										<li
+											key={line.key}
+											className="border-t border-seam pt-2 first:border-t-0 first:pt-0"
+										>
+											<p className="flex flex-wrap items-baseline gap-x-2 text-xs">
+												<span className="font-mono text-dim">{line.label}</span>
+												<span className="font-mono font-semibold text-ink">
+													{line.who} {line.san}
+												</span>
+												{line.classification &&
+													line.classification in SEVERITY_LABEL && (
+														<span
+															className={`font-mono font-semibold ${SEVERITY_TEXT_CLASS[line.classification as Severity]}`}
+														>
+															{
+																SEVERITY_LABEL[
+																	line.classification as Severity
+																]
+															}
+														</span>
+													)}
+												{line.centipawnLoss !== undefined && (
+													<span className="font-mono text-dim">
+														−{line.centipawnLoss} centipawns
+													</span>
+												)}
+											</p>
+											<p className="mt-0.5 text-xs leading-relaxed text-muted">
+												{line.explanation}
+											</p>
+										</li>
+									))}
+								</ol>
+							)}
+							{coachBusy && coachLines.length > 0 && (
+								<p className="flex items-center gap-2 text-xs text-dim">
+									<Spinner size="sm" label="Coach judging" />
+									Coach is judging the last move…
+								</p>
+							)}
+							{coachError && (
+								<div className="flex flex-wrap items-center gap-2">
+									<Message kind="err">{coachError}</Message>
+									<Button
+										size="sm"
+										onClick={() => {
+											setCoachError(null);
+											setCoachRetryNonce((n) => n + 1);
+										}}
+									>
+										Retry
+									</Button>
+								</div>
+							)}
+							<div>
+								<Button
+									size="sm"
+									variant="secondary"
+									onClick={() => void askCoach()}
+									disabled={
+										suggesting ||
+										!bot ||
+										resigned ||
+										gameOver ||
+										turnToMove !== playerColor
+									}
+								>
+									{suggesting ? "Thinking…" : "Suggest a move"}
+								</Button>
+								<p className="mt-1.5 text-xs text-dim">
+									Available on your turn. The suggestion is shown, never
+									played for you.
+								</p>
+							</div>
+						</PanelBody>
+					</Panel>
+				)}
 				<Panel>
 					<PanelHeader>Opponent</PanelHeader>
 					<PanelBody className="flex flex-col gap-3">

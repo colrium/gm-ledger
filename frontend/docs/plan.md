@@ -3477,6 +3477,158 @@ where the spec changed:
 
 ---
 
+## Milestone 67: Analysis rating and centipawn remarks in the workspace
+
+The review panel shows accuracy and error counts for a stored analysis, and
+the Engine tab shows the loss as an abbreviation ("-180 cp") beside a stored
+note in template wording. This milestone surfaces the backend M46 outputs:
+an estimated rating per colour, and centipawns spelled out wherever a loss
+or an evaluation is shown.
+
+**Approach**: `AnalysisSummary` gains `ratingWhite` / `ratingBlack` (nullable,
+straight from the stored row). `GameAnalysisPanel` shows them as lead rows
+("White rating (est.)") with one caption line stating the model and that it
+is not a platform rating. The Engine tab loss reads "-180 centipawns" and
+the Before/After rows gain their centipawn equivalents. The sample game
+keeps its labelled note, reworded to the same voice.
+
+- [x] `analysisStore.AnalysisSummary` and `GameAnalysisPanel` carry and show
+      both ratings, with the honest caption and no severity colour (a rating
+      is not a centipawn-loss verdict).
+- [x] Engine tab: "centipawns" spelled out for the loss; Before/After show
+      centipawns beside pawns.
+- [x] Sample note reworded; a component test renders both ratings and the
+      caption, and a null rating renders "Not available".
+- [x] Re-run behaviour unchanged: ratings appear only for COMPLETED rows.
+
+**Acceptance**: opening a completed analysis shows an estimated rating for
+each colour with its caption, and stepping through moves shows losses in
+centipawns, not the abbreviation.
+
+**Notes** (2026-12-12, planning): depends on backend M46. The rating is ink,
+never severity coloured: `DESIGN.md` reserves those tokens for centipawn loss.
+
+**Notes** (2026-12-12, implementation):
+- `AnalysisSummary` gains optional `ratingWhite` / `ratingBlack` (optional so payloads stored before backend M46 render as "Not available" instead of breaking). `GameAnalysisPanel` shows both ratings as lead rows in ink (never severity coloured) with the caption naming the model and depth.
+- The Engine tab loss now reads "-180 centipawns" and Before/After show the centipawn equivalent beside the pawns (`+0.25 (+25 centipawns)`). The sample game's demo note was reworded to the same voice with its centipawns.
+- Tests: `GameAnalysisPanel.test.tsx` (3: both ratings with caption, null ratings, nothing before completion). Checks: `tsc` 0; see M70 for the full-suite run.
+
+---
+
+## Milestone 68: An evaluation graph for every analysed game in the library
+
+The library table carries an analysis badge per row. A signed-in player
+scanning their games wants the shape of each analysed game without opening
+it. Backend M47 adds `evalSeries` / `evalClassifications` to the page rows.
+
+**Approach**: a new "Evaluation" column in `gameColumns.tsx` rendering a
+small `GameEvalSparkline` (in `components/library/`): the white-centric
+series clamped to the same plus/minus 6 pawns as `EvalGraph`, a dashed
+baseline, severity ticks for mistakes and blunders, and an accessible label
+naming the final evaluation and the length of the game. It draws only for
+COMPLETED rows with a series; anything else shows the honest dim text.
+Sample rows have no series and show no invented curve.
+
+- [x] `GameSummary` gains `evalSeries` / `evalClassifications`.
+- [x] `GameEvalSparkline` component with tests (series renders, ticks at the
+      error plies, empty and null states, accessible label).
+- [x] Column added between Analysis and Open, keeping the 20-row page and
+      the row-click navigation unchanged.
+- [x] Component test: a completed row shows a graph, an unanalysed row does not.
+
+**Acceptance**: on `/library`, every analysed game on the page shows its
+evaluation graph inline, and unanalysed games show none.
+
+**Notes** (2026-12-12, planning): depends on backend M47. The sparkline is a
+thumbnail of the workspace `EvalGraph`, not a second chart system: same
+clamp, same tick vocabulary, no interaction beyond the existing row click.
+
+**Notes** (2026-12-12, implementation):
+- `GameSummary` gains `evalSeries` / `evalClassifications` from backend M47. The new Evaluation column (after Analysis, before Open) renders `GameEvalSparkline`: the workspace clamp (+/-6 pawns), dashed baseline, severity ticks for mistakes and blunders, and a `role="img"` label that states the final evaluation and move count in words. Unanalysed games and sample rows render "Not available"; no curve is invented for them.
+- Tests: `GameEvalSparkline.test.tsx` (5: drawing, blunder label, empty state, clamping, single point) plus the existing `GameLibrary` suite unchanged.
+
+---
+
+## Milestone 69: Rename the training route to Openings
+
+The book-opening trainer lives at `/training` and is labelled "Training" in
+the nav, but the page trains one thing: book openings. The route and the UI
+label become `/openings` and "Openings".
+
+**Approach**: move `app/(app)/training/page.tsx` to `app/(app)/openings/`,
+retitle the page, update the nav entry and the two other links that point at
+the route (`/lab`, the scouting panel), and add a permanent redirect from
+`/training` in `next.config.ts` so bookmarks and old links land on the new
+route. The backend API stays `/api/training/*`: this is a frontend route
+rename only. Component and `trainingApi` names stay: they describe the
+backend contract, not the URL.
+
+- [x] Route moved, page title and description say "Openings".
+- [x] Nav entry reads "Openings" and links to `/openings`.
+- [x] Permanent redirect `/training` to `/openings`; internal links updated.
+- [x] Tests: nav lists `/openings` once (existing shell test updated), the
+      trainer still renders at the new route in its suite.
+
+**Acceptance**: the nav shows Openings, `/openings` renders the book trainer,
+and `/training` redirects there permanently.
+
+**Notes** (2026-12-12, planning): no backend milestone. The redirect keeps
+already-shared links working; the route group layout is untouched.
+
+**Notes** (2026-12-12, implementation):
+- `app/(app)/training/page.tsx` moved to `app/(app)/openings/page.tsx` (git rename), retitled "Openings". The nav entry is Openings with the `mdiBook` icon; the lab index and the scouting panel links point at `/openings`. `next.config.ts` carries a permanent `/training` to `/openings` redirect, so old bookmarks land on the new route.
+- The backend keeps `/api/training/*` and the `trainingApi` / `components/Training` names: they describe the API contract, not the page URL.
+- Checks: the production build lists `/openings` and no `/training` route; the shell suite passes with the new entry.
+
+- Live probe (2026-12-12): the production build answers `GET /training` with a permanent redirect to `/openings`.
+
+---
+
+## Milestone 70: Play coach with commentary on /play
+
+`/play` offers hotseat and bot modes. The new coach mode plays the same bot
+game, but a coach panel comments on every move as it happens and can suggest
+a move on request, using backend M48.
+
+**Approach**: `/play?mode=coach` joins the mode switcher and renders the
+existing `BotGame` with coaching enabled, so the turn engine, take-back,
+resign and save paths are shared rather than rebuilt. After each player move
+and each bot reply is applied (never before), the page posts the move to
+`POST /api/coach/comment` and appends the returned classification,
+centipawn cost and explanation to a coach feed (`aria-live="polite"`,
+newest last, capped). A "Suggest a move" action calls
+`POST /api/coach/suggest` and shows the engine's move without playing it.
+Coaching failures render one inline line with a retry and never block the
+game: the bot move has already landed. New game, take-back and resign clear
+or trim the feed with the same generation guard the bot turn uses.
+
+- [x] Mode switcher gains "Coach" (`/play?mode=coach`); the page passes
+      `withCoach` to `BotGame`.
+- [x] Coach feed panel: toggle on/off, per-move lines with classification
+      and centipawn loss, suggest action, failure line with retry.
+- [x] Comments fire only after a move is applied by chess.js, one in flight
+      per ply, stale replies dropped after new game or take-back.
+- [x] Tests: one comment per player move, bot waiver (a failed comment does
+      not stop the bot reply), suggest renders without playing, feed clears
+      on new game.
+
+**Acceptance**: in coach mode a signed-in user plays the bot a full game
+while the coach panel remarks on each move in centipawns, can ask for a
+suggested move, and the game continues normally if the coach call fails.
+
+**Notes** (2026-12-12, planning): depends on backend M48. Client-side only
+commentary would need a second engine in the browser; the server call reuses
+the EvalCache the analysis runs already paid for.
+
+**Notes** (2026-12-12, implementation):
+- `/play?mode=coach` joins the switcher; the page renders `BotGame` with `withCoach`, so the turn guard, take-back, resign and save paths are the bot mode's own. The Coach panel sits above Opponent: an On/Off toggle, a capped (12) feed in an `aria-live` list (move label, who played it, classification in its severity colour, centipawn loss, the backend note), and a Suggest a move action that shows the engine move without playing it.
+- Comments fire only for plies chess.js has applied, in order, one at a time, judged from the FEN before each ply. A generation counter drops replies after new game or take-back (the feed trims with the board); a failure stops the loop on that ply and renders one inline error with Retry, while the bot reply lands regardless. New client: `app/lib/coachApi.ts`.
+- Tests: 3 new cases in `BotGame.test.tsx` (23 in the file): one comment per applied ply for player and bot plus feed clear on new game, coach failure with retry not stopping the bot reply, suggestion shown with no move played.
+- Incidental fix: `PuzzleSolver.test.tsx` and `ReviewTrainer.test.tsx` expected the square label "White pawn on a2"; the board revision that prefixes the visible coordinate made it "2 White pawn on a2" (those files were untouched at HEAD and already failing). Two expectations updated.
+- Checks: `tsc` 0, eslint 0 errors (1 known DataTable warning), full vitest 323/323 after the incidental fix, `next build` green (25 routes with `/openings`).
+
+---
+
 ## Verification (2026-12-10)
 
 - `tsc --noEmit`: 0.

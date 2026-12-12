@@ -35,6 +35,13 @@ function formatAccuracy(value: number | null): string {
 		: `${value.toFixed(1)}%`;
 }
 
+/** The estimated rating, or the honest missing value for a short sample. */
+function formatRating(value: number | null | undefined): string {
+	return value === null || value === undefined
+		? "Not available"
+		: `${Math.round(value)}`;
+}
+
 /**
  * One honest progress line for every state a run can be in. `done/total` comes
  * from the server; when it is absent the bar is indeterminate instead of
@@ -364,6 +371,8 @@ export function GameAnalysisPanel() {
 								[
 									["White accuracy", formatAccuracy(analysis.accuracyWhite)],
 									["Black accuracy", formatAccuracy(analysis.accuracyBlack)],
+									["White rating (est.)", formatRating(analysis.ratingWhite)],
+									["Black rating (est.)", formatRating(analysis.ratingBlack)],
 									["Blunders", String(analysis.blunderCount)],
 									["Mistakes", String(analysis.mistakeCount)],
 									["Inaccuracies", String(analysis.inaccuracyCount)],
@@ -378,6 +387,11 @@ export function GameAnalysisPanel() {
 								</div>
 							))}
 						</dl>
+						<p className="text-[11px] leading-relaxed text-dim">
+							The rating estimate comes from each player&apos;s average
+							centipawn loss in this game at depth {analysis.depth}. It is
+							a single game estimate, not a platform rating.
+						</p>
 						<div className="flex items-center gap-2">
 							<Button size="sm" onClick={run}>
 								Re-run analysis

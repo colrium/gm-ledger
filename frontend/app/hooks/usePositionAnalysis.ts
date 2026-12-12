@@ -94,7 +94,7 @@ export function usePositionAnalysis() {
 	const evalBefore = prevEval?.evalPawns ?? 0;
 	const evalAfter = currentEval?.evalPawns ?? evalBefore;
 	// Evaluations are stored in pawns; the loss is reported in centipawns, the
-	// unit every severity threshold and every "−N cp" label in the UI is written
+	// unit every severity threshold and every loss label in the UI is written
 	// in. Converting here keeps the graph and the panel on one number.
 	const lossForCurrentMove = Math.max(
 		0,

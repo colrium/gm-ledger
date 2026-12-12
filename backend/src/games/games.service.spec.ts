@@ -61,6 +61,11 @@ describe('GamesService.list', () => {
           status: 'COMPLETED',
           accuracyWhite: 90,
           accuracyBlack: 80,
+          moves: [
+            { ply: 0, evalAfter: 0.3, classification: 'BEST' },
+            { ply: 1, evalAfter: -0.4, classification: 'BLUNDER' },
+            { ply: 2, evalAfter: 1.2, classification: 'GREAT' },
+          ],
         },
       },
       {
@@ -92,6 +97,46 @@ describe('GamesService.list', () => {
       hasAnalysis: false,
       analysisStatus: null,
     });
+  });
+
+  it('carries the completed run evaluation series for the library graph', async () => {
+    const { service } = makeListService([
+      {
+        id: 'g1',
+        playedAt: new Date('2026-11-01'),
+        createdAt: new Date('2026-11-01'),
+        analysis: {
+          status: 'COMPLETED',
+          accuracyWhite: 90,
+          accuracyBlack: 80,
+          moves: [
+            { ply: 0, evalAfter: 0.3, classification: 'BEST' },
+            { ply: 1, evalAfter: -0.4, classification: 'BLUNDER' },
+          ],
+        },
+      },
+      {
+        id: 'g2',
+        playedAt: new Date('2026-10-01'),
+        createdAt: new Date('2026-10-01'),
+        // A re-run in flight must not serve a series, even if a stale join
+        // still carried rows.
+        analysis: {
+          status: 'RUNNING',
+          accuracyWhite: null,
+          accuracyBlack: null,
+          moves: [{ ply: 0, evalAfter: 9, classification: 'BEST' }],
+        },
+      },
+    ]);
+
+    const page = await service.list('user_1');
+
+    expect(page.data[0].evalSeries).toEqual([0.3, -0.4]);
+    expect(page.data[0].evalClassifications).toEqual(['BEST', 'BLUNDER']);
+    expect(page.data[0]).not.toHaveProperty('analysis');
+    expect(page.data[1].evalSeries).toBeNull();
+    expect(page.data[1].evalClassifications).toBeNull();
   });
 
   it('always scopes to the caller, even without an accountId', async () => {

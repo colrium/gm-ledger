@@ -3629,6 +3629,52 @@ the EvalCache the analysis runs already paid for.
 
 ---
 
+## Milestone 71: Library analysis status updates live over the socket
+
+Queueing a batch from `/library` flipped badges to Queued through the one
+post-queue reload, but a run that finished afterwards stayed "Queued" on
+screen until the user pressed Refresh: the table never learned about
+`analyze:complete`.
+
+**Approach**: reuse the existing owner-only `game:{gameId}` socket rooms (the
+same events `GameAnalysisPanel` consumes). A small watch hook
+(`useAnalysisWatch`) subscribes to the games on the current page whose stored
+status is PENDING or RUNNING, plus any games a batch queue is about to start
+(subscribed before the batch POST, so a cache-hit run that finishes inside
+the post-queue reload cannot slip past). Terminal events (complete, failed,
+cancelled) trigger one coalesced reload of the current page, which brings
+the new status, accuracies and evaluation graph together. Progress events
+are ignored: no per-ply reloads, and polling stays out.
+
+- [x] `useAnalysisWatch` hook: subscribe/unsubscribe sync, resubscribe on
+      reconnect, pre-watch for batch queues, stale replies dropped after
+      unmount or page change.
+- [x] `GameLibrary` wires it: pending ids from the page, watch before
+      `startBatchAnalysis`, coalesced reload on terminal events, batch copy
+      says statuses update live.
+- [x] Tests: hook subscribe/terminal/unsubscribe/reconnect behaviour; a
+      library test where a socket completion flips a row without Refresh.
+- [x] No backend change: the gateway events already exist.
+
+**Acceptance**: queue a batch on `/library`, walk away from Refresh, and
+each row's badge (and graph, on completion) updates on screen as its run
+ends, failed and cancelled runs included.
+
+**Notes** (2026-12-12, planning): a full page reload per terminal event is
+deliberate. The row has to gain `evalSeries` too, which the completion event
+payload does not carry; patching the badge alone would leave the graph
+missing until a manual refresh. Reloads coalesce at 300ms so a batch of
+fast cache-hit completions is one request, not ten.
+
+**Notes** (2026-12-12, implementation):
+- `app/hooks/useAnalysisWatch.ts`: subscribes to the page's PENDING/RUNNING games plus any pre-watched batch ids, resubscribes on reconnect, unsubscribes on page change and unmount, and reports only terminal events for watched games. `watch` runs before the batch POST in `analyseRecent` (with `unwatch` on a refused batch), so a cache-hit run finishing inside the post-queue reload still flips its row.
+- `GameLibrary` reloads the current page 300ms after a terminal event (coalesced), preserving cursor, filters and page. The batch message now says each row updates as its run finishes. Progress events trigger nothing; polling stays out, as Milestone 10 settled.
+- Tests: `useAnalysisWatch.test.tsx` (4: subscribe/unsubscribe sync, terminal only for watched games, pre-watch release, reconnect) and one `GameLibrary` case (11 in the file) driving the full arc: Analyse click subscribes first, post-queue badges read Queued, a progress event reloads nothing, `analyze:complete` reloads the page and the rows read Analyzed with graphs, no Refresh click.
+- Live probe (2026-12-12, dev account): a socket client subscribed to an unanalysed game before `POST /api/analysis/batch`, received `analyze:queued` then `analyze:complete` for that game, and the games list then showed the row COMPLETED with `evalSeries`. That game was a 2-ply miniature, so its ratings stayed null under the 8-move minimum (Milestone 67 behaviour, unchanged).
+- Checks: `tsc` 0, eslint 0 errors (known DataTable warning), `next build` green. Full vitest: 325 passed with 3 load timeouts in `BotGame` / `VisionLab` (the known under-load 5s failures); both files pass alone, 27/27.
+
+---
+
 ## Verification (2026-12-10)
 
 - `tsc --noEmit`: 0.

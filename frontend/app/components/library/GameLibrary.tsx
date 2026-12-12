@@ -19,6 +19,7 @@ import { libraryEntryCount } from "@/app/lib/routeTracking";
 import { SAMPLE_LIBRARY } from "@/app/lib/sampleData";
 import { toLinkedAccounts } from "@/app/lib/linkedAccounts";
 import { useAccountStore, useLinkedAccounts } from "@/app/store/accountStore";
+import { useAnalysisWatch } from "@/app/hooks/useAnalysisWatch";
 import {
 	Button,
 	DataTable,
@@ -150,6 +151,46 @@ export function GameLibrary() {
 	const [queueing, setQueueing] = useState(false);
 	const loadInFlight = useRef(0);
 	const reload = useCallback(() => setRefreshToken((n) => n + 1), []);
+
+	/**
+	 * Live analysis status (M71): runs queued or running on this page are
+	 * watched over the socket, and a terminal event reloads the page so the
+	 * badge, accuracies and graph update without Refresh. Reloads coalesce
+	 * at 300ms: a batch of cache-hit runs finishing together is one request,
+	 * not one per game.
+	 */
+	const pendingIds = useMemo(
+		() =>
+			(page?.data ?? [])
+				.filter(
+					(game) =>
+						game.analysisStatus === "PENDING" ||
+						game.analysisStatus === "RUNNING",
+				)
+				.map((game) => game.id),
+		[page],
+	);
+	const terminalReloadTimer = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
+	);
+	const handleAnalysisTerminal = useCallback(() => {
+		if (terminalReloadTimer.current) clearTimeout(terminalReloadTimer.current);
+		terminalReloadTimer.current = setTimeout(() => {
+			terminalReloadTimer.current = null;
+			reload();
+		}, 300);
+	}, [reload]);
+	const { watch, unwatch } = useAnalysisWatch(
+		pendingIds,
+		handleAnalysisTerminal,
+	);
+	useEffect(
+		() => () => {
+			if (terminalReloadTimer.current)
+				clearTimeout(terminalReloadTimer.current);
+		},
+		[],
+	);
 
 	const [platform, setPlatform] = useState<PlatformFilter>("all");
 	const [speedFilter, setSpeedFilter] = useState<SpeedFilter>("all");
@@ -351,13 +392,20 @@ export function GameLibrary() {
 		setQueueing(true);
 		setBatchError(null);
 		setBatch(null);
+		const ids = unanalysed.map((g) => g.id);
+		// Subscribe before queueing: a cache-hit run can finish inside the
+		// post-queue reload below, and its terminal event must already have
+		// a listener or the row sits on "Queued" until a manual refresh.
+		watch(ids);
 		try {
-			const result = await startBatchAnalysis(unanalysed.map((g) => g.id));
+			const result = await startBatchAnalysis(ids);
 			setBatch(result);
-			// One deliberate refresh: the queue is asynchronous, so polling is
-			// not restored just to watch the badges change.
+			// One deliberate refresh so the badges flip to Queued now; the
+			// socket watch brings every later change (completion included).
+			// Polling is not restored.
 			reload();
 		} catch (err) {
+			unwatch(ids);
 			setBatchError((err as Error).message);
 		} finally {
 			setQueueing(false);
@@ -493,8 +541,8 @@ export function GameLibrary() {
 						<div className="px-4 pt-4">
 							<Message kind="info">
 								Queued {batch.queued} game(s) for analysis. The queue runs one
-								at a time; analysis status updates on Refresh or when you
-								navigate back.
+								at a time; each row&apos;s status and graph update here as
+								its run finishes.
 							</Message>
 						</div>
 					)}
